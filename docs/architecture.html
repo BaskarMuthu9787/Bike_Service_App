@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chennai BikeCare — Architecture Document</title>
+  <style>
+    :root {
+      --ink: #0f1c18;
+      --forest: #1b4332;
+      --leaf: #2d6a4f;
+      --mint: #95d5b2;
+      --sand: #f3efe6;
+      --amber: #e9a825;
+      --surface: #fff;
+      --muted: #5a6b63;
+      --border: rgba(15, 28, 24, 0.12);
+      --code-bg: #e8f0eb;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse 70% 40% at 0% 0%, rgba(45, 106, 79, 0.12), transparent),
+        var(--sand);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+    header.doc-hero {
+      background: linear-gradient(135deg, var(--forest), #0d2818);
+      color: #fff;
+      border-radius: 16px;
+      padding: 2rem 2rem 1.75rem;
+      margin-bottom: 2rem;
+      box-shadow: 0 12px 40px rgba(27, 67, 50, 0.25);
+    }
+    header.doc-hero h1 {
+      margin: 0 0 0.4rem;
+      font-size: clamp(1.6rem, 4vw, 2.2rem);
+      letter-spacing: -0.02em;
+    }
+    header.doc-hero p { margin: 0; opacity: 0.88; max-width: 40rem; }
+    .meta {
+      display: flex; flex-wrap: wrap; gap: 0.5rem 1rem;
+      margin-top: 1.25rem; font-size: 0.85rem; opacity: 0.85;
+    }
+    nav.toc {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 2rem;
+    }
+    nav.toc h2 { margin: 0 0 0.75rem; font-size: 1rem; color: var(--forest); }
+    nav.toc ol { margin: 0; padding-left: 1.25rem; columns: 2; gap: 2rem; }
+    nav.toc a { color: var(--leaf); text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    @media (max-width: 640px) { nav.toc ol { columns: 1; } }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem 1.75rem;
+      margin-bottom: 1.25rem;
+    }
+    h2 {
+      margin: 0 0 1rem;
+      font-size: 1.35rem;
+      color: var(--forest);
+      border-bottom: 2px solid var(--mint);
+      padding-bottom: 0.4rem;
+    }
+    h3 { margin: 1.4rem 0 0.6rem; font-size: 1.05rem; color: var(--leaf); }
+    h4 { margin: 1rem 0 0.4rem; font-size: 0.95rem; }
+    p, li { color: var(--ink); }
+    .muted { color: var(--muted); font-size: 0.92rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      margin: 0.75rem 0 1rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.5rem 0.65rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--code-bg); color: var(--forest); font-weight: 600; }
+    tr:nth-child(even) td { background: rgba(243, 239, 230, 0.45); }
+    code, .path {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 0.84em;
+      background: var(--code-bg);
+      padding: 0.1em 0.35em;
+      border-radius: 4px;
+    }
+    pre {
+      background: #122018;
+      color: #d8efe3;
+      padding: 1rem 1.1rem;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      line-height: 1.45;
+    }
+    pre code { background: none; color: inherit; padding: 0; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      background: var(--sand);
+    }
+    .card strong { color: var(--forest); }
+    .badge {
+      display: inline-block;
+      background: var(--forest);
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      margin-right: 0.35rem;
+      vertical-align: middle;
+    }
+    .badge.amber { background: var(--amber); color: var(--ink); }
+    .flow {
+      display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center;
+      font-size: 0.82rem; margin: 0.75rem 0;
+    }
+    .flow span {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      padding: 0.35rem 0.55rem;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .flow .arrow { background: none; border: none; color: var(--leaf); padding: 0; }
+    ul.tight li { margin-bottom: 0.25rem; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 2rem;
+    }
+    .diagram {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.75rem;
+      white-space: pre;
+      background: #122018;
+      color: #b8dcc8;
+      padding: 1.1rem;
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="doc-hero">
+      <h1>Chennai BikeCare — System Architecture</h1>
+      <p>
+        Production-oriented two-wheeler service booking platform for Chennai, India.
+        This document explains frontend, backend, database, real-time, payments,
+        and end-to-end application flows.
+      </p>
+      <div class="meta">
+        <span>Stack: React 19 · Django 5 · PostgreSQL · Redis · Channels · Celery</span>
+        <span>API: <code style="background:rgba(255,255,255,.15);color:#fff">/api/v1/</code></span>
+        <span>Doc v2.0 · Bike_Service_APP</span>
+        <span>Companion: <a href="Chennai_BikeCare_Application_Workflow.html" style="color:#95d5b2">Application workflow &amp; roadmap</a></span>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="Table of contents">
+      <h2>Contents</h2>
+      <ol>
+        <li><a href="#overview">1. System overview</a></li>
+        <li><a href="#frontend">2. Frontend architecture</a></li>
+        <li><a href="#backend">3. Backend architecture</a></li>
+        <li><a href="#database">4. Database design</a></li>
+        <li><a href="#auth">5. Authentication &amp; authorization</a></li>
+        <li><a href="#booking">6. Booking workflow</a></li>
+        <li><a href="#payments">7. Payments &amp; invoices</a></li>
+        <li><a href="#realtime">8. Real-time &amp; notifications</a></li>
+        <li><a href="#devops">9. DevOps &amp; deployment</a></li>
+        <li><a href="#parts-shop">10. Parts marketplace &amp; shop portal</a></li>
+        <li><a href="#flows">11. End-to-end user journeys</a></li>
+      </ol>
+    </nav>
+
+    <!-- 1 -->
+    <section id="overview">
+      <h2>1. System overview</h2>
+      <p>
+        <strong>Chennai BikeCare</strong> is a multi-role SPA + REST/WebSocket API.
+        Customers request doorstep bike service; nearby approved mechanics accept jobs;
+        spare-part <strong>shop owners</strong> manage stock and B2B discounts for mechanics;
+        admins approve mechanics (and shops) and monitor KPIs.
+      </p>
+
+      <div class="diagram">┌─────────────┐     HTTPS/REST      ┌──────────────────┐
+│  React SPA  │◄───────────────────►│  Django + DRF    │
+│  (Vite)     │     WebSocket       │  Daphne (ASGI)   │
+└─────────────┘◄───────────────────►└────────┬─────────┘
+                                             │
+                    ┌────────────────────────┼────────────────────────┐
+                    ▼                        ▼                        ▼
+             ┌────────────┐           ┌────────────┐           ┌────────────┐
+             │ PostgreSQL │           │   Redis    │           │  Celery    │
+             │ (or SQLite │           │ Channels + │           │  worker    │
+             │  local)    │           │  broker    │           │ (email/FCM)│
+             └────────────┘           └────────────┘           └────────────┘
+                                             │
+              ┌──────────────────────────────┴──────────────────────────────┐
+              ▼                                                             ▼
+       ┌──────────────┐                                            ┌──────────────┐
+       │ Part shops   │  catalog · stock · sales · discount rules │ Razorpay /   │
+       │ (B2B portal) │  ───────────────────────────────────────► │ media / S3   │
+       └──────────────┘         mechanics search &amp; booking hints └──────────────┘</div>
+
+      <h3>Roles</h3>
+      <div class="grid-2">
+        <div class="card">
+          <strong>Customer</strong>
+          <p class="muted">Register bikes, raise service requests, track jobs, chat, pay, review.</p>
+        </div>
+        <div class="card">
+          <strong>Mechanic</strong>
+          <p class="muted">Onboard (admin approval), go online, accept nearby jobs, update status, submit estimates.</p>
+        </div>
+        <div class="card">
+          <strong>Shop owner</strong>
+          <p class="muted">Onboard shop, manage stock &amp; catalog, record B2B sales to mechanics, loyalty discount rules; admin approval.</p>
+        </div>
+        <div class="card">
+          <strong>Admin</strong>
+          <p class="muted">KPIs, approve mechanics, approve shop owners, analytics, CSV export, config (GST / fees).</p>
+        </div>
+        <div class="card">
+          <strong>Platform services</strong>
+          <p class="muted">Maps (Leaflet/OSM), Razorpay, GST-style PDF invoices &amp; payment history report, OTP/SMS stubs, FCM stubs.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 -->
+    <section id="frontend">
+      <h2>2. Frontend architecture</h2>
+      <p class="muted">Location: <span class="path">frontend/</span> · Entry: <span class="path">src/main.tsx</span> · Routes: <span class="path">src/App.tsx</span></p>
+
+      <h3>Technology stack</h3>
+      <table>
+        <thead><tr><th>Layer</th><th>Choice</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td>UI framework</td><td>React 19 + TypeScript</td><td>Component SPA</td></tr>
+          <tr><td>Build</td><td>Vite 8</td><td>Dev server, HMR, production bundle</td></tr>
+          <tr><td>Routing</td><td>React Router 7</td><td>Lazy-loaded pages, protected routes</td></tr>
+          <tr><td>State / API</td><td>Redux Toolkit + RTK Query</td><td>Auth state + cached REST calls</td></tr>
+          <tr><td>Forms</td><td>React Hook Form</td><td>Login, register, bikes, bookings</td></tr>
+          <tr><td>UI kit</td><td>MUI (icons/theme) + Tailwind CSS v4</td><td>Layout chrome + utility styling</td></tr>
+          <tr><td>Maps</td><td>Leaflet + react-leaflet</td><td>GPS pick, nearby mechanics</td></tr>
+          <tr><td>Toasts</td><td>notistack</td><td>Success/error feedback</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Folder structure</h3>
+      <pre><code>frontend/src/
+├── app/           # store.ts, api.ts (RTK Query — bookings, parts, shop, payments…)
+├── features/      # auth, bikes, bookings, mechanics, payments, parts, shop, admin
+├── components/    # ProtectedRoute, LocationMap, ui.tsx (PageSection, WizardShell, cards…)
+├── layouts/       # AppLayout (role nav, customer mobile bottom bar, dark mode)
+├── lib/           # roleHome.ts (post-login redirect per role)
+├── hooks/         # typed Redux hooks
+├── types/         # shared TypeScript domain types
+└── index.css      # Tailwind + CSS variables (brand theme)</code></pre>
+
+      <h3>State management</h3>
+      <ul class="tight">
+        <li><strong>authSlice</strong> — stores <code>user</code>, <code>access</code>, <code>refresh</code>; persists to <code>localStorage</code> key <code>bike_auth</code>.</li>
+        <li><strong>api</strong> — RTK Query base URL <code>VITE_API_URL</code> (default <code>/api/v1</code>); attaches <code>Authorization: Bearer …</code>.</li>
+        <li>On HTTP 401, automatically tries <code>POST /auth/refresh/</code>; on failure logs out.</li>
+      </ul>
+
+      <h3>Routing &amp; protection</h3>
+      <table>
+        <thead><tr><th>Path</th><th>Page</th><th>Access</th></tr></thead>
+        <tbody>
+          <tr><td><code>/</code></td><td>Landing</td><td>Public</td></tr>
+          <tr><td><code>/login</code>, <code>/register</code></td><td>Auth</td><td>Public</td></tr>
+          <tr><td><code>/dashboard</code></td><td>Customer home</td><td>Authenticated</td></tr>
+          <tr><td><code>/bikes</code>, <code>/bookings/*</code>, <code>/payments</code></td><td>Customer flows</td><td>Authenticated</td></tr>
+          <tr><td><code>/parts</code></td><td>Nearby parts search (customer &amp; mechanic)</td><td>Authenticated</td></tr>
+          <tr><td><code>/mechanic</code>, <code>/mechanic/requests</code></td><td>Mechanic dashboard &amp; accept jobs</td><td>Role: mechanic</td></tr>
+          <tr><td><code>/shop</code></td><td>Shop owner portal (stock, sales, discounts)</td><td>Role: <code>shop_owner</code></td></tr>
+          <tr><td><code>/admin</code>, <code>/admin/mechanics</code></td><td>Admin</td><td>Role: admin</td></tr>
+        </tbody>
+      </table>
+      <p>
+        <code>ProtectedRoute</code> redirects unauthenticated users to <code>/login</code>.
+        Wrong roles are sent to <code>homePathForRole()</code> (e.g. shop owner → <code>/shop</code>).
+      </p>
+
+      <h3>Key UI features</h3>
+      <ul class="tight">
+        <li>Role-based navigation in <code>AppLayout</code>; customers get a <strong>mobile bottom nav</strong> (Home, Book, Bookings, Payments)</li>
+        <li>Shared UI primitives in <code>components/ui.tsx</code> — wizard shell, filter chips, booking list cards, page skeletons</li>
+        <li>Dark mode via <code>html.dark</code> + <code>localStorage.theme</code></li>
+        <li>Leaflet maps for location selection and mechanic markers (default Chennai: 13.0827, 80.2707)</li>
+        <li>Booking detail: live WebSocket status, chat, timeline; new booking multi-step wizard</li>
+        <li>Payments: table UI + per-invoice PDF and combined history report download (<code>Accept: application/pdf</code>)</li>
+        <li><code>/parts</code>: geo search; mechanics see list price vs B2B discounted price when rules apply</li>
+        <li><code>/shop</code>: shop owner stock, catalog, sales recording, discount rules (RTK Query under <code>/parts/shop/*</code>)</li>
+        <li>Lazy-loaded feature pages with <code>PageRouteSkeleton</code> fallbacks</li>
+      </ul>
+
+      <h3>Vite proxy (local)</h3>
+      <p><code>/api</code> → <code>http://localhost:8000</code>, <code>/ws</code> → <code>ws://localhost:8000</code> (see <span class="path">frontend/vite.config.ts</span>).</p>
+    </section>
+
+    <!-- 3 -->
+    <section id="backend">
+      <h2>3. Backend architecture</h2>
+      <p class="muted">Location: <span class="path">backend/</span> · Settings: <span class="path">config/settings.py</span> · URLs: <span class="path">config/urls.py</span></p>
+
+      <h3>Technology stack</h3>
+      <table>
+        <thead><tr><th>Layer</th><th>Choice</th></tr></thead>
+        <tbody>
+          <tr><td>Framework</td><td>Django 5.1 + Django REST Framework</td></tr>
+          <tr><td>Auth</td><td>SimpleJWT (access + refresh)</td></tr>
+          <tr><td>Realtime</td><td>Django Channels + Redis (or in-memory for local)</td></tr>
+          <tr><td>Async tasks</td><td>Celery + Redis</td></tr>
+          <tr><td>API docs</td><td>drf-spectacular (Swagger at <code>/api/docs/</code>)</td></tr>
+          <tr><td>ASGI server</td><td>Daphne</td></tr>
+          <tr><td>Payments</td><td>Razorpay SDK + HMAC signature verify</td></tr>
+          <tr><td>PDF</td><td>ReportLab invoices</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Service-oriented apps</h3>
+      <table>
+        <thead><tr><th>App</th><th>Responsibility</th></tr></thead>
+        <tbody>
+          <tr><td><code>accounts</code></td><td>Custom User, OTP, register/login/refresh, profile</td></tr>
+          <tr><td><code>bikes</code></td><td>Customer bike garage CRUD</td></tr>
+          <tr><td><code>mechanics</code></td><td>Profiles, availability, nearby search, categories, approval</td></tr>
+          <tr><td><code>bookings</code></td><td>Service requests, status machine, estimates, media, WS</td></tr>
+          <tr><td><code>payments</code></td><td>Orders, verify, refunds, coupons, invoices</td></tr>
+          <tr><td><code>chat</code></td><td>Per-booking chat room + messages + WS</td></tr>
+          <tr><td><code>notifications</code></td><td>In-app / email / FCM / SMS stubs, banners</td></tr>
+          <tr><td><code>reviews</code></td><td>Ratings; updates mechanic aggregates</td></tr>
+          <tr><td><code>parts</code></td><td>Part catalog &amp; shops, mechanic search, booking suggestions, shop-owner B2B portal APIs</td></tr>
+          <tr><td><code>reports</code></td><td>Admin KPIs, analytics, CSV export</td></tr>
+          <tr><td><code>core</code></td><td>Base models, permissions (<code>IsShopOwner</code>), pagination, seed, admin overview</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Layering pattern</h3>
+      <p>Each feature app follows: <strong>Models → Serializers → Services → Views → URLs</strong>.</p>
+      <ul class="tight">
+        <li>Business rules live in <code>services.py</code> (e.g. booking transitions, Razorpay verify).</li>
+        <li>Views stay thin: validate input, call service, return serializer data.</li>
+        <li>Shared audit fields via abstract <code>TimeStampedModel</code> (created/updated by, soft delete).</li>
+      </ul>
+
+      <h3>Main API surface (<code>/api/v1/</code>)</h3>
+      <table>
+        <thead><tr><th>Prefix</th><th>Examples</th></tr></thead>
+        <tbody>
+          <tr><td><code>/auth/</code></td><td>register, login, refresh, otp/request, otp/verify, me</td></tr>
+          <tr><td><code>/bikes/</code></td><td>CRUD</td></tr>
+          <tr><td><code>/mechanics/</code></td><td>register, me, availability, location, nearby, categories, admin approve</td></tr>
+          <tr><td><code>/bookings/</code></td><td>CRUD, accept, reject, status, estimate, upload_media, cancel, nearby-requests</td></tr>
+          <tr><td><code>/payments/</code></td><td>create-order, verify, history, refund, coupons</td></tr>
+          <tr><td><code>/chat/{id}/</code></td><td>GET history, POST message</td></tr>
+          <tr><td><code>/notifications/</code></td><td>list, mark read, banners</td></tr>
+          <tr><td><code>/reviews/</code></td><td>create, mechanic reviews</td></tr>
+          <tr><td><code>/parts/</code></td><td>categories, search, shops, booking suggestions; <code>/parts/shop/*</code> owner portal; admin shop approve</td></tr>
+          <tr><td><code>/reports/</code></td><td>kpis, analytics, export CSV</td></tr>
+          <tr><td><code>/admin/</code></td><td>overview, config</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Security highlights</h3>
+      <ul class="tight">
+        <li>JWT authentication; role permissions (<code>IsCustomer</code>, <code>IsMechanic</code>, <code>IsShopOwner</code>, <code>IsAdminRole</code>)</li>
+        <li>DRF throttling (anon/user rates); OTP hashed (SHA-256), attempt limits</li>
+        <li>Secrets via environment / <code>.env</code> (never hard-coded for production)</li>
+        <li>CORS allow-list; CSRF for session/admin; Soft deletes where appropriate</li>
+      </ul>
+    </section>
+
+    <!-- 4 -->
+    <section id="database">
+      <h2>4. Database design</h2>
+      <p>
+        Default production DB is <strong>PostgreSQL</strong>. Local quick-start uses
+        <strong>SQLite</strong> when <code>USE_SQLITE=true</code>.
+        Migrations live under each app’s <span class="path">migrations/</span> folder.
+      </p>
+
+      <h3>Entity relationship (logical)</h3>
+      <div class="diagram">User (customer | mechanic | shop_owner | admin)
+  │
+  ├──&lt; Bike (owner)
+  │      └──&lt; Booking (bike PROTECT)
+  │             ├──&gt; MechanicProfile (nullable until accepted)
+  │             ├──&lt; BookingMedia
+  │             ├──&lt; BookingStatusHistory
+  │             ├──&lt; EstimateLineItem
+  │             ├──&lt; Payment
+  │             ├──  ChatRoom 1—1
+  │             │      └──&lt; ChatMessage
+  │             └──  Review 1—1
+  │
+  ├── MechanicProfile 1—1 User
+  │      └──&lt; Review · ShopSale (B2B purchases)
+  │
+  └── ShopOwnerProfile 1—1 User
+         └── 1—1 PartShop
+                ├──&lt; ShopStock → PartProduct → PartCategory
+                ├──&lt; ShopDiscountRule (mechanic loyalty %)
+                └──&lt; ShopSale → ShopSaleLine
+
+ServiceCategory (mechanic services catalog)
+Coupon, Banner, Notification, OTPVerification</div>
+
+      <h3>Core tables</h3>
+      <table>
+        <thead><tr><th>Model</th><th>Key fields &amp; notes</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>User</code></td>
+            <td>email/phone, role (<code>customer</code> | <code>mechanic</code> | <code>shop_owner</code> | <code>admin</code>), location, fcm_token, is_verified. <code>USERNAME_FIELD=email</code></td>
+          </tr>
+          <tr>
+            <td><code>Bike</code></td>
+            <td>brand, model, year, registration_number (unique per owner), fuel_type, is_primary</td>
+          </tr>
+          <tr>
+            <td><code>MechanicProfile</code></td>
+            <td>experience, specialties/areas (JSON), lat/lng, is_online, approval_status, ratings, earnings</td>
+          </tr>
+          <tr>
+            <td><code>Booking</code></td>
+            <td>booking_number, service_type, status, address + GPS, money fields (labour/parts/GST/fee/total)</td>
+          </tr>
+          <tr>
+            <td><code>EstimateLineItem</code></td>
+            <td>labour | part | other; quantity × unit_price → total_price</td>
+          </tr>
+          <tr>
+            <td><code>Payment</code></td>
+            <td>Razorpay order/payment/signature, purpose (advance/final), invoice PDF, refunds</td>
+          </tr>
+          <tr>
+            <td><code>ChatRoom / ChatMessage</code></td>
+            <td>One room per booking; messages with sender + body</td>
+          </tr>
+          <tr>
+            <td><code>Review</code></td>
+            <td>1–5 rating; on save recalculates mechanic rating_avg / rating_count</td>
+          </tr>
+          <tr>
+            <td><code>PartProduct / PartShop / ShopStock</code></td>
+            <td>Shared catalog; per-shop price &amp; quantity; geo fields on shop</td>
+          </tr>
+          <tr>
+            <td><code>ShopOwnerProfile</code></td>
+            <td>Links user ↔ shop; <code>approval_status</code> (pending / approved / …)</td>
+          </tr>
+          <tr>
+            <td><code>ShopDiscountRule / ShopSale</code></td>
+            <td>Threshold-based B2B % off; recorded sales drive future discounts</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Audit &amp; soft delete</h3>
+      <p>
+        Most domain models inherit <code>TimeStampedModel</code>:
+        <code>created_at</code>, <code>updated_at</code>, <code>created_by</code>, <code>updated_by</code>,
+        <code>is_deleted</code>, <code>deleted_at</code>. Queries for “active” rows use <code>ActiveManager</code>.
+      </p>
+
+      <h3>Indexes (examples)</h3>
+      <ul class="tight">
+        <li>User: <code>(role, is_active)</code>, phone</li>
+        <li>Booking: <code>(customer, status)</code>, <code>(mechanic, status)</code>, <code>(status, scheduled_at)</code></li>
+        <li>MechanicProfile: <code>(is_online, approval_status)</code></li>
+      </ul>
+
+      <h3>Business constants (settings)</h3>
+      <ul class="tight">
+        <li>Timezone: <code>Asia/Kolkata</code>, language <code>en-in</code></li>
+        <li>GST default 18%, platform fee 5%</li>
+        <li>Default search radius 10 km; Chennai center used as map fallback</li>
+      </ul>
+    </section>
+
+    <!-- 5 -->
+    <section id="auth">
+      <h2>5. Authentication &amp; authorization</h2>
+
+      <h3>Email / password</h3>
+      <ol>
+        <li><code>POST /api/v1/auth/register/</code> → creates user (role: customer, mechanic, or shop_owner), returns JWT pair + user</li>
+        <li><code>POST /api/v1/auth/login/</code> → validates credentials → JWT pair</li>
+        <li><code>POST /api/v1/auth/refresh/</code> → new access token</li>
+      </ol>
+
+      <h3>Mobile OTP</h3>
+      <ol>
+        <li><code>POST /auth/otp/request/</code> — generates 6-digit OTP, stores SHA-256 hash, expiry ~10 min</li>
+        <li>With <code>SMS_PROVIDER=console</code>, OTP is printed in backend logs (and returned as <code>debug_otp</code> when DEBUG)</li>
+        <li><code>POST /auth/otp/verify/</code> — verifies hash (max 5 attempts) → get_or_create user by phone → JWT</li>
+      </ol>
+
+      <h3>Authorization matrix (summary)</h3>
+      <table>
+        <thead><tr><th>Capability</th><th>Customer</th><th>Mechanic</th><th>Shop owner</th><th>Admin</th></tr></thead>
+        <tbody>
+          <tr><td>Manage own bikes / create booking</td><td>✓</td><td></td><td></td><td></td></tr>
+          <tr><td>Accept jobs / status / estimate</td><td></td><td>✓</td><td></td><td></td></tr>
+          <tr><td>Search parts (list / B2B price)</td><td>✓</td><td>✓</td><td></td><td></td></tr>
+          <tr><td>Manage shop stock, sales, discounts</td><td></td><td></td><td>✓*</td><td></td></tr>
+          <tr><td>Pay / review</td><td>✓</td><td></td><td></td><td></td></tr>
+          <tr><td>Approve mechanics / shops / KPIs / refunds</td><td></td><td></td><td></td><td>✓</td></tr>
+          <tr><td>Chat on assigned booking</td><td>✓</td><td>✓</td><td></td><td>✓</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">* Shop APIs require <code>ShopOwnerProfile.approval_status = approved</code> (see <code>IsShopOwner</code>).</p>
+    </section>
+
+    <!-- 6 -->
+    <section id="booking">
+      <h2>6. Booking workflow</h2>
+      <p>Status transitions are enforced in <span class="path">apps/bookings/services.py</span> (<code>ALLOWED_TRANSITIONS</code>).</p>
+
+      <div class="flow">
+        <span>Requested</span><span class="arrow">→</span>
+        <span>Accepted</span><span class="arrow">→</span>
+        <span>On The Way</span><span class="arrow">→</span>
+        <span>Picked Up</span><span class="arrow">→</span>
+        <span>In Service</span><span class="arrow">→</span>
+        <span>Waiting Approval</span><span class="arrow">→</span>
+        <span>Completed*</span><span class="arrow">→</span>
+        <span>Payment Pending</span><span class="arrow">→</span>
+        <span>Paid</span><span class="arrow">→</span>
+        <span>Closed</span>
+      </div>
+      <p class="muted">* Transition to <code>completed</code> is auto-rewritten to <code>payment_pending</code>. Cancel/reject allowed from early states.</p>
+
+      <h3>Create request (customer)</h3>
+      <ul class="tight">
+        <li>Select bike, service type (12 types including breakdown, puncture, pickup…), description</li>
+        <li>Address + GPS (map click or browser geolocation)</li>
+        <li>Immediate or scheduled; optional media uploads</li>
+        <li>System assigns <code>booking_number</code>, writes first status history row</li>
+        <li>GPS fields use <code>GpsCoordField</code> so out-of-range lat/lng fail validation before DB write</li>
+      </ul>
+
+      <h3>Mechanic matching</h3>
+      <ul class="tight">
+        <li>Haversine distance from mechanic <code>current_latitude/longitude</code> to booking location</li>
+        <li>Only <strong>online + approved</strong> mechanics within radius</li>
+        <li><code>POST …/accept/</code> on <strong>Nearby Jobs</strong> (<code>/mechanic/requests</code>) assigns mechanic and moves to <code>accepted</code></li>
+      </ul>
+
+      <h3>Estimate</h3>
+      <p>
+        Mechanic submits labour/parts line items → totals recalculated with GST + platform fee − discount.
+        If booking is <code>in_service</code>, status moves to <code>waiting_approval</code>.
+      </p>
+    </section>
+
+    <!-- 7 -->
+    <section id="payments">
+      <h2>7. Payments &amp; invoices</h2>
+      <ol>
+        <li>Customer calls <code>POST /payments/create-order/</code> with <code>booking_id</code> and purpose (<code>advance</code> | <code>final</code>)</li>
+        <li>Backend creates Razorpay order (paise) — or <code>order_dev_*</code> if keys missing</li>
+        <li>Frontend opens Razorpay Checkout (or auto-verifies in dev mode)</li>
+        <li><code>POST /payments/verify/</code> checks HMAC signature of <code>order_id|payment_id</code></li>
+        <li>On success: mark payment <code>captured</code>, update <code>advance_paid</code>, transition booking to <code>paid</code> → <code>closed</code>, generate PDF invoice, bump mechanic earnings</li>
+        <li>Download single invoice: <code>GET /payments/{id}/invoice/</code> with <code>Accept: application/pdf</code></li>
+        <li>Download all captured payments: <code>GET /payments/history/report/</code> (combined GST-style PDF)</li>
+        <li>Admin can refund via <code>POST /payments/{id}/refund/</code></li>
+      </ol>
+      <p class="muted">
+        Invoice number format: <code>INV-&#123;booking_number&#125;-&#123;payment_id&#125;</code>.
+        PDFs built with ReportLab (<span class="path">apps/payments/pdf_reports.py</span>);
+        <code>PDFPassthroughRenderer</code> avoids DRF 406 on PDF responses.
+        Demo samples: <code>python manage.py seed_payment_samples</code>.
+      </p>
+    </section>
+
+    <!-- 8 -->
+    <section id="realtime">
+      <h2>8. Real-time &amp; notifications</h2>
+
+      <h3>WebSockets (Channels)</h3>
+      <table>
+        <thead><tr><th>Endpoint</th><th>Use</th></tr></thead>
+        <tbody>
+          <tr><td><code>ws/bookings/&lt;id&gt;/</code></td><td>Live status updates; mechanic location pings</td></tr>
+          <tr><td><code>ws/chat/&lt;booking_id&gt;/</code></td><td>In-app chat broadcast</td></tr>
+          <tr><td><code>ws/mechanics/&lt;id&gt;/location/</code></td><td>Mechanic location fan-out</td></tr>
+        </tbody>
+      </table>
+      <p>Frontend booking page opens a native <code>WebSocket</code> to refresh status without polling.</p>
+
+      <h3>Notifications</h3>
+      <ul class="tight">
+        <li>Persisted <code>Notification</code> rows (in-app)</li>
+        <li>Celery tasks: email (<code>send_mail</code>), FCM stub, SMS/WhatsApp stub</li>
+        <li>Header badge polls notifications every 60 seconds</li>
+      </ul>
+    </section>
+
+    <!-- 9 -->
+    <section id="devops">
+      <h2>9. DevOps &amp; deployment</h2>
+      <div class="grid-2">
+        <div class="card">
+          <strong>Local (SQLite)</strong>
+          <p class="muted">
+            <code>USE_SQLITE=true</code>, <code>CHANNEL_INMEMORY=true</code><br />
+            Backend: <code>python manage.py runserver</code><br />
+            Frontend: <code>npm run dev</code> → :5173
+          </p>
+        </div>
+        <div class="card">
+          <strong>Docker Compose</strong>
+          <p class="muted">
+            Postgres, Redis, MinIO, backend (Daphne), Celery, frontend (Nginx), edge Nginx.<br />
+            File: <span class="path">docker-compose.yml</span>
+          </p>
+        </div>
+      </div>
+      <ul class="tight">
+        <li>CI: <span class="path">.github/workflows/ci.yml</span> — pytest + vitest + frontend build</li>
+        <li>Env template: <span class="path">.env.example</span></li>
+        <li>Seed: <code>python manage.py seed_data</code> — categories, demo users, parts catalog, coupon, banner, shop owner</li>
+        <li>Shop-only seed: <code>python manage.py seed_shop_owner</code> (runs <code>migrate</code> if tables missing; may call <code>seed_parts</code>)</li>
+        <li>Postgres: always <code>python manage.py migrate</code> before seed commands</li>
+        <li>API docs: <code>http://localhost:8000/api/docs/</code></li>
+      </ul>
+
+      <h3>Demo accounts</h3>
+      <table>
+        <thead><tr><th>Role</th><th>Email</th><th>Password</th></tr></thead>
+        <tbody>
+          <tr><td>Admin</td><td>admin@bikeservice.chennai</td><td>Admin@12345</td></tr>
+          <tr><td>Customer</td><td>customer@demo.com</td><td>Customer@123</td></tr>
+          <tr><td>Mechanic</td><td>mechanic@demo.com</td><td>Mechanic@123</td></tr>
+          <tr><td>Shop owner</td><td>shop@demo.com</td><td>Shop@123</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 10 -->
+    <section id="parts-shop">
+      <h2>10. Parts marketplace &amp; shop portal</h2>
+      <p>
+        The <code>parts</code> app connects Chennai spare-part shops to mechanics (and lets customers browse nearby offers).
+        Shop owners use authenticated APIs under <code>/api/v1/parts/shop/</code>; search and suggestions are public to logged-in users.
+      </p>
+
+      <h3>Mechanic-facing search</h3>
+      <ul class="tight">
+        <li><code>GET /parts/search/</code> — query + optional lat/lng/radius; returns shop offers sorted by distance/price</li>
+        <li><code>apply_mechanic_pricing</code> (<span class="path">discount_service.py</span>) applies best active <code>ShopDiscountRule</code> from purchase history at each shop</li>
+        <li><code>GET /parts/bookings/{id}/suggestions/</code> — parts hints tied to a booking context</li>
+        <li>Frontend: <span class="path">PartsSearchPage.tsx</span> shows strikethrough list price + discounted price for mechanics</li>
+      </ul>
+
+      <h3>Shop owner portal (SPA <code>/shop</code>)</h3>
+      <table>
+        <thead><tr><th>API</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /parts/shop/onboard/</code></td><td>Create shop + profile (pending approval)</td></tr>
+          <tr><td><code>GET /parts/shop/me/</code></td><td>Current shop, approval status, stats</td></tr>
+          <tr><td><code>/parts/shop/stock/</code></td><td>List/create stock lines (product + price + qty)</td></tr>
+          <tr><td><code>/parts/shop/products/</code></td><td>Attach catalog products to the shop</td></tr>
+          <tr><td><code>/parts/shop/discounts/</code></td><td>CRUD loyalty rules (min spend/count → % off)</td></tr>
+          <tr><td><code>/parts/shop/sales/</code></td><td>Record B2B sale to a mechanic (updates future discounts)</td></tr>
+          <tr><td><code>/parts/shop/mechanics/</code></td><td>Lookup mechanic for sale entry</td></tr>
+          <tr><td><code>POST /parts/shop/owners/{id}/approve/</code></td><td>Admin approves shop owner profile</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">Implementation: <span class="path">shop_views.py</span>, <span class="path">shop_serializers.py</span>, <span class="path">ShopOwnerPortal.tsx</span>.</p>
+
+      <h3>Discount logic (summary)</h3>
+      <div class="flow">
+        <span>ShopSale history</span><span class="arrow">→</span>
+        <span>mechanic_shop_stats</span><span class="arrow">→</span>
+        <span>match ShopDiscountRule</span><span class="arrow">→</span>
+        <span>best % on search results</span>
+      </div>
+    </section>
+
+    <!-- 11 -->
+    <section id="flows">
+      <h2>11. End-to-end user journeys</h2>
+
+      <h3>Customer journey</h3>
+      <ol>
+        <li>Land on marketing page → register / login / OTP</li>
+        <li>Add bike(s) under <strong>My Bikes</strong></li>
+        <li>Raise service request with map location + photos</li>
+        <li>See nearby online mechanics; wait for accept</li>
+        <li>Track live status; chat with mechanic</li>
+        <li>Review estimate → pay via Razorpay (or dev pay)</li>
+        <li>Download invoice PDF or full payment history report; leave a rating</li>
+        <li>Optional: browse <strong>Parts nearby</strong> for local shop offers</li>
+      </ol>
+
+      <h3>Mechanic journey</h3>
+      <ol>
+        <li>Register / complete mechanic profile → wait for admin approval</li>
+        <li>Go <strong>Online</strong>, update GPS</li>
+        <li>Open <strong>Nearby Jobs</strong> (<code>/mechanic/requests</code>) → Accept</li>
+        <li>Progress statuses (on the way → in service…)</li>
+        <li>Submit labour/parts estimate</li>
+        <li>Search parts with B2B discounts; use booking part suggestions when needed</li>
+        <li>After customer payment, earnings and job count update</li>
+      </ol>
+
+      <h3>Shop owner journey</h3>
+      <ol>
+        <li>Register as <strong>Shop owner</strong> or use demo account → onboard shop details</li>
+        <li>Wait for admin approval of <code>ShopOwnerProfile</code></li>
+        <li>Manage stock and catalog at <code>/shop</code></li>
+        <li>Define discount rules for loyal mechanics</li>
+        <li>Record sales when mechanics purchase at the counter</li>
+      </ol>
+
+      <h3>Admin journey</h3>
+      <ol>
+        <li>View KPI dashboard (bookings, revenue, ratings)</li>
+        <li>Approve or reject pending mechanics</li>
+        <li>Approve shop owner profiles via parts shop API</li>
+        <li>Inspect analytics / top mechanics</li>
+        <li>Export bookings CSV; adjust GST/fee via config API</li>
+      </ol>
+
+      <h3>How to open this document</h3>
+      <p>
+        File path:
+        <span class="badge">docs</span>
+        <code>c:\Bike_Service_APP\docs\architecture.html</code>
+      </p>
+      <p class="muted">Double-click the file or open it in any browser. No server required.</p>
+    </section>
+
+    <footer>
+      Chennai BikeCare · Architecture reference v2.0 · Asia/Kolkata · Bike_Service_APP
+      · <a href="Chennai_BikeCare_Application_Workflow.html">Workflow &amp; roadmap</a>
+    </footer>
+  </div>
+</body>
+</html>

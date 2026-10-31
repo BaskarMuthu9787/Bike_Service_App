@@ -1,0 +1,81 @@
+from django.conf import settings
+from django.db import models
+
+from apps.core.models import ActiveManager, TimeStampedModel
+
+
+class MechanicProfile(TimeStampedModel):
+    class ApprovalStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        SUSPENDED = "suspended", "Suspended"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="mechanic_profile",
+    )
+    experience_years = models.PositiveSmallIntegerField(default=0)
+    bio = models.TextField(blank=True)
+    specialties = models.JSONField(default=list, blank=True)
+    service_areas = models.JSONField(default=list, blank=True)  # list of locality names
+    service_radius_km = models.FloatField(default=10.0)
+    base_latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    base_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    current_latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    current_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    is_online = models.BooleanField(default=False, db_index=True)
+    approval_status = models.CharField(
+        max_length=20,
+        choices=ApprovalStatus.choices,
+        default=ApprovalStatus.PENDING,
+        db_index=True,
+    )
+    rejection_reason = models.TextField(blank=True)
+    aadhaar_number = models.CharField(max_length=20, blank=True)
+    license_number = models.CharField(max_length=50, blank=True)
+    document_id_proof = models.FileField(upload_to="mechanic_docs/", null=True, blank=True)
+    document_address_proof = models.FileField(upload_to="mechanic_docs/", null=True, blank=True)
+    rating_avg = models.DecimalField(max_digits=3, decimal_places=2, default=0)
+    rating_count = models.PositiveIntegerField(default=0)
+    jobs_completed = models.PositiveIntegerField(default=0)
+    total_earnings = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    upi_id = models.CharField(max_length=100, blank=True, help_text="UPI VPA e.g. name@paytm")
+    upi_display_name = models.CharField(max_length=120, blank=True)
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["is_online", "approval_status"]),
+        ]
+
+    def __str__(self):
+        return f"Mechanic: {self.user}"
+
+    @property
+    def is_available(self):
+        return (
+            self.is_online
+            and self.approval_status == self.ApprovalStatus.APPROVED
+            and not self.is_deleted
+        )
+
+
+class ServiceCategory(TimeStampedModel):
+    name = models.CharField(max_length=100, unique=True)
+    code = models.SlugField(unique=True)
+    description = models.TextField(blank=True)
+    base_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    icon = models.CharField(max_length=50, blank=True)
+    is_active = models.BooleanField(default=True)
+    estimated_minutes = models.PositiveIntegerField(default=60)
+    requires_pickup = models.BooleanField(default=False)
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    def __str__(self):
+        return self.name

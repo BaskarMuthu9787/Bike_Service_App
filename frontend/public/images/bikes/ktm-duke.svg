@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <rect width="1600" height="1000" fill="#1a0f08"/>
+  <circle cx="200" cy="200" r="260" fill="#e85d04" opacity="0.35"/>
+  <circle cx="1400" cy="700" r="300" fill="#2d6a4f" opacity="0.25"/>
+  <g fill="none" stroke="#ffb703" stroke-width="16" stroke-linecap="round">
+    <circle cx="480" cy="700" r="100"/>
+    <circle cx="1120" cy="700" r="100"/>
+    <path d="M480 700 L700 700 L820 380 L1040 420 L1120 700"/>
+    <path d="M820 380 L900 240"/>
+  </g>
+  <polygon points="780,240 980,260 940,360 800,340" fill="#e85d04"/>
+</svg>

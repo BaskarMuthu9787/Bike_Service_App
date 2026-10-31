@@ -1,0 +1,33 @@
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from .views import (
+    CouponViewSet,
+    CreateOrderView,
+    InvoiceDownloadView,
+    PaymentHistoryReportView,
+    PaymentHistoryView,
+    RefundView,
+    UpiConfirmView,
+    UpiInitView,
+    UpiPendingView,
+    UpiReportView,
+    VerifyPaymentView,
+)
+
+router = DefaultRouter()
+router.register("coupons", CouponViewSet, basename="coupon")
+
+urlpatterns = [
+    path("create-order/", CreateOrderView.as_view(), name="payment-create-order"),
+    path("verify/", VerifyPaymentView.as_view(), name="payment-verify"),
+    path("upi/init/", UpiInitView.as_view(), name="payment-upi-init"),
+    path("upi/report/", UpiReportView.as_view(), name="payment-upi-report"),
+    path("upi/confirm/", UpiConfirmView.as_view(), name="payment-upi-confirm"),
+    path("upi/pending/", UpiPendingView.as_view(), name="payment-upi-pending"),
+    path("history/", PaymentHistoryView.as_view(), name="payment-history"),
+    path("history/report/", PaymentHistoryReportView.as_view(), name="payment-history-report"),
+    path("<int:payment_id>/invoice/", InvoiceDownloadView.as_view(), name="payment-invoice"),
+    path("<int:payment_id>/refund/", RefundView.as_view(), name="payment-refund"),
+    path("", include(router.urls)),
+]

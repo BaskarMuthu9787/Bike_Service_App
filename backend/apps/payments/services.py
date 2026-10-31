@@ -1,0 +1,278 @@
+import hashlib
+import hmac
+import logging
+from decimal import Decimal
+from django.conf import settings
+from django.core.files.base import ContentFile
+from django.db import transaction
+
+from apps.bookings.models import Booking
+from apps.bookings.services import BookingService
+
+from django.utils import timezone
+
+from .models import Payment
+from .pdf_reports import build_invoice_pdf
+from .upi import build_upi_pay_uri
+
+logger = logging.getLogger(__name__)
+
+
+def get_razorpay_client():
+    if not settings.RAZORPAY_KEY_ID or not settings.RAZORPAY_KEY_SECRET:
+        return None
+    import razorpay
+
+    return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
+
+
+class PaymentService:
+    UPI_METHODS = {
+        "gpay": Payment.Method.UPI_GPAY,
+        "phonepe": Payment.Method.UPI_PHONEPE,
+        "paytm": Payment.Method.UPI_PAYTM,
+    }
+
+    @staticmethod
+    def compute_amount(booking: Booking, purpose: str) -> Decimal:
+        if purpose == Payment.Purpose.ADVANCE:
+            amount = Decimal(str(booking.total_amount or 200)) * Decimal("0.3")
+            if amount < 50:
+                amount = Decimal("50")
+        else:
+            amount = booking.amount_due
+            if amount <= 0 and booking.total_amount <= 0:
+                amount = Decimal("299")
+        return amount.quantize(Decimal("0.01"))
+
+    @staticmethod
+    def _finalize_captured(payment: Payment, user) -> Payment:
+        booking = payment.booking
+        if payment.purpose == Payment.Purpose.ADVANCE:
+            booking.advance_paid += payment.amount
+            booking.save(update_fields=["advance_paid", "updated_at"])
+        else:
+            booking.advance_paid += payment.amount
+            booking.save(update_fields=["advance_paid", "updated_at"])
+            if booking.status in (
+                Booking.Status.PAYMENT_PENDING,
+                Booking.Status.COMPLETED,
+                Booking.Status.WAITING_APPROVAL,
+            ):
+                BookingService.transition(booking, Booking.Status.PAID, user, "Payment captured")
+                try:
+                    BookingService.transition(booking, Booking.Status.CLOSED, user, "Auto-closed after payment")
+                except ValueError:
+                    pass
+            if booking.mechanic:
+                booking.mechanic.jobs_completed += 1
+                booking.mechanic.total_earnings += payment.amount
+                booking.mechanic.save(update_fields=["jobs_completed", "total_earnings", "updated_at"])
+
+        PaymentService.generate_invoice_pdf(payment)
+        return payment
+
+    @staticmethod
+    def create_order(booking: Booking, customer, purpose: str = Payment.Purpose.FINAL) -> Payment:
+        amount = PaymentService.compute_amount(booking, purpose)
+        amount_paise = int(amount * 100)
+
+        payment = Payment.objects.create(
+            booking=booking,
+            customer=customer,
+            amount=amount,
+            purpose=purpose,
+            method=Payment.Method.RAZORPAY,
+            status=Payment.Status.CREATED,
+            created_by=customer,
+        )
+
+        client = get_razorpay_client()
+        if client:
+            order = client.order.create(
+                {
+                    "amount": amount_paise,
+                    "currency": "INR",
+                    "receipt": f"{booking.booking_number}-{payment.id}",
+                    "notes": {
+                        "booking_id": str(booking.id),
+                        "payment_id": str(payment.id),
+                        "purpose": purpose,
+                    },
+                }
+            )
+            payment.razorpay_order_id = order["id"]
+            payment.status = Payment.Status.PENDING
+            payment.save(update_fields=["razorpay_order_id", "status", "updated_at"])
+        else:
+            # Dev mode without Razorpay keys
+            payment.razorpay_order_id = f"order_dev_{payment.id}"
+            payment.status = Payment.Status.PENDING
+            payment.metadata = {"dev_mode": True}
+            payment.save(update_fields=["razorpay_order_id", "status", "metadata", "updated_at"])
+            logger.warning("Razorpay keys missing — using dev order %s", payment.razorpay_order_id)
+
+        return payment
+
+    @staticmethod
+    def verify_signature(order_id: str, payment_id: str, signature: str) -> bool:
+        if order_id.startswith("order_dev_"):
+            return True
+        secret = settings.RAZORPAY_KEY_SECRET.encode()
+        msg = f"{order_id}|{payment_id}".encode()
+        expected = hmac.new(secret, msg, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, signature)
+
+    @staticmethod
+    @transaction.atomic
+    def confirm_payment(
+        *,
+        order_id: str,
+        payment_id: str,
+        signature: str,
+        user,
+    ) -> Payment:
+        payment = Payment.objects.select_related("booking").get(razorpay_order_id=order_id)
+        if payment.customer_id != user.id and user.role != "admin":
+            raise PermissionError("Not allowed")
+        if not PaymentService.verify_signature(order_id, payment_id, signature):
+            payment.status = Payment.Status.FAILED
+            payment.save(update_fields=["status"])
+            raise ValueError("Invalid payment signature")
+
+        payment.razorpay_payment_id = payment_id
+        payment.razorpay_signature = signature
+        payment.status = Payment.Status.CAPTURED
+        payment.invoice_number = f"INV-{payment.booking.booking_number}-{payment.id}"
+        payment.save()
+        return PaymentService._finalize_captured(payment, user)
+
+    @staticmethod
+    @transaction.atomic
+    def create_upi_payment(booking: Booking, customer, purpose: str, channel: str) -> dict:
+        method = PaymentService.UPI_METHODS.get(channel)
+        if not method:
+            raise ValueError("Invalid UPI channel")
+        booking = Booking.active.select_related("mechanic", "mechanic__user").get(pk=booking.pk)
+        if not booking.mechanic_id:
+            raise ValueError("No mechanic assigned on this booking")
+        mechanic = booking.mechanic
+        vpa = (mechanic.upi_id or "").strip()
+        if not vpa:
+            raise ValueError("Mechanic has not set a UPI ID yet")
+
+        amount = PaymentService.compute_amount(booking, purpose)
+        payee = (mechanic.upi_display_name or mechanic.user.full_name or "Mechanic").strip()
+        note = f"{booking.booking_number} {purpose}"
+
+        existing = (
+            Payment.active.filter(
+                booking=booking,
+                customer=customer,
+                purpose=purpose,
+                method=method,
+                status=Payment.Status.PENDING,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        if existing:
+            payment = existing
+            payment.amount = amount
+            payment.save(update_fields=["amount", "updated_at"])
+        else:
+            payment = Payment.objects.create(
+                booking=booking,
+                customer=customer,
+                amount=amount,
+                purpose=purpose,
+                method=method,
+                status=Payment.Status.PENDING,
+                created_by=customer,
+            )
+            payment.razorpay_order_id = f"upi_{payment.id}"
+            payment.save(update_fields=["razorpay_order_id", "updated_at"])
+
+        upi_uri = build_upi_pay_uri(vpa=vpa, payee_name=payee, amount=amount, transaction_note=note)
+        return {
+            "payment": payment,
+            "upi_id": vpa,
+            "payee_name": payee,
+            "upi_uri": upi_uri,
+            "amount": amount,
+        }
+
+    @staticmethod
+    @transaction.atomic
+    def report_upi_payment(payment: Payment, user) -> Payment:
+        if payment.customer_id != user.id:
+            raise PermissionError("Not allowed")
+        if payment.method not in PaymentService.UPI_METHODS.values():
+            raise ValueError("Not a UPI payment")
+        if payment.status != Payment.Status.PENDING:
+            raise ValueError("Payment is not awaiting confirmation")
+        payment.customer_reported_at = timezone.now()
+        payment.save(update_fields=["customer_reported_at", "updated_at"])
+
+        from apps.notifications.services import notify_user
+
+        if payment.booking.mechanic:
+            notify_user(
+                payment.booking.mechanic.user,
+                title="Customer reported UPI payment",
+                body=f"{payment.booking.booking_number}: ₹{payment.amount} — please confirm receipt.",
+                data={"booking_id": payment.booking_id, "payment_id": payment.id},
+            )
+        return payment
+
+    @staticmethod
+    @transaction.atomic
+    def confirm_upi_payment(payment: Payment, user) -> Payment:
+        if payment.status != Payment.Status.PENDING:
+            raise ValueError("Payment is not pending")
+        if payment.method not in PaymentService.UPI_METHODS.values():
+            raise ValueError("Not a UPI payment")
+        booking = Booking.active.select_related("mechanic").get(pk=payment.booking_id)
+        payment.booking = booking
+        if not booking.mechanic_id or booking.mechanic.user_id != user.id:
+            if user.role != "admin" and not user.is_staff:
+                raise PermissionError("Only the assigned mechanic can confirm this payment")
+        if not payment.customer_reported_at:
+            raise ValueError("Customer has not marked payment as sent yet")
+
+        payment.status = Payment.Status.CAPTURED
+        payment.razorpay_payment_id = payment.razorpay_payment_id or f"upi_confirmed_{payment.id}"
+        payment.invoice_number = f"INV-{booking.booking_number}-{payment.id}"
+        payment.save()
+        return PaymentService._finalize_captured(payment, user)
+
+    @staticmethod
+    def generate_invoice_pdf(payment: Payment) -> Payment:
+        pdf_bytes = build_invoice_pdf(payment)
+        payment.invoice_pdf.save(
+            f"{payment.invoice_number or payment.id}.pdf",
+            ContentFile(pdf_bytes),
+            save=True,
+        )
+        return payment
+
+    @staticmethod
+    def refund(payment: Payment, amount: Decimal | None = None) -> Payment:
+        amount = amount or payment.amount
+        client = get_razorpay_client()
+        if client and payment.razorpay_payment_id and not payment.razorpay_payment_id.startswith("pay_dev"):
+            refund = client.payment.refund(
+                payment.razorpay_payment_id,
+                {"amount": int(amount * 100)},
+            )
+            payment.refund_id = refund.get("id", "")
+        else:
+            payment.refund_id = f"rfnd_dev_{payment.id}"
+        payment.refund_amount = amount
+        payment.status = (
+            Payment.Status.REFUNDED
+            if amount >= payment.amount
+            else Payment.Status.PARTIALLY_REFUNDED
+        )
+        payment.save()
+        return payment

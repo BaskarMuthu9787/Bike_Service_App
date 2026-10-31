@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chennai BikeCare — Application Workflow &amp; Roadmap</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --forest: #1b4332;
+      --leaf: #2d6a4f;
+      --sand: #f3efe6;
+      --amber: #e9a825;
+      --ink: #0f1c18;
+      --muted: #5a6b64;
+      --border: #d8e0dc;
+      --surface: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--sand);
+      line-height: 1.55;
+    }
+    header {
+      background: linear-gradient(135deg, var(--forest), var(--leaf));
+      color: #fff;
+      padding: 2.5rem 2rem;
+    }
+    header h1 { margin: 0 0 0.5rem; font-size: 2rem; }
+    header p { margin: 0; opacity: 0.9; max-width: 52rem; }
+    .meta { font-size: 0.85rem; margin-top: 1rem; opacity: 0.75; }
+    nav.toc {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0.75rem 2rem;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      font-size: 0.85rem;
+    }
+    nav.toc a { color: var(--leaf); text-decoration: none; font-weight: 600; }
+    nav.toc a:hover { text-decoration: underline; }
+    main { max-width: 960px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem 1.75rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 2px 8px rgba(15, 28, 24, 0.06);
+    }
+    h2 {
+      color: var(--forest);
+      margin-top: 0;
+      font-size: 1.35rem;
+      border-bottom: 2px solid var(--amber);
+      padding-bottom: 0.35rem;
+    }
+    h3 { color: var(--leaf); font-size: 1.05rem; margin-top: 1.25rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      margin: 0.75rem 0;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.5rem 0.65rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #e8f5e9; color: var(--forest); }
+    tr:nth-child(even) td { background: #fafafa; }
+    code, .mono {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.88em;
+      background: #f0f4f2;
+      padding: 0.1em 0.35em;
+      border-radius: 4px;
+    }
+    pre {
+      background: #1a2a22;
+      color: #e8f0eb;
+      padding: 1rem;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.82rem;
+    }
+    ol.steps { counter-reset: step; list-style: none; padding-left: 0; }
+    ol.steps > li {
+      counter-increment: step;
+      margin: 0.65rem 0;
+      padding-left: 2.5rem;
+      position: relative;
+    }
+    ol.steps > li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      width: 1.75rem;
+      height: 1.75rem;
+      background: var(--forest);
+      color: #fff;
+      border-radius: 50%;
+      text-align: center;
+      line-height: 1.75rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .badge-live { background: #c8e6c9; color: #1b5e20; }
+    .badge-pilot { background: #fff3cd; color: #856404; }
+    .badge-planned { background: #e3f2fd; color: #1565c0; }
+    .mermaid { margin: 1rem 0; text-align: center; }
+    ul.compact { margin: 0.4rem 0; padding-left: 1.25rem; }
+    .roadmap-item { margin-bottom: 1rem; }
+    .roadmap-item strong { color: var(--forest); }
+    footer {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      padding: 2rem;
+    }
+    @media print {
+      nav.toc { position: static; }
+      section { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Chennai BikeCare — End-to-End Application Workflow</h1>
+    <p>
+      Doorstep two-wheeler service platform for Chennai: customers book mechanics,
+      mechanics fulfil jobs, admins govern the network, and spare-part shops supply B2B pricing to mechanics.
+    </p>
+    <p class="meta">Document version: 1.1 · Project: Bike_Service_APP · Updated: shop SKU import workflow (CSV/Excel/PDF/image)</p>
+  </header>
+
+  <nav class="toc" aria-label="Table of contents">
+    <a href="#overview">Overview</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#roles">Roles</a>
+    <a href="#customer">Customer flow</a>
+    <a href="#mechanic">Mechanic flow</a>
+    <a href="#shop">Shop owner flow</a>
+    <a href="#shop-inventory">SKU import</a>
+    <a href="#admin">Admin flow</a>
+    <a href="#booking-states">Booking states</a>
+    <a href="#payments">Payments</a>
+    <a href="#parts">Parts marketplace</a>
+    <a href="#realtime">Real-time</a>
+    <a href="#api">API map</a>
+    <a href="#run">How to run</a>
+    <a href="#roadmap">Upcoming improvements</a>
+  </nav>
+
+  <main>
+    <section id="overview">
+      <h2>1. Application overview</h2>
+      <p>
+        <strong>Chennai BikeCare</strong> is a monorepo with a <strong>React (Vite)</strong> SPA and a
+        <strong>Django REST</strong> API. Users authenticate with JWT (email/password or OTP in dev).
+        The product covers service booking, live status, in-app chat, Razorpay payments (or dev mock),
+        GST-style PDF invoices, reviews, notifications, and a parts marketplace pilot with shop-owner portals.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Layer</th><th>Technology</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Frontend</td><td>React 19, TypeScript, Vite, Redux Toolkit, RTK Query, React Router, Tailwind, MUI (icons), Leaflet maps</td></tr>
+          <tr><td>Backend</td><td>Python 3.12, Django 5, DRF, SimpleJWT, Django Channels (WebSockets)</td></tr>
+          <tr><td>Data (prod)</td><td>PostgreSQL, Redis (channels + Celery)</td></tr>
+          <tr><td>Data (local dev)</td><td>SQLite + in-memory channel layer (optional env flags)</td></tr>
+          <tr><td>Payments</td><td>Razorpay orders, signature verify, advance/final, refunds, ReportLab PDF invoices</td></tr>
+          <tr><td>DevOps</td><td>Docker Compose, Nginx, GitHub Actions CI</td></tr>
+        </tbody>
+      </table>
+      <h3>Demo accounts</h3>
+      <table>
+        <thead><tr><th>Role</th><th>Email</th><th>Password</th><th>Home route</th></tr></thead>
+        <tbody>
+          <tr><td>Customer</td><td><code>customer@demo.com</code></td><td><code>Customer@123</code></td><td><code>/dashboard</code></td></tr>
+          <tr><td>Mechanic</td><td><code>mechanic@demo.com</code></td><td><code>Mechanic@123</code></td><td><code>/mechanic</code></td></tr>
+          <tr><td>Shop owner</td><td><code>shop@demo.com</code></td><td><code>Shop@123</code></td><td><code>/shop</code></td></tr>
+          <tr><td>Admin</td><td><code>admin@bikeservice.chennai</code></td><td><code>Admin@12345</code></td><td><code>/admin</code></td></tr>
+        </tbody>
+      </table>
+      <p><strong>URLs:</strong> Frontend <code>http://localhost:5173</code> · API <code>http://localhost:8000/api/v1/</code> · Swagger <code>/api/docs/</code></p>
+    </section>
+
+    <section id="architecture">
+      <h2>2. System architecture</h2>
+      <div class="mermaid">
+flowchart TB
+  subgraph clients [Web clients]
+    C[Customer SPA]
+    M[Mechanic SPA]
+    S[Shop owner SPA]
+    A[Admin SPA]
+  end
+  subgraph edge [Edge]
+    N[Nginx optional]
+  end
+  subgraph backend [Django ASGI]
+    API[REST API DRF]
+    WS[Channels WebSockets]
+  end
+  subgraph data [Data and services]
+    PG[(PostgreSQL)]
+    RD[(Redis)]
+    RZ[Razorpay]
+    S3[Media S3 or local]
+  end
+  C --> API
+  M --> API
+  S --> API
+  A --> API
+  C --> WS
+  M --> WS
+  API --> PG
+  WS --> RD
+  API --> RZ
+  API --> S3
+      </div>
+      <p>
+        In local development, <code>USE_SQLITE=true</code> and <code>CHANNEL_INMEMORY=true</code> replace Postgres/Redis.
+        WebSockets for booking status and chat require Redis channel layer in multi-worker production.
+      </p>
+    </section>
+
+    <section id="roles">
+      <h2>3. User roles &amp; access</h2>
+      <table>
+        <thead>
+          <tr><th>Role</th><th>Status</th><th>Primary capabilities</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Customer</strong></td>
+            <td><span class="badge badge-live">Live</span></td>
+            <td>Garage, book service, track booking, chat, pay, reviews, parts search, payment history PDFs</td>
+          </tr>
+          <tr>
+            <td><strong>Mechanic</strong></td>
+            <td><span class="badge badge-live">Live</span></td>
+            <td>Profile (admin-approved), go online, GPS, accept nearby jobs, status updates, estimates, parts search with B2B discounts</td>
+          </tr>
+          <tr>
+            <td><strong>Shop owner</strong></td>
+            <td><span class="badge badge-pilot">Pilot</span></td>
+            <td>Onboard shop, stock/price CRUD, discount rules, record sales to mechanics (purchase history)</td>
+          </tr>
+          <tr>
+            <td><strong>Admin</strong></td>
+            <td><span class="badge badge-live">Live</span></td>
+            <td>KPIs, approve mechanics/shops, bookings oversight, reports, coupons, refunds</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="customer">
+      <h2>4. Customer workflow</h2>
+      <div class="mermaid">
+flowchart LR
+  A[Landing / Register] --> B[Login]
+  B --> C[Dashboard]
+  C --> D[Add bikes]
+  C --> E[New booking wizard]
+  E --> F[Pick mechanic]
+  F --> G[Booking requested]
+  G --> H[Track and chat]
+  H --> I[Approve estimate / Pay]
+  I --> J[Review]
+      </div>
+      <h3>Detailed steps</h3>
+      <ol class="steps">
+        <li><strong>Authentication</strong> — Register or sign in at <code>/login</code> or <code>/register</code> (email/password or OTP in dev).</li>
+        <li><strong>My Bikes</strong> — Add registration, brand, model; mark primary bike (<code>/bikes</code>).</li>
+        <li><strong>Book service</strong> — 5-step wizard (<code>/bookings/new</code>): bike → issue &amp; service type → GPS location on map → choose nearby mechanic (ratings/reviews) → confirm.</li>
+        <li><strong>After submit</strong> — Booking status <code>requested</code>; preferred mechanic is notified; customer sees booking on dashboard and <code>/bookings</code>.</li>
+        <li><strong>During job</strong> — Open booking detail: status timeline (WebSocket), map, chat with mechanic, optional “Buy parts nearby” if estimate includes parts.</li>
+        <li><strong>Payment</strong> — Advance (optional while requested) or final via Razorpay; dev mode uses mock order verification.</li>
+        <li><strong>Post-service</strong> — Rate &amp; review mechanic; download invoices from <code>/payments</code> (per-invoice PDF + full history report).</li>
+        <li><strong>Parts</strong> — <code>/parts</code> search by keyword, category, distance/price sort (informational pilot).</li>
+      </ol>
+    </section>
+
+    <section id="mechanic">
+      <h2>5. Mechanic workflow</h2>
+      <div class="mermaid">
+flowchart LR
+  A[Login] --> B[Complete profile]
+  B --> C[Admin approval]
+  C --> D[Go online + GPS]
+  D --> E[Nearby jobs]
+  E --> F[Accept job]
+  F --> G[Status updates]
+  G --> H[Submit estimate]
+  H --> I[Complete / payment]
+      </div>
+      <h3>Detailed steps</h3>
+      <ol class="steps">
+        <li><strong>Register</strong> as mechanic; complete profile on <code>/mechanic</code> if new.</li>
+        <li><strong>Admin approval</strong> — Until approved, cannot go online.</li>
+        <li><strong>Field console</strong> — Toggle <strong>Go Online</strong>; update GPS for accurate nearby job list.</li>
+        <li><strong>Accept jobs</strong> — <code>/mechanic/requests</code>: list + map; Accept → Confirm (not from booking detail while still <code>requested</code>).</li>
+        <li><strong>My Jobs</strong> — <code>/bookings</code> (mechanic view): active assignments.</li>
+        <li><strong>On site</strong> — Booking detail: advance status (On the way → Picked up → In service → Completed), chat, submit labour/parts estimate.</li>
+        <li><strong>Parts</strong> — <code>/parts</code> shows shop prices; mechanics with purchase history at a shop see <strong>discounted</strong> prices per shop rules.</li>
+      </ol>
+    </section>
+
+    <section id="shop">
+      <h2>6. Shop owner workflow</h2>
+      <div class="mermaid">
+flowchart LR
+  A[Register shop_owner] --> B[Onboard shop]
+  B --> C[Admin approval]
+  C --> D[Upload SKU file]
+  D --> E[Review and submit]
+  E --> F[Catalog-linked stock]
+  F --> G[Discount rules]
+  G --> H[Record sales]
+  H --> I[Mechanic sees discounts]
+      </div>
+      <h3>Portal tabs (<code>/shop</code>)</h3>
+      <ul class="compact">
+        <li><strong>Overview</strong> — SKU count, sales recorded.</li>
+        <li><strong>Stock &amp; CSV import</strong> — Upload CSV/Excel/PDF/image → review → submit. See <a href="#shop-inventory">§6.1 SKU import</a>.</li>
+        <li><strong>Mechanic discounts</strong> — Rules: min visits, min spend, % off (all mechanics or one mechanic).</li>
+        <li><strong>Record sale</strong> — Select mechanic + line items; decrements stock; builds history for discount engine.</li>
+      </ul>
+      <p>
+        APIs live under <code>/api/v1/parts/shop/*</code>. Admin approves via Django admin or
+        <code>POST /api/v1/parts/shop/owners/&lt;id&gt;/approve/</code>.
+      </p>
+    </section>
+
+    <section id="shop-inventory">
+      <h2>6.1 Shop SKU import workflow (updated)</h2>
+      <p>
+        Approved shop owners manage a <strong>private SKU catalog</strong> per shop. Data is not visible to other shops.
+        After submit, SKUs are synced into <strong>catalog-linked stock</strong> so mechanics can find them via parts search.
+      </p>
+
+      <div class="mermaid">
+flowchart TD
+  U[Shop owner: Upload file] --> T{File type?}
+  T -->|CSV or Excel| P[Parse immediately]
+  T -->|PDF or image| X[Store file + extract async]
+  X --> X2{Extraction OK?}
+  X2 -->|No| ERR[Show error — use CSV or valid PDF]
+  X2 -->|Yes| R
+  P --> R[Status: pending_review]
+  R --> REV[Step 2: Review and edit rows]
+  REV --> SUB[Submit to shop catalog]
+  SUB --> DB1[(ShopInventoryItem)]
+  SUB --> DB2[(PartProduct + ShopStock)]
+  SUB --> DONE[Status: completed — hide Submit bar]
+  DONE --> SHOW[Saved SKU catalog + Catalog-linked stock]
+      </div>
+
+      <h3>Supported file types</h3>
+      <table>
+        <thead><tr><th>Type</th><th>Extensions</th><th>Processing</th></tr></thead>
+        <tbody>
+          <tr><td>Spreadsheet</td><td><code>.csv</code>, <code>.xlsx</code></td><td>Instant parse → review table</td></tr>
+          <tr><td>PDF</td><td><code>.pdf</code></td><td>pdfplumber table/text extract → review (use real PDF, not renamed text)</td></tr>
+          <tr><td>Image</td><td><code>.jpg</code>, <code>.png</code>, <code>.webp</code></td><td>Tesseract OCR → review (server needs Tesseract installed)</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Required columns (spreadsheet / extracted table)</h3>
+      <p><code>sku</code>, <code>name</code>, <code>price</code>, <code>quantity</code>, <code>unit</code> — optional: <code>brand</code>, notes in extra columns.</p>
+
+      <h3>UI steps (<code>/shop?tab=stock</code>)</h3>
+      <ol class="steps">
+        <li><strong>Download template</strong> — <code>GET /api/v1/parts/shop/inventory/template.csv</code></li>
+        <li><strong>Upload file</strong> — <code>POST /api/v1/parts/shop/inventory/import/</code> (multipart <code>file</code>)</li>
+        <li><strong>Review</strong> — Amber panel + fixed bottom bar <em>Submit to shop catalog</em> (only while <code>status=pending_review</code>)</li>
+        <li><strong>Submit</strong> — <code>POST /api/v1/parts/shop/inventory/import/&lt;id&gt;/submit/</code> with optional <code>rows</code> body</li>
+        <li><strong>After save</strong> — Submit bar hidden; rows in <em>Your saved SKU catalog</em> and <em>Catalog-linked stock</em></li>
+        <li><strong>Edit saved rows</strong> — Blur on fields PATCHes <code>/parts/shop/inventory/&lt;item_id&gt;/</code> and re-syncs stock</li>
+      </ol>
+
+      <h3>Import status lifecycle</h3>
+      <table>
+        <thead><tr><th>Status</th><th>Meaning</th><th>Submit visible?</th></tr></thead>
+        <tbody>
+          <tr><td><code>processing</code></td><td>PDF/image extraction running</td><td>No — wait or cancel</td></tr>
+          <tr><td><code>pending_review</code></td><td>Rows ready for shop owner review</td><td><strong>Yes</strong></td></tr>
+          <tr><td><code>completed</code></td><td>Saved to database</td><td>No (re-submit returns 200 idempotent)</td></tr>
+          <tr><td><code>failed</code></td><td>Parse/OCR error</td><td>No — fix file and upload again</td></tr>
+          <tr><td><code>cancelled</code></td><td>Owner cancelled review</td><td>No</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Database tables</h3>
+      <table>
+        <thead><tr><th>Table</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>ShopInventoryImport</code></td><td>Upload job, <code>preview_rows</code>, <code>source_file</code>, status</td></tr>
+          <tr><td><code>ShopInventoryItem</code></td><td>Shop-private SKU lines (sku, name, price, qty, unit)</td></tr>
+          <tr><td><code>PartProduct</code></td><td>Global catalog product (SKU stored in <code>search_tags</code> as <code>sku:…</code>)</td></tr>
+          <tr><td><code>ShopStock</code></td><td>Shop price/qty for catalog product — shown in <em>Catalog-linked stock</em></td></tr>
+        </tbody>
+      </table>
+
+      <h3>API endpoints</h3>
+      <table>
+        <thead><tr><th>Method</th><th>Path</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td>GET</td><td><code>/parts/shop/inventory/</code></td><td>List saved SKU catalog</td></tr>
+          <tr><td>PATCH</td><td><code>/parts/shop/inventory/&lt;id&gt;/</code></td><td>Edit one SKU line</td></tr>
+          <tr><td>POST</td><td><code>/parts/shop/inventory/import/</code></td><td>Upload file</td></tr>
+          <tr><td>GET</td><td><code>/parts/shop/inventory/import/&lt;id&gt;/</code></td><td>Poll extraction / get preview</td></tr>
+          <tr><td>POST</td><td><code>/parts/shop/inventory/import/&lt;id&gt;/submit/</code></td><td>Save rows to DB + sync stock</td></tr>
+          <tr><td>DELETE</td><td><code>/parts/shop/inventory/import/&lt;id&gt;/</code></td><td>Cancel pending/processing import</td></tr>
+          <tr><td>GET</td><td><code>/parts/shop/stock/</code></td><td>Catalog-linked stock (auto-syncs from inventory)</td></tr>
+          <tr><td>GET</td><td><code>/parts/admin/inventory/</code></td><td>Admin: all shops’ SKUs</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Sample test PDF</h3>
+      <p>
+        Valid sample: <code>backend/fixtures/samples/shop-inventory-sample.pdf</code><br />
+        Regenerate: <code>python manage.py generate_sample_inventory_pdf</code>
+      </p>
+      <p>
+        Originals stored under <code>media/shop_inventory_imports/</code> or MinIO when <code>USE_S3=true</code>.
+      </p>
+    </section>
+
+    <section id="admin">
+      <h2>7. Admin workflow</h2>
+      <ol class="steps">
+        <li>Sign in → <code>/admin</code> dashboard (KPIs, analytics).</li>
+        <li><strong>Mechanics</strong> — <code>/admin/mechanics</code>: approve/reject/suspend profiles.</li>
+        <li><strong>Bookings</strong> — Global list via <code>/bookings</code> (admin role).</li>
+        <li><strong>Django admin</strong> — Parts catalog, shops, stock, shop owners, users, coupons.</li>
+        <li><strong>Reports</strong> — KPI and analytics APIs; CSV export where configured.</li>
+        <li><strong>Payments</strong> — Refund endpoint for captured payments (admin role).</li>
+      </ol>
+    </section>
+
+    <section id="booking-states">
+      <h2>8. Booking status state machine</h2>
+      <p>Canonical flow (happy path):</p>
+      <pre>Requested → Accepted → On The Way → Vehicle Picked Up → In Service
+  → Waiting for Customer Approval → Completed → Payment Pending → Paid → Closed</pre>
+      <p>Alternate terminals: <code>rejected</code>, <code>cancelled</code>.</p>
+      <table>
+        <thead><tr><th>Status</th><th>Typical actor</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td>requested</td><td>Customer</td><td>Job created; waiting for mechanic accept</td></tr>
+          <tr><td>accepted</td><td>Mechanic</td><td>Mechanic assigned and committed</td></tr>
+          <tr><td>on_the_way … in_service</td><td>Mechanic</td><td>Field progress updates</td></tr>
+          <tr><td>waiting_approval</td><td>Customer</td><td>Estimate sent; customer may approve/pay</td></tr>
+          <tr><td>payment_pending / paid / closed</td><td>Customer + system</td><td>Settlement and closure</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="payments">
+      <h2>9. Payments &amp; invoices</h2>
+      <ol class="steps">
+        <li>Customer triggers pay on booking (advance or final).</li>
+        <li>Backend creates Razorpay order (or <code>order_dev_*</code> without keys).</li>
+        <li>Frontend checkout or dev auto-verify → <code>POST /api/v1/payments/verify/</code>.</li>
+        <li>Booking amounts updated; status may transition to paid/closed.</li>
+        <li>PDF tax invoice generated (ReportLab); download via <code>GET /api/v1/payments/&lt;id&gt;/invoice/</code>.</li>
+        <li>Payment history report: <code>GET /api/v1/payments/history/report/</code>.</li>
+      </ol>
+    </section>
+
+    <section id="parts">
+      <h2>10. Parts marketplace (pilot)</h2>
+      <table>
+        <thead><tr><th>Actor</th><th>Action</th><th>Endpoint / UI</th></tr></thead>
+        <tbody>
+          <tr><td>Anyone authenticated</td><td>Search parts near lat/lng</td><td><code>GET /parts/search/</code>, <code>/parts</code></td></tr>
+          <tr><td>Customer</td><td>Suggestions from booking estimate</td><td><code>/parts/bookings/&lt;id&gt;/suggestions/</code></td></tr>
+          <tr><td>Mechanic</td><td>Search with B2B discount pricing</td><td>Same search API (role-aware)</td></tr>
+          <tr><td>Shop owner</td><td>SKU import, stock, rules, sales</td><td><code>/parts/shop/inventory/*</code>, <code>/parts/shop/stock/</code>, UI <code>/shop?tab=stock</code></td></tr>
+        </tbody>
+      </table>
+      <p>Flag <code>PARTS_MARKETPLACE_ENABLED=True</code> can notify customers when estimates include parts (in-app only).</p>
+    </section>
+
+    <section id="realtime">
+      <h2>11. Real-time &amp; notifications</h2>
+      <table>
+        <thead><tr><th>Channel</th><th>URL</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td>WebSocket</td><td><code>ws://host/ws/bookings/&lt;id&gt;/</code></td><td>Booking status updates on detail page</td></tr>
+          <tr><td>WebSocket</td><td><code>ws://host/ws/chat/&lt;booking_id&gt;/</code></td><td>Per-booking chat (REST fallback for history)</td></tr>
+          <tr><td>HTTP poll</td><td><code>GET /notifications/</code></td><td>In-app notification list (60s poll in shell)</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="api">
+      <h2>12. API surface (summary)</h2>
+      <table>
+        <thead><tr><th>Prefix</th><th>Module</th></tr></thead>
+        <tbody>
+          <tr><td><code>/api/v1/auth/</code></td><td>Login, register, OTP, refresh, me</td></tr>
+          <tr><td><code>/api/v1/bikes/</code></td><td>Customer garage CRUD</td></tr>
+          <tr><td><code>/api/v1/bookings/</code></td><td>CRUD, accept, status, estimates, nearby-requests</td></tr>
+          <tr><td><code>/api/v1/mechanics/</code></td><td>Profile, nearby, location, availability, admin approve</td></tr>
+          <tr><td><code>/api/v1/payments/</code></td><td>Orders, verify, history, invoice PDF, refunds</td></tr>
+          <tr><td><code>/api/v1/chat/</code></td><td>Booking messages</td></tr>
+          <tr><td><code>/api/v1/reviews/</code></td><td>Post review, list by mechanic</td></tr>
+          <tr><td><code>/api/v1/parts/</code></td><td>Search, categories, shop portal, booking suggestions</td></tr>
+          <tr><td><code>/api/v1/reports/</code></td><td>Admin KPIs &amp; analytics</td></tr>
+          <tr><td><code>/api/v1/notifications/</code></td><td>List, mark read</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="run">
+      <h2>13. How to run the project (Windows)</h2>
+      <h3>Backend (PowerShell)</h3>
+      <pre>cd C:\Bike_Service_APP\backend
+.\.venv\Scripts\Activate.ps1
+$env:USE_SQLITE = "true"
+$env:CHANNEL_INMEMORY = "true"
+python manage.py migrate
+python manage.py seed_data
+python manage.py seed_shop_owner
+python manage.py runserver</pre>
+      <h3>Frontend</h3>
+      <pre>cd C:\Bike_Service_APP\frontend
+npm install
+npm run dev</pre>
+      <p>
+        If <code>seed_shop_owner</code> errors on missing tables, run <code>python manage.py migrate</code> first.
+        For PostgreSQL production, omit <code>USE_SQLITE</code> and ensure Redis + migrate before seeding.
+      </p>
+    </section>
+
+    <section id="roadmap">
+      <h2>14. Upcoming improvements (roadmap)</h2>
+      <p>Planned enhancements grouped by priority theme. Timelines are indicative for product planning.</p>
+
+      <div class="roadmap-item">
+        <strong><span class="badge badge-planned">Phase A</span> Production hardening</strong>
+        <ul class="compact">
+          <li>PostgreSQL + Redis in all non-dev environments; remove reliance on in-memory channels.</li>
+          <li>Production Razorpay keys, webhook handling, and reconciliation reports.</li>
+          <li>S3/MinIO for media (bike photos, issue uploads, mechanic documents).</li>
+          <li>Real SMS/OTP (Twilio/MSG91) and email (transactional notifications).</li>
+          <li>FCM push notifications for booking status, chat, and payment events.</li>
+          <li>Health checks, structured logging, error monitoring (e.g. Sentry).</li>
+        </ul>
+      </div>
+
+      <div class="roadmap-item">
+        <strong><span class="badge badge-planned">Phase B</span> UX &amp; operations</strong>
+        <ul class="compact">
+          <li>Accept job from booking detail for assigned/preferred mechanic.</li>
+          <li>Mechanic live location on customer map during “on the way”.</li>
+          <li>Admin UI for shop-owner approval (parity with mechanic approval screen).</li>
+          <li>Customer push/SMS when mechanic accepts or ETA changes.</li>
+          <li>Coupon application at checkout; improved estimate approval UX.</li>
+          <li>Mechanic earnings dashboard export; TDS/GST reporting hooks for Chennai ops.</li>
+        </ul>
+      </div>
+
+      <div class="roadmap-item">
+        <strong><span class="badge badge-planned">Phase C</span> Parts marketplace v2</strong>
+        <ul class="compact">
+          <li>Shop owner self-service product requests (new SKUs) with admin moderation.</li>
+          <li>Mechanic in-app “order from shop” flow linked to booking part lines.</li>
+          <li>Stock change WebSocket or short polling for fresher search results.</li>
+          <li>Shop ratings and verified-partner badges.</li>
+          <li><s>Bulk CSV/Excel/PDF/image import for shop inventory</s> — <strong>implemented</strong> (see <a href="#shop-inventory">§6.1</a>); low-stock alerts still planned.</li>
+          <li>Optional commission/settlement between platform and shops.</li>
+        </ul>
+      </div>
+
+      <div class="roadmap-item">
+        <strong><span class="badge badge-planned">Phase D</span> Scale &amp; intelligence</strong>
+        <ul class="compact">
+          <li>Smart mechanic matching (skills, load, SLA, not only distance).</li>
+          <li>Dynamic pricing suggestions for shops based on demand.</li>
+          <li>Multi-city expansion (configurable service areas beyond Chennai).</li>
+          <li>Native mobile apps (React Native) sharing the same API.</li>
+          <li>Analytics warehouse: funnel from request → paid → repeat customer.</li>
+          <li>Fraud controls: duplicate bookings, refund abuse, mechanic GPS spoofing checks.</li>
+        </ul>
+      </div>
+
+      <div class="roadmap-item">
+        <strong><span class="badge badge-planned">Phase E</span> Quality &amp; compliance</strong>
+        <ul class="compact">
+          <li>Expand automated tests (E2E Playwright for all roles including shop owner).</li>
+          <li>Accessibility audit (WCAG) on customer and mechanic flows.</li>
+          <li>Data retention policy, account deletion, and privacy consent (DPDP alignment).</li>
+          <li>Audit log for admin actions (approvals, refunds, price overrides).</li>
+        </ul>
+      </div>
+
+      <h3>Roadmap timeline (visual)</h3>
+      <div class="mermaid">
+gantt
+    title Chennai BikeCare roadmap (indicative)
+    dateFormat YYYY-MM
+    section Hardening
+    Postgres Redis production     :a1, 2026-04, 2M
+    Razorpay webhooks             :a2, after a1, 1M
+    section UX
+    Accept on detail map ETA      :b1, 2026-05, 2M
+    Admin shop approval UI        :b2, 2026-06, 1M
+    section Parts v2
+    Mechanic shop orders          :c1, 2026-07, 3M
+    Inventory CSV alerts          :c2, after c1, 2M
+    section Scale
+    Smart matching mobile app     :d1, 2026-10, 4M
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Chennai BikeCare · Application Workflow Document · Open this file in any browser · Print to PDF via browser Print
+  </footer>
+
+  <script>
+    mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+  </script>
+</body>
+</html>
