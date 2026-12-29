@@ -17,6 +17,7 @@ from apps.bookings.services import (
 from django.utils import timezone
 
 from .models import Payment
+from .disputes import close_dispute, confirm_timeout
 from .pdf_reports import build_invoice_pdf
 from .refunds import open_refund_for_dead_booking, settle_with_admin_refund
 from .upi import build_upi_pay_uri
@@ -256,6 +257,15 @@ class PaymentService:
         payee = (mechanic.upi_display_name or mechanic.user.full_name or "Mechanic").strip()
         note = f"{booking.booking_number} {purpose}"
 
+        if Payment.active.filter(
+            booking=booking,
+            purpose=purpose,
+            method__in=PaymentService.UPI_METHODS.values(),
+            status=Payment.Status.PENDING,
+            customer_reported_at__isnull=False,
+        ).exists():
+            raise ValueError("You already reported this payment. Wait for the confirmation.")
+
         existing = (
             Payment.active.filter(
                 booking=booking,
@@ -302,10 +312,15 @@ class PaymentService:
             raise ValueError("Not a UPI payment")
         if payment.status != Payment.Status.PENDING:
             raise ValueError("Payment is not awaiting confirmation")
+        if payment.customer_reported_at:
+            # Reporting again must not restart the workshop's deadline.
+            raise ValueError("You already reported this payment. Wait for the confirmation.")
         if payment.purpose != Payment.Purpose.ADVANCE and payment.booking.bill_change_pending:
             raise ValueError("The bill changed. Accept the new bill before reporting a payment.")
         payment.customer_reported_at = timezone.now()
-        payment.save(update_fields=["customer_reported_at", "updated_at"])
+        payment.confirm_due_at = payment.customer_reported_at + confirm_timeout()
+        payment.save(update_fields=["customer_reported_at", "confirm_due_at", "updated_at"])
+        due = timezone.localtime(payment.confirm_due_at).strftime("%d %b, %I:%M %p")
 
         from apps.notifications.services import notify_user
 
@@ -313,23 +328,46 @@ class PaymentService:
             notify_user(
                 payment.booking.mechanic.user,
                 title="Customer reported UPI payment",
-                body=f"{payment.booking.booking_number}: ₹{payment.amount} — please confirm receipt.",
-                data={"booking_id": payment.booking_id, "payment_id": payment.id},
+                body=f"{payment.booking.booking_number}: ₹{payment.amount} — please confirm receipt "
+                f"by {due}. After that an admin will decide.",
+                data={
+                    "booking_id": payment.booking_id,
+                    "payment_id": payment.id,
+                    "event": "payment_confirm_due",
+                    "screen": "billing",
+                },
             )
         return payment
 
     @staticmethod
     @transaction.atomic
     def confirm_upi_payment(payment: Payment, user) -> Payment:
+        booking = Booking.active.select_related("mechanic").get(pk=payment.booking_id)
+        if not booking.mechanic_id or booking.mechanic.user_id != user.id:
+            if user.role != "admin" and not user.is_staff:
+                raise PermissionError("Only the assigned mechanic can confirm this payment")
+        payment = PaymentService.capture_reported_upi(payment.pk, user)
+        close_dispute(payment, user, confirmed=True, note="Confirmed by the workshop")
+        return payment
+
+    @staticmethod
+    def lock_payment(payment_id: int) -> Payment:
+        return (
+            Payment.active.select_for_update(of=("self",))
+            .select_related("booking")
+            .get(pk=payment_id)
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def capture_reported_upi(payment_id: int, user) -> Payment:
+        """Shared by the workshop's confirmation and an admin's dispute decision."""
+        payment = PaymentService.lock_payment(payment_id)
+        booking = payment.booking
         if payment.status != Payment.Status.PENDING:
             raise ValueError("Payment is not pending")
         if payment.method not in PaymentService.UPI_METHODS.values():
             raise ValueError("Not a UPI payment")
-        booking = Booking.active.select_related("mechanic").get(pk=payment.booking_id)
-        payment.booking = booking
-        if not booking.mechanic_id or booking.mechanic.user_id != user.id:
-            if user.role != "admin" and not user.is_staff:
-                raise PermissionError("Only the assigned mechanic can confirm this payment")
         if not payment.customer_reported_at:
             raise ValueError("Customer has not marked payment as sent yet")
 

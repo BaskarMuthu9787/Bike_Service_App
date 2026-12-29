@@ -31,6 +31,7 @@ const AdminDashboard = lazy(() => import("./features/admin/AdminDashboard"));
 const AdminMechanicsPage = lazy(() =>
   import("./features/admin/AdminDashboard").then((m) => ({ default: m.AdminMechanicsPage })),
 );
+const AdminDisputesPage = lazy(() => import("./features/admin/AdminDisputesPage"));
 const PaymentsPage = lazy(() => import("./features/payments/PaymentsPage"));
 const PartsSearchPage = lazy(() => import("./features/parts/PartsSearchPage"));
 const ShopOwnerPortal = lazy(() => import("./features/shop/ShopOwnerPortal"));
@@ -109,6 +110,7 @@ export default function App() {
                     <Route element={<ProtectedRoute roles={["admin"]} />}>
                       <Route path="/admin" element={<AdminDashboard />} />
                       <Route path="/admin/mechanics" element={<AdminMechanicsPage />} />
+                      <Route path="/admin/disputes" element={<AdminDisputesPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute roles={["super_admin"]} />}>

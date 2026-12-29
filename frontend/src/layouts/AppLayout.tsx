@@ -47,6 +47,7 @@ const shopOwnerLinks = [
 const adminLinks = [
   { to: "/admin", label: "Dashboard" },
   { to: "/admin/mechanics", label: "Mechanics" },
+  { to: "/admin/disputes", label: "Disputes" },
   { to: "/bookings", label: "Bookings" },
 ];
 

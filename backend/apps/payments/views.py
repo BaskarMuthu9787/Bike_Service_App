@@ -9,10 +9,13 @@ from rest_framework.views import APIView
 from apps.bookings.models import Booking
 from apps.core.permissions import IsAdminRole, IsCustomer, IsMechanic
 
+from .disputes import decide_dispute, open_overdue_disputes
 from .models import Coupon, Payment, PaymentDispute, RefundRequest
 from .serializers import (
     CouponSerializer,
     CreateOrderSerializer,
+    DisputeDecisionSerializer,
+    PaymentDisputeSerializer,
     PaymentSerializer,
     RefundRequestSerializer,
     RefundSentSerializer,
@@ -152,6 +155,7 @@ class UpiPendingView(APIView):
         ):
             return Response({"detail": "Not allowed"}, status=status.HTTP_403_FORBIDDEN)
 
+        open_overdue_disputes()
         payment = (
             Payment.active.filter(
                 booking=booking,
@@ -326,6 +330,39 @@ def _refund_response(action):
     return Response(RefundRequestSerializer(refund).data)
 
 
+class DisputeListView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        open_overdue_disputes()
+        qs = PaymentDispute.active.select_related(
+            "payment__booking__mechanic__user", "payment__customer"
+        )
+        if request.query_params.get("status", "open") == "open":
+            qs = qs.filter(status=PaymentDispute.Status.OPEN)
+        return Response(
+            PaymentDisputeSerializer(qs[:100], many=True, context={"request": request}).data
+        )
+
+
+class DisputeDecideView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, dispute_id):
+        serializer = DisputeDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            dispute = decide_dispute(
+                dispute_id,
+                request.user,
+                confirm=serializer.validated_data["decision"] == "confirm",
+                note=serializer.validated_data["note"],
+            )
+        except PaymentDispute.DoesNotExist:
+            return Response({"detail": "Dispute not found"}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(PaymentDisputeSerializer(dispute, context={"request": request}).data)
 
 
 class CouponViewSet(viewsets.ModelViewSet):

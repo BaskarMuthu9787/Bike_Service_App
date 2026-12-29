@@ -4,6 +4,8 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     CouponViewSet,
     CreateOrderView,
+    DisputeDecideView,
+    DisputeListView,
     InvoiceDownloadView,
     PaymentHistoryReportView,
     PaymentHistoryView,
@@ -33,6 +35,8 @@ urlpatterns = [
     path("refunds/", RefundRequestListView.as_view(), name="refund-list"),
     path("refunds/<int:refund_id>/sent/", RefundSentView.as_view(), name="refund-sent"),
     path("refunds/<int:refund_id>/received/", RefundReceivedView.as_view(), name="refund-received"),
+    path("disputes/", DisputeListView.as_view(), name="dispute-list"),
+    path("disputes/<int:dispute_id>/decide/", DisputeDecideView.as_view(), name="dispute-decide"),
     path("<int:payment_id>/invoice/", InvoiceDownloadView.as_view(), name="payment-invoice"),
     path("<int:payment_id>/refund/", RefundView.as_view(), name="payment-refund"),
     path("", include(router.urls)),

@@ -7,6 +7,7 @@ import pytest
 from django.utils import timezone
 
 from apps.bookings.models import Booking, BookingMedia, HandoverRecord
+from apps.bookings.tasks import run_due_booking_timers
 from apps.mechanics.models import MechanicWorkshopMember
 from apps.notifications.models import Notification
 from apps.payments.models import Payment, PaymentDispute, RefundRequest
@@ -125,6 +126,16 @@ def test_step1_reject_then_book_another_mechanic(booking, customer, mechanic, me
     )
     assert again.status_code == 201
 
+
+def test_step1_timer_expires_request_without_anyone_opening_it(booking, customer, mechanic_user):
+    Booking.objects.filter(pk=booking.pk).update(
+        request_expires_at=timezone.now() - timedelta(minutes=1)
+    )
+    assert run_due_booking_timers()["timed_out"] == 1
+    booking.refresh_from_db()
+    assert booking.status == Booking.Status.TIMED_OUT
+    assert alert(customer, "request_timed_out")
+    assert post(mechanic_user, f"bookings/{booking.id}/accept/").status_code == 400
 
 
 # ---------------------------------------------------------------- step 2
@@ -371,6 +382,14 @@ def test_step6_reject_refund_cycle(booking, customer, mechanic_user):
     assert advance.refund_amount == advance.amount
 
 
+def test_step6_timeout_also_refunds(booking, customer, mechanic_user):
+    pay_upi(customer, mechanic_user, booking, "advance")
+    Booking.objects.filter(pk=booking.pk).update(
+        request_expires_at=timezone.now() - timedelta(minutes=1)
+    )
+    run_due_booking_timers()
+    assert RefundRequest.objects.get(booking=booking).amount == booking.advance_paid
+
 
 def test_step6_mechanic_cancel_refunds_everything(booking, customer, mechanic_user):
     advance = pay_upi(customer, mechanic_user, booking, "advance")
@@ -451,6 +470,87 @@ def test_step6_booking_with_money_owed_cannot_be_deleted(booking, customer, mech
         assert auth_client(user).delete(f"/api/v1/bookings/{booking.id}/").status_code == 405
     assert Booking.objects.filter(pk=booking.pk).exists()
 
+
+# ---------------------------------------------------------------- step 7
+
+
+def make_overdue(payment):
+    Payment.objects.filter(pk=payment.pk).update(
+        confirm_due_at=timezone.now() - timedelta(minutes=1)
+    )
+
+
+def test_step7_unconfirmed_payment_reaches_admin_and_is_confirmed(
+    billed, customer, mechanic_user, admin_user
+):
+    payment = report_upi(customer, billed)
+    assert payment.confirm_due_at > timezone.now()
+    assert alert(mechanic_user, "payment_confirm_due")
+    assert run_due_booking_timers()["disputes_opened"] == 0  # still in time
+
+    make_overdue(payment)
+    assert run_due_booking_timers()["disputes_opened"] == 1
+    assert run_due_booking_timers()["disputes_opened"] == 0  # opened only once
+    assert alert(admin_user, "dispute_opened").data["screen"] == "disputes"
+
+    listed = auth_client(admin_user).get("/api/v1/payments/disputes/").data
+    assert [row["booking_number"] for row in listed] == [billed.booking_number]
+    decided = post(
+        admin_user, f"payments/disputes/{listed[0]['id']}/decide/", {"decision": "confirm"}
+    )
+    assert decided.status_code == 200, decided.data
+    billed.refresh_from_db()
+    assert billed.paid_at and billed.status == Booking.Status.CLOSED  # visit closes once paid
+    assert alert(customer, "dispute_confirmed") and alert(mechanic_user, "dispute_confirmed")
+
+
+def test_step7_admin_reject_needs_reason_and_lets_customer_pay_again(
+    billed, customer, mechanic_user, admin_user
+):
+    payment = report_upi(customer, billed)
+    make_overdue(payment)
+    run_due_booking_timers()
+    path = f"payments/disputes/{PaymentDispute.objects.get().id}/decide/"
+    assert post(admin_user, path, {"decision": "reject"}).status_code == 400
+    rejected = post(admin_user, path, {"decision": "reject", "note": "Not in bank statement"})
+    assert rejected.data["status"] == "rejected"
+    billed.refresh_from_db()
+    assert billed.status == Booking.Status.WAITING_APPROVAL
+    assert post(admin_user, path, {"decision": "confirm"}).status_code == 400  # final
+    pay_upi(customer, mechanic_user, billed)
+    assert billed.status == Booking.Status.CLOSED
+
+
+def test_step7_late_workshop_confirmation_closes_the_dispute(
+    billed, customer, mechanic_user, admin_user
+):
+    payment = report_upi(customer, billed)
+    make_overdue(payment)
+    run_due_booking_timers()
+    post(mechanic_user, "payments/upi/confirm/", {"payment_id": payment.id})
+    dispute = PaymentDispute.objects.get()
+    assert dispute.status == "confirmed"
+    path = f"payments/disputes/{dispute.id}/decide/"
+    assert post(admin_user, path, {"decision": "confirm"}).status_code == 400
+    billed.refresh_from_db()
+    assert billed.advance_paid == billed.total_amount  # counted once
+
+
+def test_step7_only_admin_sees_and_decides(billed, customer, mechanic_user):
+    payment = report_upi(customer, billed)
+    make_overdue(payment)
+    run_due_booking_timers()
+    path = f"payments/disputes/{PaymentDispute.objects.get().id}/decide/"
+    for user in (customer, mechanic_user):
+        assert auth_client(user).get("/api/v1/payments/disputes/").status_code == 403
+        assert post(user, path, {"decision": "confirm"}).status_code == 403
+
+
+def test_step7_reporting_twice_does_not_restart_the_timer(billed, customer):
+    payment = report_upi(customer, billed)
+    again = post(customer, "payments/upi/report/", {"payment_id": payment.id})
+    assert again.status_code == 400
+    assert start_upi(customer, billed).status_code == 400
 
 
 

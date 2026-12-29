@@ -73,6 +73,19 @@ services:
       - backend
       - redis
 
+  celery-beat:
+    build: ./backend
+    command: celery -A config beat -l info --schedule /tmp/celerybeat-schedule
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      USE_SQLITE: "false"
+    depends_on:
+      - celery
+
   frontend:
     build:
       context: ./frontend

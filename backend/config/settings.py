@@ -195,6 +195,14 @@ CELERY_TASK_ALWAYS_EAGER = config(
     cast=bool,
 )
 
+# Closes unanswered requests and opens payment disputes on time (celery -A config beat).
+CELERY_BEAT_SCHEDULE = {
+    "booking-timers": {
+        "task": "apps.bookings.tasks.run_booking_timers",
+        "schedule": 60.0,
+    },
+}
+
 # Shop inventory uploads (CSV/Excel/PDF/image) — stored via FileField → local media or MinIO when USE_S3=true
 INVENTORY_MAX_UPLOAD_BYTES = config("INVENTORY_MAX_UPLOAD_BYTES", default=12 * 1024 * 1024, cast=int)
 
@@ -266,6 +274,7 @@ DEFAULT_SEARCH_RADIUS_KM = config("DEFAULT_SEARCH_RADIUS_KM", default=10, cast=f
 BOOKING_REQUEST_TIMEOUT_MINUTES = config("BOOKING_REQUEST_TIMEOUT_MINUTES", default=20, cast=int)
 BOOKING_CANCELLATION_FEE = config("BOOKING_CANCELLATION_FEE", default=99, cast=float)
 BOOKING_INSPECTION_FEE = config("BOOKING_INSPECTION_FEE", default=99, cast=float)
+PAYMENT_CONFIRM_TIMEOUT_MINUTES = config("PAYMENT_CONFIRM_TIMEOUT_MINUTES", default=60, cast=int)
 LOGISTICS_RATE_PER_KM = config("LOGISTICS_RATE_PER_KM", default=4, cast=float)
 LOGISTICS_USE_ROAD_DISTANCE = config("LOGISTICS_USE_ROAD_DISTANCE", default=True, cast=bool)
 OSRM_ROUTING_URL = config("OSRM_ROUTING_URL", default="http://localhost:5000").rstrip("/")

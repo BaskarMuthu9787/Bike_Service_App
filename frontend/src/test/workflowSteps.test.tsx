@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BillChangeCard from "../components/BillChangeCard";
 import RefundCard from "../components/RefundCard";
+import AdminDisputesPage from "../features/admin/AdminDisputesPage";
 import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPage";
 import { activeBillingJourneyStep } from "../lib/billingJourney";
 import { canPayFinal, payBlockReason } from "../lib/finalBill";
@@ -186,6 +187,33 @@ describe("step 6: advance refund", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "I received ₹60.00" }));
     await waitFor(() => expect(posted("/payments/refunds/3/received/")).toBeTruthy());
+  });
+});
+
+describe("step 7: payment dispute", () => {
+  it("needs a reason before the admin can reject", async () => {
+    replies["/payments/disputes/"] = [
+      {
+        id: 5,
+        status: "open",
+        payment: { id: 2, amount: "1230.00", purpose: "final", status: "pending" },
+        booking_id: 7,
+        booking_number: "BS-STEPS",
+        booking_status: "waiting_approval",
+        customer_name: "Arun Kumar",
+        mechanic_name: "Suresh M",
+        created_at: "2026-12-01T10:00:00+05:30",
+      },
+    ];
+    replies["/payments/refunds/"] = [];
+    renderPage(<AdminDisputesPage />, { role: "admin" });
+    await userEvent.click(await screen.findByRole("button", { name: "Not received" }));
+    const reject = screen.getByRole("button", { name: "Reject payment" });
+    expect(reject).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Reason (both sides see this)"), "No credit");
+    await userEvent.click(reject);
+    await waitFor(() => expect(posted("/payments/disputes/5/decide/")).toBeTruthy());
+    expect(posted("/payments/disputes/5/decide/")?.body).toContain('"decision":"reject"');
   });
 });
 
