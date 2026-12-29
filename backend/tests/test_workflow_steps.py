@@ -693,3 +693,15 @@ def test_step5_removed_bill_lines_do_not_come_back(billed, customer, mechanic_us
         for item in seen
     ]
     assert post(mechanic_user, path, {"items": lines}).data["total_amount"] == "1476.00"
+
+
+@pytest.mark.parametrize("winner", ["cancelled", "timed_out", "rejected"])
+def test_step1_accept_loses_if_the_request_just_ended(booking, mechanic_user, winner):
+    from apps.bookings.services import BookingService
+
+    stale = Booking.objects.get(pk=booking.pk)
+    Booking.objects.filter(pk=booking.pk).update(status=winner)
+    with pytest.raises(ValueError, match="just updated"):
+        BookingService.transition(stale, "accepted", mechanic_user)
+    booking.refresh_from_db()
+    assert booking.status == winner

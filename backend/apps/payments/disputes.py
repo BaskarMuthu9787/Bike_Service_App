@@ -45,6 +45,10 @@ def open_overdue_disputes() -> int:
     opened = 0
     for payment in overdue:
         with transaction.atomic():
+            locked = Payment.objects.select_for_update().get(pk=payment.pk)
+            if locked.status != Payment.Status.PENDING:
+                # Confirmed while the timer was running.
+                continue
             _, created = PaymentDispute.objects.get_or_create(payment=payment)
             if not created:
                 continue

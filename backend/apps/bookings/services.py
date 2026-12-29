@@ -596,8 +596,19 @@ class BookingService:
         )
 
     @staticmethod
+    def _lock_current(booking: Booking) -> Booking:
+        """The latest saved booking, locked, so accept, reject and cancel cannot both win."""
+        BookingService.expire_stale_requests(booking_id=booking.id)
+        return Booking.objects.select_for_update().get(pk=booking.pk)
+
+    @staticmethod
     @transaction.atomic
     def transition(booking: Booking, new_status: str, user, note: str = "") -> Booking:
+        saved_status = (
+            Booking.objects.select_for_update().values_list("status", flat=True).get(pk=booking.pk)
+        )
+        if saved_status != booking.status:
+            raise ValueError("This booking was just updated. Refresh and try again.")
         allowed = allowed_status_transitions(booking, booking.status)
         if new_status not in allowed:
             raise ValueError(f"Cannot transition from {booking.status} to {new_status}")
@@ -731,38 +742,47 @@ class BookingService:
                 expires_at = booking.created_at + request_timeout_delta()
             if expires_at > now:
                 continue
-            BookingService.transition(
-                booking,
-                Booking.Status.TIMED_OUT,
-                None,
-                "No mechanic response in time",
-            )
-            booking.rejection_reason = "No mechanic response in time"
-            booking.save(update_fields=["rejection_reason", "updated_at"])
-            from apps.notifications.services import notify_user
-
-            notify_user(
-                booking.customer,
-                title="Request timed out",
-                body=(
-                    f"{booking.booking_number}: no mechanic accepted in time. "
-                    "Choose another mechanic to book again."
-                ),
-                data={
-                    "booking_id": booking.id,
-                    "booking_number": booking.booking_number,
-                    "event": "request_timed_out",
-                    "screen": "booking",
-                },
-            )
-            expired += 1
+            if BookingService._time_out(booking):
+                expired += 1
         return expired
 
     @staticmethod
     @transaction.atomic
+    def _time_out(booking: Booking) -> bool:
+        locked = Booking.objects.select_for_update().get(pk=booking.pk)
+        if locked.status != Booking.Status.REQUESTED:
+            # Accepted, rejected or cancelled while the timer was running.
+            return False
+        BookingService.transition(
+            locked,
+            Booking.Status.TIMED_OUT,
+            None,
+            "No mechanic response in time",
+        )
+        locked.rejection_reason = "No mechanic response in time"
+        locked.save(update_fields=["rejection_reason", "updated_at"])
+        from apps.notifications.services import notify_user
+
+        notify_user(
+            locked.customer,
+            title="Request timed out",
+            body=(
+                f"{locked.booking_number}: no mechanic accepted in time. "
+                "Choose another mechanic to book again."
+            ),
+            data={
+                "booking_id": locked.id,
+                "booking_number": locked.booking_number,
+                "event": "request_timed_out",
+                "screen": "booking",
+            },
+        )
+        return True
+
+    @staticmethod
+    @transaction.atomic
     def reject_booking(booking: Booking, mechanic_profile, user, reason: str) -> Booking:
-        BookingService.expire_stale_requests(booking_id=booking.id)
-        booking.refresh_from_db()
+        booking = BookingService._lock_current(booking)
         if booking.status != Booking.Status.REQUESTED:
             raise ValueError("Only a requested booking can be rejected")
         if booking.mechanic_id and booking.mechanic_id != mechanic_profile.id:
@@ -799,8 +819,7 @@ class BookingService:
     @staticmethod
     @transaction.atomic
     def accept_booking(booking: Booking, mechanic_profile, user) -> Booking:
-        BookingService.expire_stale_requests(booking_id=booking.id)
-        booking.refresh_from_db()
+        booking = BookingService._lock_current(booking)
         if booking.status != Booking.Status.REQUESTED:
             raise ValueError("Booking is not available to accept")
         if not mechanic_profile.is_available:
@@ -936,8 +955,7 @@ class BookingService:
 
         from .access import is_booking_owner
 
-        BookingService.expire_stale_requests(booking_id=booking.id)
-        booking.refresh_from_db()
+        booking = BookingService._lock_current(booking)
         if booking.cancellation_return_pending:
             raise ValueError("This booking is already waiting for the vehicle to be returned")
         if booking.status in (
