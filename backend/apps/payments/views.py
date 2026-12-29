@@ -35,11 +35,14 @@ class CreateOrderView(APIView):
             booking = Booking.active.get(pk=serializer.validated_data["booking_id"], customer=request.user)
         except Booking.DoesNotExist:
             return Response({"detail": "Booking not found"}, status=status.HTTP_404_NOT_FOUND)
-        payment = PaymentService.create_order(
-            booking,
-            request.user,
-            purpose=serializer.validated_data["purpose"],
-        )
+        try:
+            payment = PaymentService.create_order(
+                booking,
+                request.user,
+                purpose=serializer.validated_data["purpose"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         from django.conf import settings
 
         return Response(

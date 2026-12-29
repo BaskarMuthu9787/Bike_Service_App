@@ -64,6 +64,8 @@ ALLOWED_TRANSITIONS = {
     },
     Booking.Status.PAYMENT_PENDING: {
         Booking.Status.PAID,
+        # Owner raised the bill: customer has to accept it again.
+        Booking.Status.WAITING_APPROVAL,
     },
     Booking.Status.PAID: {
         Booking.Status.CLOSED,
@@ -110,10 +112,46 @@ BILL_EDIT_STATUSES = frozenset(
 
 
 def assert_final_payment_ready(booking: Booking) -> None:
-    """Customer must lock return type (pickup service) before final UPI."""
+    """Customer must accept the current bill and lock return type (pickup) before final UPI."""
+    if booking.bill_change_pending:
+        raise ValueError("The bill changed. Review and accept the new bill before paying.")
     if booking.service_mode == Booking.ServiceMode.PICKUP and not booking.drop_mode:
         raise ValueError(
             "Choose return delivery type (workshop pickup or doorstep drop) before paying the final bill."
+        )
+
+
+BILL_SENT_STATUSES = frozenset(
+    {
+        Booking.Status.WAITING_APPROVAL,
+        Booking.Status.PAYMENT_PENDING,
+    }
+)
+
+
+def bill_item_keys(booking: Booking) -> list[str]:
+    return sorted(
+        f"{item.item_type}:{item.description.strip().lower()}"
+        for item in booking.estimate_items.filter(is_deleted=False)
+    )
+
+
+def remember_accepted_bill(booking: Booking) -> None:
+    booking.accepted_bill = {
+        "total": str(booking.total_amount),
+        "items": bill_item_keys(booking),
+    }
+    booking.bill_change_pending = False
+    booking.save(update_fields=["accepted_bill", "bill_change_pending", "updated_at"])
+
+
+def assert_no_reported_payment(booking: Booking) -> None:
+    """The amount must not move while the customer says they already paid it."""
+    if booking.payments.filter(
+        status="pending", customer_reported_at__isnull=False, is_deleted=False
+    ).exclude(purpose="advance").exists():
+        raise ValueError(
+            "The customer has reported a payment. Confirm it before changing the bill."
         )
 
 
@@ -483,6 +521,7 @@ class BookingService:
                 2,
             )
             drop_fee = fee_from_km(drop_km)
+        previous_total = booking.total_amount
         booking.drop_distance_km = Decimal(str(drop_km))
         booking.drop_fee = drop_fee
         booking.updated_by = user
@@ -513,7 +552,16 @@ class BookingService:
                 f"· drop {drop_km} km · ₹{drop_fee}"
             ),
         )
-        return BookingService.recalculate_totals(booking)
+        BookingService.recalculate_totals(booking)
+        if booking.accepted_bill:
+            # The customer picked this delivery option, so its fee counts as accepted.
+            accepted = Decimal(str(booking.accepted_bill["total"]))
+            booking.accepted_bill = {
+                **booking.accepted_bill,
+                "total": str(accepted + booking.total_amount - previous_total),
+            }
+            booking.save(update_fields=["accepted_bill", "updated_at"])
+        return booking
 
     @staticmethod
     @transaction.atomic
@@ -564,6 +612,17 @@ class BookingService:
             and not booking.inspection_only
         ):
             raise ValueError("The customer has to answer the repair list first.")
+        if (
+            booking.status == Booking.Status.PAYMENT_PENDING
+            and new_status == Booking.Status.WAITING_APPROVAL
+            and not booking.bill_change_pending
+        ):
+            raise ValueError("The bill has not changed.")
+        if booking.bill_change_pending and new_status in (
+            Booking.Status.COMPLETED,
+            Booking.Status.PAID,
+        ):
+            raise ValueError("The customer must accept the changed bill first.")
         old = booking.status
         booking.status = new_status
         now = timezone.now()
@@ -1023,6 +1082,10 @@ class BookingService:
             Booking.Status.PAYMENT_PENDING,
         ):
             raise ValueError("The final bill can be sent only after repairs are marked finished.")
+        bill_already_sent = booking.status in BILL_SENT_STATUSES
+        previous_total = booking.total_amount
+        if bill_already_sent:
+            assert_no_reported_payment(booking)
         booking.estimate_items.filter(is_deleted=False).update(is_deleted=True)
         for item in items:
             qty = item.get("quantity", 1)
@@ -1073,6 +1136,13 @@ class BookingService:
                 user,
                 "Estimate submitted",
             )
+            if booking.accepted_bill:
+                # A bill was already sent once and pulled back: compare the new one with it.
+                BookingService._after_sent_bill_edit(booking, user, previous_total)
+            else:
+                remember_accepted_bill(booking)
+        elif bill_already_sent:
+            BookingService._after_sent_bill_edit(booking, user, previous_total)
         return booking
 
     @staticmethod
@@ -1088,6 +1158,10 @@ class BookingService:
     ) -> Booking:
         if booking.status not in BILL_EDIT_STATUSES:
             raise ValueError("Bill can only be edited before payment is completed.")
+        bill_already_sent = booking.status in BILL_SENT_STATUSES
+        previous_total = booking.total_amount
+        if bill_already_sent:
+            assert_no_reported_payment(booking)
         if items is not None:
             booking.estimate_items.filter(is_deleted=False).update(is_deleted=True)
             for item in items:
@@ -1120,7 +1194,106 @@ class BookingService:
             booking.updated_by = user
             update_fields.extend(["updated_by", "updated_at"])
             booking.save(update_fields=update_fields)
-        return BookingService.recalculate_totals(booking)
+        BookingService.recalculate_totals(booking)
+        if bill_already_sent:
+            BookingService._after_sent_bill_edit(booking, user, previous_total)
+        return booking
+
+    @staticmethod
+    def _after_sent_bill_edit(booking: Booking, user, previous_total: Decimal) -> None:
+        """A higher bill (or a new item) goes back to the customer; a lower one only notifies."""
+        from apps.notifications.services import notify_user
+
+        accepted = booking.accepted_bill or {}
+        # Bills sent before this feature have no snapshot: compare with the total before the edit.
+        accepted_total = Decimal(str(accepted.get("total", previous_total)))
+        accepted_items = accepted.get("items")
+        raised = booking.total_amount > accepted_total
+        added = accepted_items is not None and bool(
+            set(bill_item_keys(booking)) - set(accepted_items)
+        )
+        needs_approval = raised or added
+        if not accepted:
+            booking.accepted_bill = {"total": str(accepted_total)}
+        booking.bill_change_pending = needs_approval
+        booking.updated_by = user
+        booking.save(
+            update_fields=["accepted_bill", "bill_change_pending", "updated_by", "updated_at"]
+        )
+        if needs_approval and booking.status == Booking.Status.PAYMENT_PENDING:
+            BookingService.transition(
+                booking,
+                Booking.Status.WAITING_APPROVAL,
+                user,
+                "Bill changed — waiting for customer approval",
+            )
+        elif needs_approval:
+            BookingStatusHistory.objects.create(
+                booking=booking,
+                from_status=booking.status,
+                to_status=booking.status,
+                changed_by=user,
+                note=f"Bill changed to ₹{booking.total_amount} — waiting for customer approval",
+            )
+            BookingService.broadcast_status(booking)
+        else:
+            remember_accepted_bill(booking)
+        notify_user(
+            booking.customer,
+            title="Bill changed — review again" if needs_approval else "Bill updated",
+            body=(
+                f"{booking.booking_number}: the bill changed from ₹{accepted_total} to "
+                f"₹{booking.total_amount}. Review and accept it before paying."
+                if needs_approval
+                else f"{booking.booking_number}: your mechanic updated the bill. "
+                f"The total is now ₹{booking.total_amount}."
+            ),
+            data={
+                "booking_id": booking.id,
+                "booking_number": booking.booking_number,
+                "event": "bill_changed" if needs_approval else "bill_adjusted",
+                "screen": "billing",
+            },
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def approve_changed_bill(booking: Booking, user) -> Booking:
+        booking = Booking.active.select_for_update().get(pk=booking.pk)
+        if booking.customer_id != user.id:
+            raise ValueError("Only the customer can accept the bill")
+        if not booking.bill_change_pending:
+            raise ValueError("There is no changed bill to accept")
+        if booking.status != Booking.Status.WAITING_APPROVAL or booking.cancellation_return_pending:
+            raise ValueError("This bill can no longer be accepted")
+        booking.bill_change_pending = False
+        booking.updated_by = user
+        booking.save(update_fields=["bill_change_pending", "updated_by", "updated_at"])
+        remember_accepted_bill(booking)
+        BookingStatusHistory.objects.create(
+            booking=booking,
+            from_status=booking.status,
+            to_status=booking.status,
+            changed_by=user,
+            note=f"Customer accepted the changed bill of ₹{booking.total_amount}",
+        )
+        BookingService.broadcast_status(booking)
+        if booking.mechanic_id:
+            from apps.notifications.services import notify_user
+
+            notify_user(
+                booking.mechanic.user,
+                title="Changed bill accepted",
+                body=f"{booking.booking_number}: the customer accepted ₹{booking.total_amount}.",
+                data={
+                    "booking_id": booking.id,
+                    "booking_number": booking.booking_number,
+                    "event": "bill_change_accepted",
+                    "screen": "billing",
+                },
+            )
+        return booking
+
     @staticmethod
     @transaction.atomic
     def create_inspection_bill(booking: Booking, user) -> Booking:
@@ -1147,6 +1320,7 @@ class BookingService:
             user,
             "All repairs deferred — inspection fee billed",
         )
+        remember_accepted_bill(booking)
         data = {
             "booking_id": booking.id,
             "booking_number": booking.booking_number,

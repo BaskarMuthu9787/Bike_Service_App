@@ -191,6 +191,116 @@ def test_step4_owner_cannot_skip_the_customer_answer(booking, mechanic_user):
     assert set_status(client, booking.id, "waiting_approval").status_code == 400
 
 
+# ---------------------------------------------------------------- step 5
+
+
+def test_step5_raised_bill_blocks_pay_until_customer_accepts(billed, customer, mechanic_user):
+    raised = post(
+        mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"items": [labour(1500)]}
+    )
+    assert raised.data["bill_change_pending"] is True
+    assert raised.data["status"] == "waiting_approval"
+    assert alert(customer, "bill_changed").data["screen"] == "billing"
+    assert start_upi(customer, billed).status_code == 400
+    order = {"booking_id": billed.id, "purpose": "final"}
+    assert post(customer, "payments/create-order/", order).status_code == 400
+
+    accepted = post(customer, f"bookings/{billed.id}/approve-bill/")
+    assert accepted.status_code == 200, accepted.data
+    pay_upi(customer, mechanic_user, billed)
+    assert billed.status == Booking.Status.CLOSED
+    assert billed.advance_paid == Decimal("1845.00")
+
+
+def test_step5_payment_pending_goes_back_to_waiting_approval(billed, mechanic_user):
+    client = auth_client(mechanic_user)
+    assert set_status(client, billed.id, "completed").data["status"] == "payment_pending"
+    raised = post(
+        mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"items": [labour(1500)]}
+    )
+    assert raised.data["status"] == "waiting_approval"
+    for status in ("completed", "paid"):  # owner cannot push it through either
+        assert set_status(client, billed.id, status).status_code == 400
+
+
+def test_step5_new_item_needs_approval_even_if_total_is_not_higher(billed, mechanic_user):
+    changed = post(
+        mechanic_user,
+        f"bookings/{billed.id}/adjust-bill/",
+        {"items": [labour(500), labour(400, "Chain cleaning")]},
+    )
+    assert changed.data["bill_change_pending"] is True
+
+
+def test_step5_resending_the_estimate_cannot_bypass_approval(billed, mechanic_user):
+    resent = post(mechanic_user, f"bookings/{billed.id}/estimate/", {"items": [labour(1500)]})
+    assert resent.data["bill_change_pending"] is True
+
+
+def test_step5_lower_bill_only_notifies(billed, customer, mechanic_user):
+    lowered = post(
+        mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"discount_amount": "100"}
+    )
+    assert lowered.data["bill_change_pending"] is False
+    assert alert(customer, "bill_adjusted")
+    assert start_upi(customer, billed).status_code == 201
+
+
+def test_step5_undoing_the_raise_unlocks_payment(billed, mechanic_user):
+    path = f"bookings/{billed.id}/adjust-bill/"
+    assert post(mechanic_user, path, {"items": [labour(1500)]}).data["bill_change_pending"] is True
+    assert post(mechanic_user, path, {"items": [labour(1000)]}).data["bill_change_pending"] is False
+
+
+def test_step5_customers_own_return_choice_is_not_a_raise(pickup, customer, mechanic_user):
+    client = auth_client(mechanic_user)
+    for status in PICKUP_TO_WORKSHOP:
+        set_status(client, pickup.id, status)
+    approve_repairs_and_finish(mechanic_user, customer, pickup)
+    post(mechanic_user, f"bookings/{pickup.id}/estimate/", {"items": [labour(1000)]})
+    post(customer, f"bookings/{pickup.id}/return-preference/", {"drop_mode": "return_to_pickup"})
+    lowered = post(
+        mechanic_user, f"bookings/{pickup.id}/adjust-bill/", {"discount_amount": "5"}
+    )
+    assert lowered.data["bill_change_pending"] is False
+
+
+def test_step5_bill_is_frozen_while_a_payment_is_reported(billed, customer, mechanic_user):
+    report_upi(customer, billed)
+    blocked = post(
+        mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"items": [labour(1500)]}
+    )
+    assert blocked.status_code == 400
+
+
+def test_step5_old_amount_counts_as_part_payment(billed, customer, mechanic_user):
+    started = start_upi(customer, billed).data["payment"]  # QR for ₹1,230
+    post(mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"items": [labour(1500)]})
+    post(customer, f"bookings/{billed.id}/approve-bill/")
+    post(customer, "payments/upi/report/", {"payment_id": started["id"]})
+    post(mechanic_user, "payments/upi/confirm/", {"payment_id": started["id"]})
+    billed.refresh_from_db()
+    assert billed.status == Booking.Status.WAITING_APPROVAL
+    assert billed.amount_due == Decimal("615.00")
+
+
+def test_step5_bill_fields_cannot_be_patched_directly(billed, customer, mechanic_user):
+    for user in (customer, mechanic_user):
+        auth_client(user).patch(
+            f"/api/v1/bookings/{billed.id}/",
+            {"discount_amount": "1200", "pickup_fee": "0", "bill_change_pending": False},
+            format="json",
+        )
+        billed.refresh_from_db()
+        assert billed.discount_amount == 0
+
+
+def test_step5_only_the_customer_can_accept(billed, other_customer, mechanic_user):
+    post(mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"items": [labour(1500)]})
+    path = f"bookings/{billed.id}/approve-bill/"
+    assert post(mechanic_user, path).status_code == 403
+    assert post(other_customer, path).status_code == 404
+
 
 
 

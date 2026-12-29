@@ -98,7 +98,8 @@ class BookingViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action == "create":
             return [IsCustomer()]
-        return [permissions.IsAuthenticated()]
+        # Honours permission_classes set on each @action (default: IsAuthenticated).
+        return super().get_permissions()
 
     def list(self, request, *args, **kwargs):
         BookingService.expire_stale_requests()
@@ -292,10 +293,6 @@ class BookingViewSet(viewsets.ModelViewSet):
         if not any(k in data for k in ("items", "pickup_fee", "drop_fee", "discount_amount")):
             return Response({"detail": "No bill fields to update"}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            sent_to_customer = booking.status in (
-                Booking.Status.WAITING_APPROVAL,
-                Booking.Status.PAYMENT_PENDING,
-            )
             booking = BookingService.adjust_bill(
                 booking,
                 request.user,
@@ -306,16 +303,19 @@ class BookingViewSet(viewsets.ModelViewSet):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        if sent_to_customer and booking.customer_id:
-            from apps.notifications.services import notify_user
-
-            notify_user(
-                booking.customer,
-                title="Bill updated",
-                body=f"{booking.booking_number}: your mechanic adjusted the final bill. Review the breakdown before paying.",
-                data={"booking_id": booking.id, "event": "bill_adjusted", "screen": "billing"},
-            )
         return Response(BookingSerializer(booking).data)
+
+    @action(detail=True, methods=["post"], url_path="approve-bill", permission_classes=[IsCustomer])
+    def approve_bill(self, request, pk=None):
+        booking = get_object_or_404(self.get_queryset(), pk=pk)
+        try:
+            BookingService.approve_changed_bill(booking, request.user)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return self._booking_response(pk)
+
+    def _booking_response(self, pk):
+        return Response(BookingSerializer(self.get_queryset().get(pk=pk)).data)
 
     @action(detail=True, methods=["post"], url_path="repair-proposal", permission_classes=[IsMechanic])
     def repair_proposal(self, request, pk=None):

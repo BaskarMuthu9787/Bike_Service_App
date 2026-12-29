@@ -299,6 +299,10 @@ export const api = createApi({
       }),
       invalidatesTags: (_r, _e, { id }) => [{ type: "Booking", id }, "Booking"],
     }),
+    approveChangedBill: builder.mutation<Booking, number>({
+      query: (id) => ({ url: `/bookings/${id}/approve-bill/`, method: "POST" }),
+      invalidatesTags: ["Booking", "Payment"],
+    }),
     submitRepairProposal: builder.mutation<
       Booking,
       {
@@ -873,6 +877,7 @@ export const {
   useShareTripMutation,
   useSubmitEstimateMutation,
   useAdjustBillMutation,
+  useApproveChangedBillMutation,
   useSubmitRepairProposalMutation,
   useDecideRepairsMutation,
   useCancelBookingMutation,

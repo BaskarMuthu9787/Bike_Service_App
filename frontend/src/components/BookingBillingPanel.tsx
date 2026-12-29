@@ -24,7 +24,8 @@ import {
   type BookingStatus,
 } from "../types";
 import { hasApprovedRepairs, mechanicNeedsRepairProposal } from "../lib/repairApproval";
-import { canPayFinal } from "../lib/finalBill";
+import { payBlockReason } from "../lib/finalBill";
+import BillChangeCard from "./BillChangeCard";
 
 type Props = {
   bookingId: number;
@@ -69,7 +70,7 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
   const showReturnBeforePay =
     serviceMode === "pickup" && user?.role === "customer" && PRE_PAY_STATUSES.includes(status);
   const showBreakdown = PRE_PAY_STATUSES.includes(status) || status === "paid";
-  const payUnlocked = canPayFinal(booking);
+  const payBlocked = payBlockReason(booking);
 
   const confirmPending = async (paymentId: number, label: string) => {
     try {
@@ -140,6 +141,16 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
 
       <BillingJourneyBanner booking={booking} isOwner={isBookingOwner} />
 
+      {(user?.role === "customer" || isBookingOwner) && (
+        <>
+          <BillChangeCard
+            booking={booking}
+            role={isBookingOwner ? "mechanic" : "customer"}
+            onAccepted={refetch}
+          />
+        </>
+      )}
+
       {showReturnBeforePay && (
         <BookingReturnPreference booking={booking} onSaved={refetch} />
       )}
@@ -208,7 +219,7 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
                 onPaid={refetch}
               />
             )}
-            {user?.role === "customer" && PRE_PAY_STATUSES.includes(status) && payUnlocked && (
+            {user?.role === "customer" && PRE_PAY_STATUSES.includes(status) && !payBlocked && (
               <UpiPaymentPanel
                 bookingId={booking.id}
                 purpose="final"
@@ -216,10 +227,8 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
                 onPaid={refetch}
               />
             )}
-            {user?.role === "customer" && PRE_PAY_STATUSES.includes(status) && !payUnlocked && (
-              <p className="text-sm text-amber-800 dark:text-amber-200 w-full m-0">
-                Save your return delivery choice above to unlock final payment.
-              </p>
+            {user?.role === "customer" && PRE_PAY_STATUSES.includes(status) && payBlocked && (
+              <p className="text-sm text-amber-800 dark:text-amber-200 w-full m-0">{payBlocked}</p>
             )}
           </div>
         </Card>

@@ -1,7 +1,10 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import BillChangeCard from "../components/BillChangeCard";
 import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPage";
+import { activeBillingJourneyStep } from "../lib/billingJourney";
+import { canPayFinal, payBlockReason } from "../lib/finalBill";
 import type { Booking, HandoverRecord, RefundRequest } from "../types";
 import { renderPage } from "./renderPage";
 
@@ -132,6 +135,27 @@ describe("step 4: all repairs deferred", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirm my repairs" }));
     expect(await screen.findByText("Choose Do now or Do later for every job")).toBeInTheDocument();
     expect(posted("/decide-repairs/")).toBeUndefined();
+  });
+});
+
+describe("step 5: changed bill", () => {
+  it("locks payment until the customer accepts", () => {
+    const changed = booking({ bill_change_pending: true, drop_mode: "workshop_pickup" });
+    expect(canPayFinal(changed)).toBe(false);
+    expect(payBlockReason(changed)).toMatch(/Accept the new bill/);
+    expect(activeBillingJourneyStep(changed)).toBe("final_bill");
+    expect(canPayFinal({ ...changed, bill_change_pending: false })).toBe(true);
+    expect(payBlockReason(booking())).toMatch(/return delivery choice/);
+  });
+
+  it("lets only the customer accept", async () => {
+    const changed = booking({ bill_change_pending: true });
+    const owner = renderPage(<BillChangeCard booking={changed} role="mechanic" />, { role: "mechanic" });
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    owner.unmount();
+    renderPage(<BillChangeCard booking={changed} role="customer" />, { role: "customer" });
+    await userEvent.click(screen.getByRole("button", { name: "Accept new bill (₹1845.00)" }));
+    await waitFor(() => expect(posted("/bookings/7/approve-bill/")).toBeTruthy());
   });
 });
 

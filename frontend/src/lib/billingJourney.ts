@@ -69,6 +69,7 @@ export function activeBillingJourneyStep(
     return serviceMode === "pickup" ? "return_execution" : "payment";
   }
   if (["waiting_approval", "payment_pending", "completed"].includes(status)) {
+    if (booking.bill_change_pending) return "final_bill";
     if (serviceMode === "pickup" && !canPayFinal(booking)) {
       return "delivery_method";
     }
@@ -85,7 +86,7 @@ export function billEditPhaseMessage(phase: BillEditPhase): string {
     case "before_send":
       return "You can edit amounts before sending the estimate. Use Submit estimate when ready, or adjust lines below.";
     case "after_send":
-      return "Bill sent to customer — you can still adjust amounts until they pay. Customer is notified when you save changes.";
+      return "Bill sent to customer — you can still adjust amounts until they pay. If you raise the bill or add an item, the customer must accept it again before paying.";
     default:
       return "Bill is locked after payment is captured.";
   }

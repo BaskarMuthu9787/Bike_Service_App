@@ -152,10 +152,20 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
   };
 }
 
-export function canPayFinal(booking: Booking): boolean {
+/** Why the final payment is locked, or null when the customer can pay. */
+export function payBlockReason(booking: Booking): string | null {
   const serviceMode = booking.service_mode || (booking.requires_pickup ? "pickup" : "workshop_visit");
-  if (serviceMode === "pickup" && !booking.drop_mode) return false;
-  return true;
+  if (booking.bill_change_pending) {
+    return "The bill changed. Accept the new bill above to unlock payment.";
+  }
+  if (serviceMode === "pickup" && !booking.drop_mode) {
+    return "Save your return delivery choice above to unlock final payment (its fee is added to your total).";
+  }
+  return null;
+}
+
+export function canPayFinal(booking: Booking): boolean {
+  return payBlockReason(booking) === null;
 }
 
 import type { BookingStatus } from "../types";

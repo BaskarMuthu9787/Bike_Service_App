@@ -47,18 +47,28 @@ class PaymentService:
 
     @staticmethod
     def _finalize_captured(payment: Payment, user) -> Payment:
-        booking = payment.booking
+        booking = Booking.objects.select_for_update().get(pk=payment.booking_id)
+        payment.booking = booking
+        job_paid = False
         if payment.purpose == Payment.Purpose.ADVANCE:
             booking.advance_paid += payment.amount
             booking.save(update_fields=["advance_paid", "updated_at"])
         else:
             booking.advance_paid += payment.amount
             booking.save(update_fields=["advance_paid", "updated_at"])
-            if booking.status in (
-                Booking.Status.PAYMENT_PENDING,
-                Booking.Status.COMPLETED,
-                Booking.Status.WAITING_APPROVAL,
-            ):
+            # Money for an older, lower bill counts as part payment; the job stays open.
+            job_paid = (
+                booking.status
+                in (
+                    Booking.Status.PAYMENT_PENDING,
+                    Booking.Status.COMPLETED,
+                    Booking.Status.WAITING_APPROVAL,
+                )
+                and booking.amount_due <= 0
+                and not booking.bill_change_pending
+                and not booking.cancellation_return_pending
+            )
+            if job_paid:
                 if booking.status == Booking.Status.WAITING_APPROVAL:
                     BookingService.transition(
                         booking,
@@ -119,7 +129,8 @@ class PaymentService:
                             },
                         )
             if booking.mechanic:
-                booking.mechanic.jobs_completed += 1
+                if job_paid:
+                    booking.mechanic.jobs_completed += 1
                 booking.mechanic.total_earnings += payment.amount
                 booking.mechanic.save(update_fields=["jobs_completed", "total_earnings", "updated_at"])
 
@@ -269,6 +280,8 @@ class PaymentService:
             raise ValueError("Not a UPI payment")
         if payment.status != Payment.Status.PENDING:
             raise ValueError("Payment is not awaiting confirmation")
+        if payment.purpose != Payment.Purpose.ADVANCE and payment.booking.bill_change_pending:
+            raise ValueError("The bill changed. Accept the new bill before reporting a payment.")
         payment.customer_reported_at = timezone.now()
         payment.save(update_fields=["customer_reported_at", "updated_at"])
 

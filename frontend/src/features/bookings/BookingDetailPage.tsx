@@ -62,12 +62,13 @@ import {
   hasPendingRepairReview,
   mechanicNeedsRepairProposal,
 } from "../../lib/repairApproval";
-import { canPayFinal } from "../../lib/finalBill";
+import { payBlockReason } from "../../lib/finalBill";
 import { canRebookBooking, rebookPath } from "../../lib/rebook";
 import {
   canCustomerCancelBooking,
   canMechanicCancelBooking,
 } from "../../lib/cancelBooking";
+import BillChangeCard from "../../components/BillChangeCard";
 import FinalBillBreakdown from "../../components/FinalBillBreakdown";
 import OwnerBillEditor from "../../components/OwnerBillEditor";
 import PostPaymentReturnPlan from "../../components/PostPaymentReturnPlan";
@@ -322,6 +323,10 @@ export default function BookingDetailPage() {
     }
   }
 
+  if (booking.bill_change_pending) nextStatus = undefined;
+
+  const payBlocked = payBlockReason(booking);
+
   const mechanicCanAccept =
     !isWorkshopColleague &&
     user?.role === "mechanic" &&
@@ -548,6 +553,17 @@ export default function BookingDetailPage() {
             </p>
           </Card>
         )}
+
+        {(user?.role === "customer" || isBookingOwner) && (
+          <>
+            <BillChangeCard
+              booking={booking}
+              role={isBookingOwner ? "mechanic" : "customer"}
+              onAccepted={refetch}
+            />
+          </>
+        )}
+
 
         {timelineIndex >= 0 && (
           <Card className="p-4">
@@ -1139,7 +1155,7 @@ export default function BookingDetailPage() {
           <div className="flex flex-wrap gap-2">
             {user?.role === "customer" &&
               ["payment_pending", "completed", "waiting_approval"].includes(status) &&
-              canPayFinal(booking) && (
+              !payBlocked && (
                 <UpiPaymentPanel
                   bookingId={booking.id}
                   purpose="final"
@@ -1149,11 +1165,8 @@ export default function BookingDetailPage() {
               )}
             {user?.role === "customer" &&
               ["payment_pending", "completed", "waiting_approval"].includes(status) &&
-              !canPayFinal(booking) && (
-                <p className="text-sm text-amber-800 dark:text-amber-200 w-full">
-                  Save return delivery type above to unlock final payment (includes return journey
-                  fee in your total).
-                </p>
+              payBlocked && (
+                <p className="text-sm text-amber-800 dark:text-amber-200 w-full">{payBlocked}</p>
               )}
             {user?.role === "customer" && status === "requested" && (
               <UpiPaymentPanel

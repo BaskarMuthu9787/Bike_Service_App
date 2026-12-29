@@ -58,7 +58,7 @@ export default function OwnerBillEditor({ booking, onSaved }: Props) {
 
   const save = async () => {
     try {
-      await adjustBill({
+      const updated = await adjustBill({
         id: booking.id,
         items: lines.map((l) => ({
           item_type: l.item_type,
@@ -74,7 +74,12 @@ export default function OwnerBillEditor({ booking, onSaved }: Props) {
           : {}),
         discount_amount: Number(discount) || 0,
       }).unwrap();
-      enqueueSnackbar("Bill updated — customer sees new total", { variant: "success" });
+      enqueueSnackbar(
+        updated.bill_change_pending
+          ? "Bill raised — the customer must accept it before paying"
+          : "Bill updated — customer sees new total",
+        { variant: "success" },
+      );
       onSaved();
     } catch (e: unknown) {
       const detail = (e as { data?: { detail?: string } })?.data?.detail;
