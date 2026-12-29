@@ -30,8 +30,17 @@ if (-not (Test-Path $VenvPy)) {
     Push-Location $Backend
     python -m venv .venv
     .\.venv\Scripts\pip.exe install -r requirements.txt
-    .\.venv\Scripts\python.exe manage.py migrate --noinput
     Pop-Location
+}
+
+Write-Host "Applying database migrations..."
+Push-Location $Backend
+& $VenvPy manage.py migrate --noinput
+$migrateExit = $LASTEXITCODE
+Pop-Location
+if ($migrateExit -ne 0) {
+    Write-Host "Migrations failed. Fix the error above, then run this script again." -ForegroundColor Red
+    exit 1
 }
 
 Write-Host "Starting Django API on http://127.0.0.1:8000 ..."
@@ -39,6 +48,14 @@ Start-Process powershell -ArgumentList @(
     "-NoExit",
     "-Command",
     "Set-Location '$Backend'; if (Test-Path .\.venv\Scripts\Activate.ps1) { .\.venv\Scripts\Activate.ps1 }; python manage.py runserver 127.0.0.1:8000"
+)
+
+# Request timeouts, payment disputes and refund reminders (Docker uses celery-beat for this).
+Write-Host "Starting booking timers (every 60 seconds) ..."
+Start-Process powershell -ArgumentList @(
+    "-NoExit",
+    "-Command",
+    "Set-Location '$Backend'; if (Test-Path .\.venv\Scripts\Activate.ps1) { .\.venv\Scripts\Activate.ps1 }; python manage.py run_booking_timers --every 60"
 )
 
 if (-not (Test-Path (Join-Path $Frontend "node_modules"))) {

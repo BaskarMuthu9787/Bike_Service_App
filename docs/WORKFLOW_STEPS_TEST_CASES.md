@@ -32,6 +32,9 @@ Run `python manage.py migrate`, `seed_data` and `seed_mechanic_colleague` first.
 | 5.2 | Mechanic | Lower a sent bill | Customer is told; payment stays open |
 | 6.1 | Mechanic | Reject a job whose advance was confirmed | **Advance refund** card on both sides |
 | 6.2 | Mechanic, customer | **I have sent**, then **I received** | Refund shows as confirmed |
+| 6.3 | Customer | After the workshop says it was sent, tap **I did not receive it** | Refund goes back to the workshop; workshop and admin are alerted |
+| 6.4 | – | Leave a refund unsent for 24 hours | Workshop and admin get **Refund overdue** |
+| 6.5 | Admin | **Disputes** → Open advance refunds → **Refund the customer** | Refund closes; customer and workshop are told |
 | 7.1 | Customer | **I have paid**; the workshop does nothing for 60 minutes | Dispute appears under Admin → **Disputes** |
 | 7.2 | Admin | **Payment received** | Booking moves to paid (a visit then closes) |
 | 7.3 | Admin | **Not received** with a reason | Both sides are told; customer can pay again |
@@ -41,6 +44,7 @@ Run `python manage.py migrate`, `seed_data` and `seed_mechanic_colleague` first.
 | 8.4 | Runner | Return the vehicle | The same proof is needed again |
 | 9.1 | Everyone | Tap each alert in the bell menu | It opens the page where that person must act |
 
-To see 1.2 and 7.1 quickly, set `BOOKING_REQUEST_TIMEOUT_MINUTES=1` or
-`PAYMENT_CONFIRM_TIMEOUT_MINUTES=1` in `backend/.env`, restart, wait, then run
-`python manage.py run_booking_timers`.
+`scripts/start-dev.ps1` opens a **booking timers** window that checks every 60 seconds, so 1.2, 6.4
+and 7.1 happen without anyone opening a page. To see 1.2 and 7.1 quickly, set
+`BOOKING_REQUEST_TIMEOUT_MINUTES=1` or `PAYMENT_CONFIRM_TIMEOUT_MINUTES=1` in `backend/.env` and
+start the app again. The shortest value for 6.4 is `REFUND_OVERDUE_HOURS=1`.
