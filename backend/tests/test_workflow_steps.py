@@ -676,3 +676,20 @@ def test_step9_handover_otp_goes_only_to_the_customer(at_customer, customer, mec
     submit_handover(auth_client(mechanic_user), at_customer.id)
     notes = Notification.objects.filter(data__event="handover_otp")
     assert [n.user_id for n in notes] == [customer.id]
+
+
+# ---------------------------------------------------------------- gaps found in the second review
+
+
+def test_step5_removed_bill_lines_do_not_come_back(billed, customer, mechanic_user):
+    """The editor saves the lines it was given, so an old line would be charged again."""
+    path = f"bookings/{billed.id}/adjust-bill/"
+    raised = post(mechanic_user, path, {"items": [labour(1500)]}).data
+    assert [i["unit_price"] for i in raised["estimate_items"]] == ["1500.00"]
+    post(customer, f"bookings/{billed.id}/approve-bill/")
+    seen = auth_client(mechanic_user).get(f"/api/v1/bookings/{billed.id}/").data["estimate_items"]
+    lines = [
+        {k: item[k] for k in ("item_type", "description", "quantity")} | {"unit_price": "1200"}
+        for item in seen
+    ]
+    assert post(mechanic_user, path, {"items": lines}).data["total_amount"] == "1476.00"

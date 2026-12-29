@@ -200,7 +200,7 @@ class BookingSerializer(serializers.ModelSerializer):
     handovers = HandoverRecordSerializer(many=True, read_only=True)
     refund_requests = serializers.SerializerMethodField()
     inspection_fee = serializers.SerializerMethodField()
-    estimate_items = EstimateLineItemSerializer(many=True, read_only=True)
+    estimate_items = serializers.SerializerMethodField()
     repair_options = serializers.SerializerMethodField()
     status_history = StatusHistorySerializer(many=True, read_only=True)
     bike_detail = BikeSerializer(source="bike", read_only=True)
@@ -335,6 +335,11 @@ class BookingSerializer(serializers.ModelSerializer):
 
     def get_inspection_fee(self, obj):
         return str(inspection_fee_amount())
+
+    def get_estimate_items(self, obj):
+        # A removed line must not come back: the bill editor saves every line it receives.
+        items = [item for item in obj.estimate_items.all() if not item.is_deleted]
+        return EstimateLineItemSerializer(items, many=True).data
 
     def get_repair_options(self, obj):
         options = [o for o in obj.repair_options.all() if not o.is_deleted]

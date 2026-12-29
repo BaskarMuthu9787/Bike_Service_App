@@ -118,7 +118,9 @@ export default function FinalBillBreakdown({ booking, showReturnReminder = true 
 
       {!payReady && (
         <p className="text-xs font-semibold text-amber-800 dark:text-amber-200 m-0">
-          Final payment is blocked until return delivery type is saved.
+          {booking.bill_change_pending
+            ? "Final payment is blocked until the customer accepts the changed bill."
+            : "Final payment is blocked until return delivery type is saved."}
         </p>
       )}
     </Card>
