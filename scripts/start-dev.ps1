@@ -1,0 +1,62 @@
+# Start Bike_Service_APP local dev (Windows PowerShell)
+# Usage:
+#   .\scripts\start-dev.ps1              # backend + frontend (assumes OSRM already up or will fallback)
+#   .\scripts\start-dev.ps1 -WithOsrm   # also start OSRM on :5000
+
+param(
+    [switch]$WithOsrm
+)
+
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
+$Backend = Join-Path $Root "backend"
+$Frontend = Join-Path $Root "frontend"
+$VenvPy = Join-Path $Backend ".venv\Scripts\python.exe"
+
+if ($WithOsrm) {
+    $osrmFile = Join-Path $Root "osrm\data\southern-zone-latest.osrm"
+    if (-not (Test-Path $osrmFile)) {
+        Write-Host "OSRM data missing. Run: .\scripts\prepare-osrm.ps1" -ForegroundColor Yellow
+        exit 1
+    }
+    Write-Host "Starting OSRM on http://localhost:5000 ..."
+    Push-Location $Root
+    docker compose --profile osrm up -d osrm
+    Pop-Location
+}
+
+if (-not (Test-Path $VenvPy)) {
+    Write-Host "Creating venv and installing backend requirements..."
+    Push-Location $Backend
+    python -m venv .venv
+    .\.venv\Scripts\pip.exe install -r requirements.txt
+    .\.venv\Scripts\python.exe manage.py migrate --noinput
+    Pop-Location
+}
+
+Write-Host "Starting Django API on http://127.0.0.1:8000 ..."
+Start-Process powershell -ArgumentList @(
+    "-NoExit",
+    "-Command",
+    "Set-Location '$Backend'; if (Test-Path .\.venv\Scripts\Activate.ps1) { .\.venv\Scripts\Activate.ps1 }; python manage.py runserver 127.0.0.1:8000"
+)
+
+if (-not (Test-Path (Join-Path $Frontend "node_modules"))) {
+    Write-Host "npm install (frontend)..."
+    Push-Location $Frontend
+    npm install
+    Pop-Location
+}
+
+Write-Host "Starting Vite on http://localhost:5173 ..."
+Start-Process powershell -ArgumentList @(
+    "-NoExit",
+    "-Command",
+    "Set-Location '$Frontend'; npm run dev"
+)
+
+Write-Host ""
+Write-Host "App:     http://localhost:5173"
+Write-Host "API:     http://127.0.0.1:8000/api/docs/"
+Write-Host "OSRM:    http://localhost:5000 (see backend/.env OSRM_ROUTING_URL)"
+Write-Host "MinIO:   ensure datalakehouse or docker minio on :9000 if USE_S3=true"
