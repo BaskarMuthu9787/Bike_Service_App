@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from .models import Booking, BookingLegAssignment, BookingMedia, BookingStatusHistory, EstimateLineItem
+from .models import (
+    Booking,
+    BookingLegAssignment,
+    BookingMedia,
+    BookingStatusHistory,
+    EstimateLineItem,
+    HandoverRecord,
+)
 
 
 class MediaInline(admin.TabularInline):
@@ -22,6 +29,13 @@ class BookingAdmin(admin.ModelAdmin):
 
 
 admin.site.register(BookingStatusHistory)
+
+
+@admin.register(HandoverRecord)
+class HandoverRecordAdmin(admin.ModelAdmin):
+    list_display = ("booking", "leg", "odometer_km", "fuel_level", "verified_at")
+    list_filter = ("leg",)
+    exclude = ("otp_hash",)
 
 
 @admin.register(BookingLegAssignment)

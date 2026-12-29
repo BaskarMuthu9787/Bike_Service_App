@@ -285,6 +285,36 @@ export interface BookingRepairOption {
   decided_at?: string | null;
 }
 
+export type HandoverLeg = "pickup" | "return";
+
+export type FuelLevel = "empty" | "quarter" | "half" | "three_quarter" | "full";
+
+export interface HandoverRecord {
+  id: number;
+  leg: HandoverLeg;
+  leg_label: string;
+  odometer_km: number;
+  fuel_level: FuelLevel;
+  fuel_level_label: string;
+  photo_ids: number[];
+  otp_sent_at?: string | null;
+  otp_expires_at?: string | null;
+  verified_at?: string | null;
+}
+
+export interface RefundRequest {
+  id: number;
+  booking: number;
+  booking_number: string;
+  payer: "workshop" | "platform";
+  amount: string;
+  status: "due" | "sent" | "confirmed" | "admin_refunded";
+  reference?: string;
+  sent_at?: string | null;
+  confirmed_at?: string | null;
+  created_at: string;
+}
+
 export interface Booking {
   id: number;
   booking_number: string;
@@ -323,6 +353,11 @@ export interface Booking {
   cancellation_reason?: string;
   cancellation_fee?: string;
   cancellation_return_pending?: boolean;
+  inspection_only?: boolean;
+  inspection_fee?: string;
+  bill_change_pending?: boolean;
+  handovers?: HandoverRecord[];
+  refund_requests?: RefundRequest[];
   rejection_reason?: string;
   request_expires_at?: string | null;
   estimate_items?: EstimateItem[];
@@ -437,9 +472,27 @@ export interface Payment {
   method?: PaymentMethod;
   status: string;
   customer_reported_at?: string | null;
+  confirm_due_at?: string | null;
+  dispute_status?: "open" | "confirmed" | "rejected" | null;
   razorpay_order_id: string;
   invoice_number?: string;
   invoice_pdf?: string | null;
+  created_at: string;
+}
+
+export interface PaymentDispute {
+  id: number;
+  status: "open" | "confirmed" | "rejected";
+  payment: Payment;
+  booking_id: number;
+  booking_number: string;
+  booking_status: BookingStatus;
+  customer_name: string;
+  customer_phone?: string | null;
+  mechanic_name?: string | null;
+  mechanic_phone?: string | null;
+  resolution_note?: string;
+  resolved_at?: string | null;
   created_at: string;
 }
 

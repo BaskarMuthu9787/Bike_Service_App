@@ -169,6 +169,26 @@ class Booking(TimeStampedModel):
     cancellation_reason = models.TextField(blank=True)
     cancellation_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     cancellation_return_pending = models.BooleanField(default=False, db_index=True)
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bookings_cancelled",
+    )
+    inspection_only = models.BooleanField(
+        default=False,
+        help_text="Customer deferred every repair; the bill is the inspection fee.",
+    )
+    bill_change_pending = models.BooleanField(
+        default=False,
+        help_text="Owner raised the bill after sending it; customer must accept before paying.",
+    )
+    accepted_bill = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Total and items the customer was last sent or accepted.",
+    )
     rejection_reason = models.TextField(blank=True)
     request_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     accepted_at = models.DateTimeField(null=True, blank=True)
@@ -200,8 +220,16 @@ class BookingMedia(TimeStampedModel):
         ISSUE = "issue", "Issue"
         BEFORE = "before", "Before Service"
         AFTER = "after", "After Service"
+        HANDOVER = "handover", "Handover proof"
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="media")
+    handover = models.ForeignKey(
+        "bookings.HandoverRecord",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="photos",
+    )
     file = models.FileField(upload_to=booking_media_upload_to)
     media_type = models.CharField(max_length=20, choices=MediaType.choices, default=MediaType.ISSUE)
     caption = models.CharField(max_length=255, blank=True)
@@ -358,4 +386,44 @@ class BookingLegAssignment(TimeStampedModel):
         indexes = [
             models.Index(fields=["booking", "leg", "status"]),
             models.Index(fields=["assigned_user", "status"]),
+        ]
+
+
+class HandoverRecord(TimeStampedModel):
+    """Proof that the vehicle changed hands: photos, odometer, fuel and customer OTP."""
+
+    class Leg(models.TextChoices):
+        PICKUP = "pickup", "Pickup from customer"
+        RETURN = "return", "Return to customer"
+
+    class FuelLevel(models.TextChoices):
+        EMPTY = "empty", "Empty / reserve"
+        QUARTER = "quarter", "1/4"
+        HALF = "half", "1/2"
+        THREE_QUARTER = "three_quarter", "3/4"
+        FULL = "full", "Full"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="handovers")
+    leg = models.CharField(max_length=10, choices=Leg.choices)
+    odometer_km = models.PositiveIntegerField()
+    fuel_level = models.CharField(max_length=20, choices=FuelLevel.choices)
+    otp_hash = models.CharField(max_length=128, blank=True)
+    otp_sent_at = models.DateTimeField(null=True, blank=True)
+    otp_expires_at = models.DateTimeField(null=True, blank=True)
+    otp_attempts = models.PositiveSmallIntegerField(default=0)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="handovers_verified",
+    )
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["booking", "leg"], name="uniq_handover_per_booking_leg"),
         ]
