@@ -39,6 +39,8 @@ class MechanicProfileSerializer(serializers.ModelSerializer):
             "base_longitude",
             "current_latitude",
             "current_longitude",
+            "serves_bike",
+            "serves_car",
             "is_online",
             "approval_status",
             "rejection_reason",
