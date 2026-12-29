@@ -1,0 +1,46 @@
+# Workflow steps 1–9: test cases
+
+Automated tests: `backend/tests/test_workflow_steps.py` and `frontend/src/test/workflowSteps.test.tsx`.
+
+```powershell
+cd backend
+$env:USE_SQLITE="true"; $env:CHANNEL_INMEMORY="true"
+pytest                                      # everything
+pytest tests/test_workflow_steps.py -k step6   # one step
+
+cd ..\frontend
+npm test
+npm run build
+```
+
+## Manual walk with the demo accounts
+
+Run `python manage.py migrate`, `seed_data` and `seed_mechanic_colleague` first.
+
+| # | Who | Do | Expect |
+|---|-----|----|--------|
+| 1.1 | Mechanic | Reject a request with a reason | Customer sees **Choose another mechanic**; same vehicle and issue are filled in |
+| 1.2 | – | Leave a request unanswered for 20 minutes | It becomes **Timed out**; accepting it fails |
+| 2.1 | Customer | Cancel after accept | A reason is required; ₹99 + taxes is billed |
+| 2.2 | Mechanic | Cancel after accept | A reason is required; customer is charged nothing |
+| 2.3 | Customer | Cancel after the vehicle is picked up | Job goes to return first, then **Cancelled** |
+| 3.1 | Customer | Reach the confirm step of a pickup booking | Pickup km, pickup fee and advance are shown |
+| 4.1 | Customer | Choose **Do later** for every job | Inspection bill appears; repairs do not start |
+| 4.2 | Customer | Pay that bill | Visit closes; pickup job continues to return |
+| 4.3 | Customer | Mix Do now and Do later | Normal repair path |
+| 5.1 | Mechanic | Raise a sent bill or add an item | Customer cannot pay until **Accept new bill** |
+| 5.2 | Mechanic | Lower a sent bill | Customer is told; payment stays open |
+| 6.1 | Mechanic | Reject a job whose advance was confirmed | **Advance refund** card on both sides |
+| 6.2 | Mechanic, customer | **I have sent**, then **I received** | Refund shows as confirmed |
+| 7.1 | Customer | **I have paid**; the workshop does nothing for 60 minutes | Dispute appears under Admin → **Disputes** |
+| 7.2 | Admin | **Payment received** | Booking moves to paid (a visit then closes) |
+| 7.3 | Admin | **Not received** with a reason | Both sides are told; customer can pay again |
+| 8.1 | Mechanic or colleague | Try to finish pickup without proof | The next-step button is hidden until the OTP is verified |
+| 8.2 | Runner | 2 photos, odometer, fuel, customer's OTP | Vehicle can be marked picked up |
+| 8.3 | Runner | Enter 5 wrong OTPs | Locked until a new OTP is sent |
+| 8.4 | Runner | Return the vehicle | The same proof is needed again |
+| 9.1 | Everyone | Tap each alert in the bell menu | It opens the page where that person must act |
+
+To see 1.2 and 7.1 quickly, set `BOOKING_REQUEST_TIMEOUT_MINUTES=1` or
+`PAYMENT_CONFIRM_TIMEOUT_MINUTES=1` in `backend/.env`, restart, wait, then run
+`python manage.py run_booking_timers`.

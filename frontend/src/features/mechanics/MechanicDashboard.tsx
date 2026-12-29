@@ -5,10 +5,14 @@ import {
   useUpdateMechanicMeMutation,
   useNearbyRequestsQuery,
   useAcceptBookingMutation,
+  useRejectBookingMutation,
   useSetAvailabilityMutation,
   useUpdateLocationMutation,
   useRegisterMechanicMutation,
   useGetBookingsQuery,
+  useGetWorkshopContextQuery,
+  useGetWorkshopMyLegsQuery,
+  useUpdateColleagueRunAvailabilityMutation,
   useDrivingRouteQuery,
 } from "../../app/api";
 import { Link } from "react-router-dom";
@@ -39,6 +43,19 @@ export default function MechanicDashboard() {
     skip: user?.role !== "mechanic",
   });
   const { data: jobs = [] } = useGetBookingsQuery(undefined, { skip: user?.role !== "mechanic" });
+  const { data: workshopCtx } = useGetWorkshopContextQuery(undefined, {
+    skip: user?.role !== "mechanic",
+  });
+  const isWorkshopColleague = workshopCtx?.workshop_role === "colleague";
+  const legSummary = workshopCtx?.leg_summary;
+  const { data: myLegs = [] } = useGetWorkshopMyLegsQuery(undefined, {
+    skip: user?.role !== "mechanic" || !isWorkshopColleague,
+  });
+  const [updateRunAvailability, { isLoading: togglingAvailability }] =
+    useUpdateColleagueRunAvailabilityMutation();
+  const availableForRuns = workshopCtx?.available_for_runs !== false;
+  const completedLegRows = myLegs.filter((l) => l.status === "completed");
+  const openLegRows = myLegs.filter((l) => l.status === "pending" || l.status === "active");
   const [acceptBooking, { isLoading: acceptingJob }] = useAcceptBookingMutation();
   const [acceptNextJobConfirm, setAcceptNextJobConfirm] = useState(false);
   const [dashPanel, setDashPanel] = useState<"active" | "history" | null>(null);
@@ -98,7 +115,7 @@ export default function MechanicDashboard() {
   if (isLoading || !profile) return <LoadingState label="Loading mechanic dashboard" />;
 
   const activeJobs = jobs.filter(
-    (b) => !["closed", "cancelled", "rejected", "paid"].includes(b.status),
+    (b) => !["closed", "cancelled", "rejected", "timed_out", "paid"].includes(b.status),
   );
   const historyJobs = jobs.filter((b) => ["paid", "closed"].includes(b.status));
   const nextJob = activeJobs[0];
@@ -132,50 +149,122 @@ export default function MechanicDashboard() {
   return (
     <div className="space-y-6 animate-fade-up">
       <PageHeader
-        title="Field console"
-        subtitle={`Approval: ${profile.approval_status} · ★ ${profile.rating_avg} (${profile.rating_count})`}
+        title={isWorkshopColleague ? "My runs" : "Field console"}
+        subtitle={
+          isWorkshopColleague
+            ? `Workshop colleague · ${workshopCtx?.owner_name || "assigned runs only"}${
+                availableForRuns ? "" : " · unavailable for new runs today"
+              }`
+            : `Approval: ${profile.approval_status} · ★ ${profile.rating_avg} (${profile.rating_count})`
+        }
         actions={
-          <Button
-            disabled={toggling || profile.approval_status !== "approved"}
-            className={profile.is_online ? "!bg-emerald-700" : "!bg-slate-500"}
-            onClick={toggleOnline}
-          >
-            {toggling ? "Updating…" : profile.is_online ? "Go Offline" : "Go Online"}
-          </Button>
+          isWorkshopColleague ? (
+            <div className="flex flex-wrap gap-2 items-center">
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={availableForRuns}
+                  disabled={togglingAvailability}
+                  onChange={async () => {
+                    try {
+                      await updateRunAvailability({
+                        available_for_runs: !availableForRuns,
+                      }).unwrap();
+                      enqueueSnackbar(
+                        availableForRuns
+                          ? "You will not receive new leg requests until you turn this back on"
+                          : "You are available for pickup/return assignments",
+                        { variant: "info" },
+                      );
+                    } catch {
+                      enqueueSnackbar("Could not update availability", { variant: "error" });
+                    }
+                  }}
+                />
+                Available for runs today
+              </label>
+              <ButtonLink to="/bookings" variant="secondary">
+                Assigned jobs
+              </ButtonLink>
+            </div>
+          ) : (
+            <Button
+              disabled={toggling || profile.approval_status !== "approved"}
+              className={profile.is_online ? "!bg-emerald-700" : "!bg-slate-500"}
+              onClick={toggleOnline}
+            >
+              {toggling ? "Updating…" : profile.is_online ? "Go Offline" : "Go Online"}
+            </Button>
+          )
         }
       />
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Stat
-          label="Online"
-          value={profile.is_online ? "Yes" : "No"}
-          accent={profile.is_online}
-          onClick={toggleOnline}
-          disabled={toggling || profile.approval_status !== "approved"}
-          active={profile.is_online}
-          hint={
-            profile.approval_status !== "approved"
-              ? "Awaiting approval"
-              : profile.is_online
-                ? "Tap to go offline"
-                : "Tap to go online"
-          }
-        />
-        <Stat
-          label="Active jobs"
-          value={String(activeJobs.length)}
-          onClick={() => setDashPanel((p) => (p === "active" ? null : "active"))}
-          active={dashPanel === "active"}
-          hint={dashPanel === "active" ? "Tap to hide" : "Tap for job list & status"}
-        />
-        <Stat
-          label="Jobs done"
-          value={String(profile.jobs_completed)}
-          onClick={() => setDashPanel((p) => (p === "history" ? null : "history"))}
-          active={dashPanel === "history"}
-          hint={dashPanel === "history" ? "Tap to hide" : "Tap for completed jobs"}
-        />
-        <Stat label="Earnings" value={`₹${profile.total_earnings}`} hint="From completed jobs" />
+        {isWorkshopColleague ? (
+          <>
+            <Stat
+              label="Open runs"
+              value={String(openLegRows.length)}
+              onClick={() => setDashPanel((p) => (p === "active" ? null : "active"))}
+              active={dashPanel === "active"}
+              hint={dashPanel === "active" ? "Tap to hide" : "Pending & active legs"}
+            />
+            <Stat
+              label="Completed legs"
+              value={String(completedLegRows.length)}
+              onClick={() => setDashPanel((p) => (p === "history" ? null : "history"))}
+              active={dashPanel === "history"}
+              hint={dashPanel === "history" ? "Tap to hide" : "Finished pickup/return runs"}
+            />
+            <Stat
+              label="Leg earnings"
+              value={`₹${legSummary?.total_earnings ?? "0"}`}
+              hint="From completed colleague runs"
+            />
+            <Stat
+              label="Pending payout"
+              value={`₹${legSummary?.pending_payout ?? "0"}`}
+              hint={
+                legSummary?.pending_payout && legSummary.pending_payout !== "0"
+                  ? "Awaiting owner confirmation"
+                  : "Paid runs only"
+              }
+            />
+          </>
+        ) : (
+          <>
+            <Stat
+              label="Online"
+              value={profile.is_online ? "Yes" : "No"}
+              accent={profile.is_online}
+              onClick={toggleOnline}
+              disabled={toggling || profile.approval_status !== "approved"}
+              active={profile.is_online}
+              hint={
+                profile.approval_status !== "approved"
+                  ? "Awaiting approval"
+                  : profile.is_online
+                    ? "Tap to go offline"
+                    : "Tap to go online"
+              }
+            />
+            <Stat
+              label="Active jobs"
+              value={String(activeJobs.length)}
+              onClick={() => setDashPanel((p) => (p === "active" ? null : "active"))}
+              active={dashPanel === "active"}
+              hint={dashPanel === "active" ? "Tap to hide" : "Tap for job list & status"}
+            />
+            <Stat
+              label="Jobs done"
+              value={String(profile.jobs_completed)}
+              onClick={() => setDashPanel((p) => (p === "history" ? null : "history"))}
+              active={dashPanel === "history"}
+              hint={dashPanel === "history" ? "Tap to hide" : "Tap for completed jobs"}
+            />
+            <Stat label="Earnings" value={`₹${profile.total_earnings}`} hint="From completed jobs" />
+          </>
+        )}
       </div>
 
       {dashPanel === "active" && (
@@ -191,7 +280,32 @@ export default function MechanicDashboard() {
               My Jobs
             </ButtonLink>
           </div>
-          {activeJobs.length === 0 ? (
+          {isWorkshopColleague ? (
+            openLegRows.length === 0 ? (
+              <EmptyState
+                title="No open leg tasks"
+                description="Your owner will send pickup or return requests."
+              />
+            ) : (
+              <ul className="space-y-2">
+                {openLegRows.map((leg) => (
+                  <li key={leg.id}>
+                    <BookingListCard
+                      to={`/bookings/${leg.booking_id}`}
+                      bookingNumber={leg.booking_number}
+                      title={leg.leg_label}
+                      subtitle={
+                        leg.status === "pending"
+                          ? "Accept the task to start"
+                          : "Mark status steps on the booking"
+                      }
+                      status={leg.status === "pending" ? "requested" : "on_the_way"}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : activeJobs.length === 0 ? (
             <EmptyState
               title="No active jobs"
               description="Accept a nearby request or wait for a customer assignment."
@@ -221,16 +335,45 @@ export default function MechanicDashboard() {
         <Card className="p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold">Job history</h2>
+              <h2 className="font-semibold">
+                {isWorkshopColleague ? "Completed leg tasks" : "Job history"}
+              </h2>
               <p className="text-sm opacity-60">
-                Paid and closed jobs · {profile.jobs_completed} completed on profile
+                {isWorkshopColleague
+                  ? `Handoff completed · ₹${legSummary?.total_earnings ?? "0"} leg earnings`
+                  : `Paid and closed jobs · ${profile.jobs_completed} completed on profile`}
               </p>
             </div>
             <ButtonLink to="/bookings" variant="secondary" className="text-sm">
               All bookings
             </ButtonLink>
           </div>
-          {historyJobs.length === 0 ? (
+          {isWorkshopColleague ? (
+            completedLegRows.length === 0 ? (
+              <EmptyState
+                title="No completed legs yet"
+                description="Each finished pickup or return run appears here with payout."
+              />
+            ) : (
+              <ul className="space-y-2">
+                {completedLegRows.map((leg) => (
+                  <li key={leg.id}>
+                    <BookingListCard
+                      to={`/bookings/${leg.booking_id}`}
+                      bookingNumber={leg.booking_number}
+                      title={leg.leg_label}
+                      subtitle={
+                        leg.payout_paid_at
+                          ? `Paid ₹${leg.payout_amount} · ${new Date(leg.payout_paid_at).toLocaleString("en-IN")}`
+                          : `Awaiting pay ₹${leg.payout_amount} · run finished`
+                      }
+                      status={leg.payout_paid_at ? "closed" : "payment_pending"}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : historyJobs.length === 0 ? (
             <EmptyState
               title="No completed jobs yet"
               description="Finished jobs appear here after payment and closure."
@@ -255,7 +398,32 @@ export default function MechanicDashboard() {
         </Card>
       )}
 
-      {nextJob ? (
+      {isWorkshopColleague ? (
+        openLegRows[0] ? (
+          <Card className="p-5 border-[var(--color-leaf)]/40">
+            <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)]">
+              Next run
+            </p>
+            <div className="flex flex-wrap items-start justify-between gap-3 mt-2">
+              <div>
+                <p className="font-display text-xl font-semibold">{openLegRows[0].booking_number}</p>
+                <p className="text-sm opacity-70 mt-0.5">{openLegRows[0].leg_label}</p>
+              </div>
+              <StatusBadge
+                status={openLegRows[0].status === "pending" ? "requested" : "on_the_way"}
+              />
+            </div>
+            <div className="mt-3">
+              <ButtonLink to={`/bookings/${openLegRows[0].booking_id}`}>Open run</ButtonLink>
+            </div>
+          </Card>
+        ) : (
+          <EmptyState
+            title="No open runs"
+            description="When your owner assigns a pickup or return leg, it will appear here."
+          />
+        )
+      ) : nextJob ? (
         <Card className="p-5 border-[var(--color-leaf)]/40">
           <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)]">
             Next job
@@ -310,6 +478,7 @@ export default function MechanicDashboard() {
         />
       )}
 
+      {!isWorkshopColleague && (
       <Card className="p-4 space-y-4">
         <div>
           <p className="font-semibold text-sm">UPI payments</p>
@@ -350,6 +519,7 @@ export default function MechanicDashboard() {
           </Button>
         </div>
       </Card>
+      )}
 
       <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -394,7 +564,10 @@ export function NearbyRequestsPage() {
   const { data: profile, refetch: refetchProfile } = useGetMechanicMeQuery();
   const [updateLocation] = useUpdateLocationMutation();
   const [accept, { isLoading: accepting }] = useAcceptBookingMutation();
+  const [rejectBooking, { isLoading: rejecting }] = useRejectBookingMutation();
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [rejectId, setRejectId] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState("Not available for this job");
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const { enqueueSnackbar } = useSnackbar();
 
@@ -586,8 +759,41 @@ export function NearbyRequestsPage() {
                                 Cancel
                               </Button>
                             </>
+                          ) : rejectId === b.id ? (
+                            <>
+                              <input
+                                className="ui-field text-xs"
+                                value={rejectReason}
+                                onChange={(e) => setRejectReason(e.target.value)}
+                                placeholder="Reject reason"
+                              />
+                              <Button
+                                disabled={rejecting}
+                                onClick={async () => {
+                                  try {
+                                    await rejectBooking({ id: b.id, reason: rejectReason }).unwrap();
+                                    enqueueSnackbar("Request rejected", { variant: "success" });
+                                    setRejectId(null);
+                                    refetch();
+                                  } catch (e: unknown) {
+                                    const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                                    enqueueSnackbar(detail || "Reject failed", { variant: "error" });
+                                  }
+                                }}
+                              >
+                                {rejecting ? "Rejecting…" : "Confirm reject"}
+                              </Button>
+                              <Button variant="secondary" onClick={() => setRejectId(null)}>
+                                Cancel
+                              </Button>
+                            </>
                           ) : (
-                            <Button onClick={() => setConfirmId(b.id)}>Accept</Button>
+                            <>
+                              <Button onClick={() => setConfirmId(b.id)}>Accept</Button>
+                              <Button variant="secondary" onClick={() => setRejectId(b.id)}>
+                                Reject
+                              </Button>
+                            </>
                           )}
                           {b.latitude != null && b.longitude != null && (
                             <a

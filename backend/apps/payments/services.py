@@ -7,12 +7,19 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 
 from apps.bookings.models import Booking
-from apps.bookings.services import BookingService
+from apps.bookings.services import (
+    DEAD_STATUSES,
+    BookingService,
+    assert_final_payment_ready,
+    requires_doorstep_return,
+)
 
 from django.utils import timezone
 
 from .models import Payment
+from .disputes import close_dispute, confirm_timeout
 from .pdf_reports import build_invoice_pdf
+from .refunds import open_refund_for_dead_booking, settle_with_admin_refund
 from .upi import build_upi_pay_uri
 
 logger = logging.getLogger(__name__)
@@ -24,6 +31,11 @@ def get_razorpay_client():
     import razorpay
 
     return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
+
+
+def assert_booking_payable(booking: Booking) -> None:
+    if booking.status in DEAD_STATUSES or booking.cancellation_return_pending:
+        raise ValueError("This booking is cancelled or closed and cannot be paid")
 
 
 class PaymentService:
@@ -47,33 +59,105 @@ class PaymentService:
 
     @staticmethod
     def _finalize_captured(payment: Payment, user) -> Payment:
-        booking = payment.booking
+        booking = Booking.objects.select_for_update().get(pk=payment.booking_id)
+        payment.booking = booking
+        job_paid = False
         if payment.purpose == Payment.Purpose.ADVANCE:
             booking.advance_paid += payment.amount
             booking.save(update_fields=["advance_paid", "updated_at"])
         else:
             booking.advance_paid += payment.amount
             booking.save(update_fields=["advance_paid", "updated_at"])
-            if booking.status in (
-                Booking.Status.PAYMENT_PENDING,
-                Booking.Status.COMPLETED,
-                Booking.Status.WAITING_APPROVAL,
-            ):
+            # Money for an older, lower bill counts as part payment; the job stays open.
+            job_paid = (
+                booking.status
+                in (
+                    Booking.Status.PAYMENT_PENDING,
+                    Booking.Status.COMPLETED,
+                    Booking.Status.WAITING_APPROVAL,
+                )
+                and booking.amount_due <= 0
+                and not booking.bill_change_pending
+                and not booking.cancellation_return_pending
+            )
+            if job_paid:
+                if booking.status == Booking.Status.WAITING_APPROVAL:
+                    BookingService.transition(
+                        booking,
+                        Booking.Status.COMPLETED,
+                        user,
+                        "Customer paid final bill",
+                    )
+                    booking.refresh_from_db()
                 BookingService.transition(booking, Booking.Status.PAID, user, "Payment captured")
-                try:
-                    BookingService.transition(booking, Booking.Status.CLOSED, user, "Auto-closed after payment")
-                except ValueError:
-                    pass
+                if booking.service_mode == Booking.ServiceMode.WORKSHOP_VISIT:
+                    try:
+                        BookingService.transition(
+                            booking, Booking.Status.CLOSED, user, "Auto-closed after payment"
+                        )
+                    except ValueError:
+                        pass
+                from apps.notifications.services import notify_user
+
+                if booking.mechanic:
+                    if booking.service_mode == Booking.ServiceMode.PICKUP:
+                        if booking.drop_mode == Booking.DropMode.WORKSHOP_PICKUP:
+                            body = (
+                                f"{booking.booking_number}: payment received. "
+                                "Customer will collect from your workshop — mark closed when handed over."
+                            )
+                        elif requires_doorstep_return(booking):
+                            body = (
+                                f"{booking.booking_number}: payment received. "
+                                "Start return delivery when the vehicle is ready to leave the workshop."
+                            )
+                        else:
+                            body = f"{booking.booking_number}: final payment received."
+                        notify_user(
+                            booking.mechanic.user,
+                            title="Final payment received",
+                            body=body,
+                            data={
+                                "booking_id": booking.id,
+                                "drop_mode": booking.drop_mode or "",
+                                "event": "final_payment_received",
+                                "screen": "booking",
+                            },
+                        )
+                    if booking.inspection_only:
+                        next_step = (
+                            "Start the return delivery."
+                            if requires_doorstep_return(booking)
+                            else "Hand the vehicle back to the customer."
+                        )
+                        notify_user(
+                            booking.mechanic.user,
+                            title="Inspection bill paid",
+                            body=f"{booking.booking_number}: ₹{payment.amount} received. {next_step}",
+                            data={
+                                "booking_id": booking.id,
+                                "event": "inspection_bill_paid",
+                                "screen": "booking",
+                            },
+                        )
             if booking.mechanic:
-                booking.mechanic.jobs_completed += 1
+                if job_paid:
+                    booking.mechanic.jobs_completed += 1
                 booking.mechanic.total_earnings += payment.amount
                 booking.mechanic.save(update_fields=["jobs_completed", "total_earnings", "updated_at"])
+
+        if booking.status in DEAD_STATUSES:
+            # Confirmed after the job was already rejected or cancelled.
+            open_refund_for_dead_booking(booking)
 
         PaymentService.generate_invoice_pdf(payment)
         return payment
 
     @staticmethod
     def create_order(booking: Booking, customer, purpose: str = Payment.Purpose.FINAL) -> Payment:
+        assert_booking_payable(booking)
+        if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
+            assert_final_payment_ready(booking)
         amount = PaymentService.compute_amount(booking, purpose)
         amount_paise = int(amount * 100)
 
@@ -132,9 +216,14 @@ class PaymentService:
         signature: str,
         user,
     ) -> Payment:
-        payment = Payment.objects.select_related("booking").get(razorpay_order_id=order_id)
+        payment = Payment.objects.select_for_update(of=("self",)).select_related("booking").get(
+            razorpay_order_id=order_id
+        )
         if payment.customer_id != user.id and user.role != "admin":
             raise PermissionError("Not allowed")
+        if payment.status not in (Payment.Status.CREATED, Payment.Status.PENDING):
+            # Counting one payment twice would also refund it twice.
+            raise ValueError("This payment is already processed")
         if not PaymentService.verify_signature(order_id, payment_id, signature):
             payment.status = Payment.Status.FAILED
             payment.save(update_fields=["status"])
@@ -156,6 +245,9 @@ class PaymentService:
         booking = Booking.active.select_related("mechanic", "mechanic__user").get(pk=booking.pk)
         if not booking.mechanic_id:
             raise ValueError("No mechanic assigned on this booking")
+        assert_booking_payable(booking)
+        if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
+            assert_final_payment_ready(booking)
         mechanic = booking.mechanic
         vpa = (mechanic.upi_id or "").strip()
         if not vpa:
@@ -164,6 +256,15 @@ class PaymentService:
         amount = PaymentService.compute_amount(booking, purpose)
         payee = (mechanic.upi_display_name or mechanic.user.full_name or "Mechanic").strip()
         note = f"{booking.booking_number} {purpose}"
+
+        if Payment.active.filter(
+            booking=booking,
+            purpose=purpose,
+            method__in=PaymentService.UPI_METHODS.values(),
+            status=Payment.Status.PENDING,
+            customer_reported_at__isnull=False,
+        ).exists():
+            raise ValueError("You already reported this payment. Wait for the confirmation.")
 
         existing = (
             Payment.active.filter(
@@ -211,8 +312,15 @@ class PaymentService:
             raise ValueError("Not a UPI payment")
         if payment.status != Payment.Status.PENDING:
             raise ValueError("Payment is not awaiting confirmation")
+        if payment.customer_reported_at:
+            # Reporting again must not restart the workshop's deadline.
+            raise ValueError("You already reported this payment. Wait for the confirmation.")
+        if payment.purpose != Payment.Purpose.ADVANCE and payment.booking.bill_change_pending:
+            raise ValueError("The bill changed. Accept the new bill before reporting a payment.")
         payment.customer_reported_at = timezone.now()
-        payment.save(update_fields=["customer_reported_at", "updated_at"])
+        payment.confirm_due_at = payment.customer_reported_at + confirm_timeout()
+        payment.save(update_fields=["customer_reported_at", "confirm_due_at", "updated_at"])
+        due = timezone.localtime(payment.confirm_due_at).strftime("%d %b, %I:%M %p")
 
         from apps.notifications.services import notify_user
 
@@ -220,23 +328,46 @@ class PaymentService:
             notify_user(
                 payment.booking.mechanic.user,
                 title="Customer reported UPI payment",
-                body=f"{payment.booking.booking_number}: ₹{payment.amount} — please confirm receipt.",
-                data={"booking_id": payment.booking_id, "payment_id": payment.id},
+                body=f"{payment.booking.booking_number}: ₹{payment.amount} — please confirm receipt "
+                f"by {due}. After that an admin will decide.",
+                data={
+                    "booking_id": payment.booking_id,
+                    "payment_id": payment.id,
+                    "event": "payment_confirm_due",
+                    "screen": "billing",
+                },
             )
         return payment
 
     @staticmethod
     @transaction.atomic
     def confirm_upi_payment(payment: Payment, user) -> Payment:
+        booking = Booking.active.select_related("mechanic").get(pk=payment.booking_id)
+        if not booking.mechanic_id or booking.mechanic.user_id != user.id:
+            if user.role != "admin" and not user.is_staff:
+                raise PermissionError("Only the assigned mechanic can confirm this payment")
+        payment = PaymentService.capture_reported_upi(payment.pk, user)
+        close_dispute(payment, user, confirmed=True, note="Confirmed by the workshop")
+        return payment
+
+    @staticmethod
+    def lock_payment(payment_id: int) -> Payment:
+        return (
+            Payment.active.select_for_update(of=("self",))
+            .select_related("booking")
+            .get(pk=payment_id)
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def capture_reported_upi(payment_id: int, user) -> Payment:
+        """Shared by the workshop's confirmation and an admin's dispute decision."""
+        payment = PaymentService.lock_payment(payment_id)
+        booking = payment.booking
         if payment.status != Payment.Status.PENDING:
             raise ValueError("Payment is not pending")
         if payment.method not in PaymentService.UPI_METHODS.values():
             raise ValueError("Not a UPI payment")
-        booking = Booking.active.select_related("mechanic").get(pk=payment.booking_id)
-        payment.booking = booking
-        if not booking.mechanic_id or booking.mechanic.user_id != user.id:
-            if user.role != "admin" and not user.is_staff:
-                raise PermissionError("Only the assigned mechanic can confirm this payment")
         if not payment.customer_reported_at:
             raise ValueError("Customer has not marked payment as sent yet")
 
@@ -257,7 +388,7 @@ class PaymentService:
         return payment
 
     @staticmethod
-    def refund(payment: Payment, amount: Decimal | None = None) -> Payment:
+    def refund(payment: Payment, amount: Decimal | None = None, admin=None) -> Payment:
         amount = amount or payment.amount
         client = get_razorpay_client()
         if client and payment.razorpay_payment_id and not payment.razorpay_payment_id.startswith("pay_dev"):
@@ -275,4 +406,5 @@ class PaymentService:
             else Payment.Status.PARTIALLY_REFUNDED
         )
         payment.save()
+        settle_with_admin_refund(payment, amount, admin)
         return payment

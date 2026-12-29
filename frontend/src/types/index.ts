@@ -1,5 +1,7 @@
 export type Role = "customer" | "mechanic" | "shop_owner" | "admin" | "super_admin";
 
+export type ServiceVertical = "bike" | "car";
+
 export interface ReverseGeocodeResult {
   address_line: string;
   city: string;
@@ -14,6 +16,21 @@ export interface DrivingRouteResult {
   distance_km: number | null;
   duration_min: number | null;
   positions: [number, number][];
+}
+
+export interface BookingPricePreview {
+  service_mode: string;
+  rate_per_km: string;
+  pickup_distance_km: string;
+  pickup_fee: string;
+  distance_source: "road" | "straight" | "none" | string;
+  fee_estimated: boolean;
+  gst_amount: string;
+  platform_fee: string;
+  estimated_total: string;
+  advance_amount: string;
+  gst_percent: string;
+  platform_fee_percent: string;
 }
 
 export interface SuperAdminOverview {
@@ -106,6 +123,7 @@ export interface User {
   last_name: string;
   full_name: string;
   role: Role;
+  preferred_vertical?: ServiceVertical;
   avatar?: string | null;
   is_verified: boolean;
   address_line?: string;
@@ -132,7 +150,31 @@ export interface Bike {
   notes?: string;
 }
 
+export interface Car {
+  id: number;
+  brand: string;
+  model: string;
+  variant?: string;
+  year: number;
+  registration_number: string;
+  color?: string;
+  segment?: string;
+  fuel_type?: string;
+  odometer_km?: number | null;
+  photo?: string | null;
+  is_primary: boolean;
+  notes?: string;
+}
+
 export type BookingServiceMode = "pickup" | "workshop_visit";
+
+export type DropMode = "workshop_pickup" | "return_to_pickup" | "return_to_custom";
+
+export const DROP_MODE_LABELS: Record<DropMode, string> = {
+  workshop_pickup: "Collect from workshop",
+  return_to_pickup: "Drop at original pickup address",
+  return_to_custom: "Drop at another address",
+};
 
 export const SERVICE_MODE_LABELS: Record<BookingServiceMode, string> = {
   pickup: "Pickup — mechanic comes to you",
@@ -144,21 +186,144 @@ export type BookingStatus =
   | "accepted"
   | "on_the_way"
   | "vehicle_picked_up"
+  | "on_the_way_to_workshop"
   | "in_service"
+  | "awaiting_repair_approval"
+  | "repair_finished"
   | "waiting_approval"
   | "completed"
   | "payment_pending"
   | "paid"
+  | "return_from_workshop"
+  | "return_on_the_way"
+  | "return_delivered"
   | "closed"
   | "rejected"
+  | "timed_out"
   | "cancelled";
+
+export type BookingLeg = "pickup_inbound" | "return_outbound";
+
+export type LegAssignmentStatus = "pending" | "active" | "completed" | "cancelled";
+
+export interface BookingLegAssignment {
+  id: number;
+  leg: BookingLeg;
+  leg_label: string;
+  status: LegAssignmentStatus;
+  assigned_user: number;
+  assigned_user_name: string;
+  payout_amount?: string;
+  payout_paid_at?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+}
+
+export interface ColleagueLegHistoryRow {
+  id: number;
+  booking_id: number;
+  booking_number: string;
+  leg: BookingLeg;
+  leg_label: string;
+  status: LegAssignmentStatus;
+  payout_amount: string;
+  payout_paid_at?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+}
+
+export interface ColleagueLegSummary {
+  pending_requests: number;
+  active_legs: number;
+  completed_legs: number;
+  total_earnings: string;
+  pending_payout?: string;
+}
+
+export interface BookingFieldRunner {
+  name: string;
+  phone: string;
+  leg: "pickup" | "return";
+  workshop_name: string;
+  is_on_trip: boolean;
+}
+
+export interface WorkshopContext {
+  workshop_role: "none" | "owner" | "colleague";
+  owner_profile_id: number | null;
+  owner_name: string;
+  member_id?: number | null;
+  available_for_runs?: boolean;
+  has_workshop_team?: boolean;
+  assignable_colleagues_count?: number;
+  leg_summary?: ColleagueLegSummary;
+}
+
+export interface WorkshopTeamMember {
+  id: number;
+  display_name: string;
+  phone: string;
+  is_active: boolean;
+  available_for_runs: boolean;
+  member_user_id: number;
+  email?: string;
+  created_at: string;
+}
+
+export type RepairCustomerDecision = "pending" | "approved" | "deferred";
+
+export interface BookingRepairOption {
+  id: number;
+  work_type: string;
+  work_type_label?: string;
+  description: string;
+  display_label?: string;
+  labour_amount: string;
+  parts_amount: string;
+  line_total: string;
+  customer_decision: RepairCustomerDecision;
+  decided_at?: string | null;
+}
+
+export type HandoverLeg = "pickup" | "return";
+
+export type FuelLevel = "empty" | "quarter" | "half" | "three_quarter" | "full";
+
+export interface HandoverRecord {
+  id: number;
+  leg: HandoverLeg;
+  leg_label: string;
+  odometer_km: number;
+  fuel_level: FuelLevel;
+  fuel_level_label: string;
+  photo_ids: number[];
+  otp_sent_at?: string | null;
+  otp_expires_at?: string | null;
+  verified_at?: string | null;
+}
+
+export interface RefundRequest {
+  id: number;
+  booking: number;
+  booking_number: string;
+  payer: "workshop" | "platform";
+  amount: string;
+  status: "due" | "sent" | "confirmed" | "admin_refunded";
+  reference?: string;
+  sent_at?: string | null;
+  confirmed_at?: string | null;
+  created_at: string;
+}
 
 export interface Booking {
   id: number;
   booking_number: string;
   customer: number;
-  bike: number;
+  vertical?: ServiceVertical;
+  bike?: number | null;
   bike_detail?: Bike;
+  car?: number | null;
+  car_detail?: Car;
   mechanic?: number | null;
   mechanic_detail?: MechanicProfile;
   service_type: string;
@@ -173,6 +338,7 @@ export interface Booking {
   scheduled_at?: string | null;
   service_mode?: BookingServiceMode;
   is_immediate: boolean;
+  estimated_days?: number | null;
   requires_pickup: boolean;
   labour_amount: string;
   parts_amount: string;
@@ -184,9 +350,56 @@ export interface Booking {
   amount_due: string;
   customer_notes?: string;
   mechanic_notes?: string;
+  cancellation_reason?: string;
+  cancellation_fee?: string;
+  cancellation_return_pending?: boolean;
+  inspection_only?: boolean;
+  inspection_fee?: string;
+  bill_change_pending?: boolean;
+  handovers?: HandoverRecord[];
+  refund_requests?: RefundRequest[];
+  rejection_reason?: string;
+  request_expires_at?: string | null;
   estimate_items?: EstimateItem[];
   media?: { id: number; file: string; media_type: string }[];
+  repair_options?: BookingRepairOption[];
   distance_km?: number;
+  pickup_distance_km?: string | number;
+  drop_distance_km?: string | number;
+  pickup_fee?: string;
+  drop_fee?: string;
+  drop_mode?: DropMode | "";
+  drop_address_line?: string;
+  drop_landmark?: string;
+  drop_city?: string;
+  drop_pincode?: string;
+  drop_latitude?: number | null;
+  drop_longitude?: number | null;
+  drop_contact_name?: string;
+  drop_contact_phone?: string;
+  return_trip_started_at?: string | null;
+  trip_share_url?: string;
+  trip_share_leg?: "pickup" | "return" | "";
+  trip_share_updated_at?: string | null;
+  leg_assignments?: BookingLegAssignment[];
+  field_runner?: BookingFieldRunner | null;
+  created_at: string;
+}
+
+export type ChatMessageType = "text" | "image" | "video" | "audio" | "document";
+
+export interface ChatMessage {
+  id: number;
+  sender: number;
+  sender_name: string;
+  body: string;
+  message_type: ChatMessageType;
+  mime_type?: string;
+  original_filename?: string;
+  file_size?: number | null;
+  attachment?: string | null;
+  attachment_url?: string | null;
+  is_read: boolean;
   created_at: string;
 }
 
@@ -219,6 +432,8 @@ export interface MechanicProfile {
   rating_count: number;
   jobs_completed: number;
   total_earnings: string;
+  serves_bike?: boolean;
+  serves_car?: boolean;
   distance_km?: number;
 }
 
@@ -257,9 +472,27 @@ export interface Payment {
   method?: PaymentMethod;
   status: string;
   customer_reported_at?: string | null;
+  confirm_due_at?: string | null;
+  dispute_status?: "open" | "confirmed" | "rejected" | null;
   razorpay_order_id: string;
   invoice_number?: string;
   invoice_pdf?: string | null;
+  created_at: string;
+}
+
+export interface PaymentDispute {
+  id: number;
+  status: "open" | "confirmed" | "rejected";
+  payment: Payment;
+  booking_id: number;
+  booking_number: string;
+  booking_status: BookingStatus;
+  customer_name: string;
+  customer_phone?: string | null;
+  mechanic_name?: string | null;
+  mechanic_phone?: string | null;
+  resolution_note?: string;
+  resolved_at?: string | null;
   created_at: string;
 }
 
@@ -444,6 +677,21 @@ export interface NotificationItem {
   data?: { booking_id?: number; booking_number?: string; [key: string]: unknown };
 }
 
+export const CAR_SERVICE_TYPES = [
+  { value: "periodic_service", label: "Periodic / General Service" },
+  { value: "ac_service", label: "AC Service" },
+  { value: "car_breakdown", label: "Breakdown / Tow" },
+  { value: "brake", label: "Brake Service" },
+  { value: "engine", label: "Engine / Diagnostics" },
+  { value: "battery", label: "Battery" },
+  { value: "oil_change", label: "Oil Change" },
+  { value: "denting_painting", label: "Denting & Painting" },
+  { value: "car_electrical", label: "Electrical" },
+  { value: "tyre_alignment", label: "Tyre & Wheel Alignment" },
+  { value: "accident_repair", label: "Accident Repair" },
+  { value: "custom", label: "Other" },
+] as const;
+
 export const SERVICE_TYPES = [
   { value: "general_service", label: "General Service" },
   { value: "breakdown", label: "Breakdown" },
@@ -462,14 +710,21 @@ export const SERVICE_TYPES = [
 export const STATUS_LABELS: Record<BookingStatus, string> = {
   requested: "Requested",
   accepted: "Accepted",
-  on_the_way: "On The Way",
-  vehicle_picked_up: "Vehicle Picked Up",
+  on_the_way: "On the way (to you)",
+  vehicle_picked_up: "Vehicle picked up",
+  on_the_way_to_workshop: "On the way to workshop",
   in_service: "In Service",
-  waiting_approval: "Waiting Approval",
+  awaiting_repair_approval: "Repair approval",
+  repair_finished: "Repair finished",
+  waiting_approval: "Bill approval",
   completed: "Completed",
   payment_pending: "Payment Pending",
   paid: "Paid",
+  return_from_workshop: "Collecting from workshop",
+  return_on_the_way: "On the way to you (return)",
+  return_delivered: "Handed over to customer",
   closed: "Closed",
   rejected: "Rejected",
+  timed_out: "Timed out",
   cancelled: "Cancelled",
 };

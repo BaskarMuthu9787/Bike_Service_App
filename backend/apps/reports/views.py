@@ -21,6 +21,10 @@ class DashboardKPIView(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request):
+        from apps.payments.disputes import open_overdue_disputes
+        from apps.payments.models import PaymentDispute
+
+        open_overdue_disputes()
         today = timezone.localdate()
         week_ago = today - timedelta(days=7)
         bookings = Booking.active.all()
@@ -31,6 +35,9 @@ class DashboardKPIView(APIView):
                 "total_mechanics": MechanicProfile.active.count(),
                 "pending_mechanic_approvals": MechanicProfile.active.filter(
                     approval_status="pending"
+                ).count(),
+                "open_disputes": PaymentDispute.active.filter(
+                    status=PaymentDispute.Status.OPEN
                 ).count(),
                 "bookings_today": bookings.filter(created_at__date=today).count(),
                 "bookings_week": bookings.filter(created_at__date__gte=week_ago).count(),

@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import random
+import re
 import string
 
 from django.conf import settings
@@ -23,6 +24,25 @@ def hash_otp(otp: str) -> str:
 def generate_otp(length: int | None = None) -> str:
     length = length or settings.OTP_LENGTH
     return "".join(random.choices(string.digits, k=length))
+
+
+def normalize_phone_digits(phone: str) -> str:
+    """Last 10 digits for matching stored Indian numbers (+91, 0 prefix, etc.)."""
+    digits = re.sub(r"\D", "", phone or "")
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def user_for_login_identifier(identifier: str) -> User | None:
+    identifier = (identifier or "").strip()
+    if not identifier:
+        return None
+    if "@" in identifier:
+        email = User.objects.normalize_email(identifier)
+        return User.objects.filter(email__iexact=email).first()
+    tail = normalize_phone_digits(identifier)
+    if len(tail) != 10:
+        return None
+    return User.objects.filter(phone__endswith=tail).first()
 
 
 class AuthService:
@@ -74,7 +94,14 @@ class AuthService:
         return True
 
     @staticmethod
-    def register_customer(*, email: str, password: str, first_name: str, last_name: str, phone: str = "") -> User:
+    def register_customer(
+        *,
+        email: str,
+        password: str,
+        first_name: str,
+        last_name: str = "",
+        phone: str = "",
+    ) -> User:
         return User.objects.create_user(
             email=email,
             phone=phone or None,

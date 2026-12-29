@@ -1,7 +1,7 @@
 from django.contrib.auth import authenticate, get_user_model
 from rest_framework import serializers
 
-from .services import AuthService
+from .services import AuthService, user_for_login_identifier
 
 User = get_user_model()
 
@@ -19,6 +19,7 @@ class UserSerializer(serializers.ModelSerializer):
             "last_name",
             "full_name",
             "role",
+            "preferred_vertical",
             "avatar",
             "is_verified",
             "address_line",
@@ -50,21 +51,35 @@ class RegisterSerializer(serializers.Serializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    # Request key stays `email` for API compatibility; value may be email or phone.
+    email = serializers.CharField(label="Email or phone")
     password = serializers.CharField(write_only=True)
 
+    def validate_email(self, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Email or phone required")
+        if "@" in value:
+            normalized = User.objects.normalize_email(value)
+            local, _, domain = normalized.rpartition("@")
+            if not local or not domain or "." not in domain:
+                raise serializers.ValidationError("Enter a valid email address")
+            return normalized
+        from .services import normalize_phone_digits
+
+        if len(normalize_phone_digits(value)) != 10:
+            raise serializers.ValidationError("Enter a valid email or 10-digit phone number")
+        return value
+
     def validate(self, attrs):
-        user = authenticate(
-            username=attrs["email"].lower(),
-            password=attrs["password"],
-        )
+        ident = attrs["email"]
+        password = attrs["password"]
+        user = None
+        if "@" in ident:
+            user = authenticate(username=ident, password=password)
         if not user:
-            # AbstractBaseUser with email as USERNAME_FIELD — use custom auth
-            try:
-                user = User.objects.get(email__iexact=attrs["email"])
-            except User.DoesNotExist:
-                raise serializers.ValidationError("Invalid credentials")
-            if not user.check_password(attrs["password"]):
+            user = user_for_login_identifier(ident)
+            if not user or not user.check_password(password):
                 raise serializers.ValidationError("Invalid credentials")
         if not user.is_active:
             raise serializers.ValidationError("Account disabled")
@@ -73,7 +88,7 @@ class LoginSerializer(serializers.Serializer):
 
 
 class OTPRequestSerializer(serializers.Serializer):
-    phone = serializers.RegexField(regex=r"^\+?91?\d{10}$")
+    phone = serializers.RegexField(regex=r"^(\+91|91)?\d{10}$")
     purpose = serializers.ChoiceField(
         choices=["login", "register", "reset"],
         default="login",
@@ -81,7 +96,7 @@ class OTPRequestSerializer(serializers.Serializer):
 
 
 class OTPVerifySerializer(serializers.Serializer):
-    phone = serializers.RegexField(regex=r"^\+?91?\d{10}$")
+    phone = serializers.RegexField(regex=r"^(\+91|91)?\d{10}$")
     otp = serializers.CharField(min_length=4, max_length=8)
     purpose = serializers.ChoiceField(choices=["login", "register", "reset"], default="login")
     first_name = serializers.CharField(required=False, allow_blank=True)

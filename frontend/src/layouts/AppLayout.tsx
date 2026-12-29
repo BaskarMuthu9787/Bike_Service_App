@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   DarkMode,
   DirectionsBike,
+  DirectionsCar,
   Home,
   LightMode,
   Logout,
@@ -15,15 +16,22 @@ import { useEffect, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../hooks/redux";
 import { logout } from "../features/auth/authSlice";
 import { useGetNotificationsQuery, useMarkNotificationReadMutation } from "../app/api";
+import { notificationPath } from "../lib/notificationLink";
+import { customerHome, verticalPaths } from "../lib/verticalPaths";
+import type { ServiceVertical } from "../types";
+import { setVertical } from "../features/vertical/verticalSlice";
 
-const customerLinks = [
-  { to: "/dashboard", label: "Home" },
-  { to: "/bikes", label: "My Bikes" },
-  { to: "/bookings/new", label: "Book Service" },
-  { to: "/bookings", label: "Bookings" },
-  { to: "/payments", label: "Payments" },
-  { to: "/parts", label: "Parts nearby" },
-];
+function customerLinksFor(vertical: ServiceVertical) {
+  const v = vertical;
+  return [
+    { to: verticalPaths.dashboard(v), label: "Home" },
+    { to: verticalPaths.vehicles(v), label: v === "bike" ? "My Bikes" : "My Cars" },
+    { to: verticalPaths.newBooking(v), label: "Book Service" },
+    { to: verticalPaths.bookings(v), label: "Bookings" },
+    { to: verticalPaths.payments(v), label: "Payments" },
+    { to: verticalPaths.parts(v), label: "Parts nearby" },
+  ];
+}
 
 const mechanicLinks = [
   { to: "/mechanic", label: "Dashboard" },
@@ -40,6 +48,7 @@ const shopOwnerLinks = [
 const adminLinks = [
   { to: "/admin", label: "Dashboard" },
   { to: "/admin/mechanics", label: "Mechanics" },
+  { to: "/admin/disputes", label: "Disputes" },
   { to: "/bookings", label: "Bookings" },
 ];
 
@@ -48,20 +57,24 @@ const superAdminLinks = [
   { to: "/bookings", label: "All bookings" },
 ];
 
-const customerBottomNav = [
-  { to: "/dashboard", label: "Home", icon: Home },
-  { to: "/bookings/new", label: "Book", icon: AddCircleOutlined },
-  { to: "/bookings", label: "Bookings", icon: ReceiptLong },
-  { to: "/payments", label: "Payments", icon: Payment },
-];
+function customerBottomNavFor(vertical: ServiceVertical) {
+  const v = vertical;
+  return [
+    { to: verticalPaths.dashboard(v), label: "Home", icon: Home },
+    { to: verticalPaths.newBooking(v), label: "Book", icon: AddCircleOutlined },
+    { to: verticalPaths.bookings(v), label: "Bookings", icon: ReceiptLong },
+    { to: verticalPaths.payments(v), label: "Payments", icon: Payment },
+  ];
+}
 
 export default function AppLayout() {
   const user = useAppSelector((s) => s.auth.user);
+  const vertical = useAppSelector((s) => s.vertical.current) ?? "bike";
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { data: notifications = [] } = useGetNotificationsQuery(undefined, {
     skip: !user,
-    pollingInterval: 60000,
+    pollingInterval: 30000,
   });
   const [markRead] = useMarkNotificationReadMutation();
   const [dark, setDark] = useState(() => localStorage.getItem("theme") === "dark");
@@ -93,7 +106,9 @@ export default function AppLayout() {
           ? "/mechanic"
           : user?.role === "shop_owner"
             ? "/shop"
-            : "/dashboard";
+            : user?.role === "customer"
+              ? customerHome(vertical)
+              : "/dashboard";
 
   const links =
     user?.role === "super_admin"
@@ -104,14 +119,14 @@ export default function AppLayout() {
           ? mechanicLinks
           : user?.role === "shop_owner"
             ? shopOwnerLinks
-            : customerLinks;
+            : customerLinksFor(vertical);
 
   const unread = notifications.filter((n) => !n.is_read).length;
   const isCustomer = user?.role === "customer";
   const isShopOwner = user?.role === "shop_owner";
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-screen min-w-0 flex-col overflow-x-hidden">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-lg focus:bg-[var(--color-amber)] focus:px-3 focus:py-2"
@@ -120,10 +135,46 @@ export default function AppLayout() {
       </a>
       <header className="sticky top-0 z-40 border-b border-[var(--color-border)] bg-[var(--color-surface)]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <Link to={home} className="flex items-center gap-2 no-underline text-[var(--color-ink)]">
-            <DirectionsBike className="text-[var(--color-leaf)]" />
-            <span className="font-display text-lg font-bold tracking-tight">Chennai BikeCare</span>
+          <div className="flex items-center gap-2 min-w-0">
+          <Link to={home} className="flex items-center gap-2 no-underline text-[var(--color-ink)] shrink-0">
+            {vertical === "car" && isCustomer ? (
+              <DirectionsCar className="text-slate-700" />
+            ) : (
+              <DirectionsBike className="text-[var(--color-leaf)]" />
+            )}
+            <span className="font-display text-lg font-bold tracking-tight">
+              {isCustomer && vertical === "car" ? "Chennai CarCare" : "Chennai BikeCare"}
+            </span>
           </Link>
+          {isCustomer && (
+            <div className="hidden sm:flex items-center gap-1 ml-2 rounded-lg border border-[var(--color-border)] p-0.5 text-xs">
+              <button
+                type="button"
+                className={`px-2 py-1 rounded-md border-0 cursor-pointer ${
+                  vertical === "bike" ? "bg-[var(--color-forest)] text-white" : "bg-transparent"
+                }`}
+                onClick={() => {
+                  dispatch(setVertical("bike"));
+                  navigate(verticalPaths.dashboard("bike"));
+                }}
+              >
+                Bike
+              </button>
+              <button
+                type="button"
+                className={`px-2 py-1 rounded-md border-0 cursor-pointer ${
+                  vertical === "car" ? "bg-slate-800 text-white" : "bg-transparent"
+                }`}
+                onClick={() => {
+                  dispatch(setVertical("car"));
+                  navigate(verticalPaths.dashboard("car"));
+                }}
+              >
+                Car
+              </button>
+            </div>
+          )}
+          </div>
           <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
             {links.map((l) => (
               <NavLink
@@ -188,10 +239,10 @@ export default function AppLayout() {
                         }`}
                         onClick={async () => {
                           if (!n.is_read) await markRead(n.id);
-                          const bookingId = n.data?.booking_id;
-                          if (bookingId) {
+                          const path = notificationPath(n);
+                          if (path) {
                             setNotifOpen(false);
-                            navigate(`/bookings/${bookingId}`);
+                            navigate(path);
                           }
                         }}
                       >
@@ -254,7 +305,7 @@ export default function AppLayout() {
       </header>
       <main
         id="main-content"
-        className={`mx-auto w-full max-w-6xl flex-1 px-4 py-6 ${isCustomer ? "pb-24 md:pb-6" : ""}`}
+        className={`mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-hidden px-4 py-6 ${isCustomer ? "pb-24 md:pb-6" : ""}`}
       >
         <Outlet />
       </main>
@@ -264,11 +315,11 @@ export default function AppLayout() {
           aria-label="Primary mobile"
         >
           <div className="flex justify-around items-stretch max-w-lg mx-auto">
-            {customerBottomNav.map((item) => (
+            {customerBottomNavFor(vertical).map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
-                end={item.to === "/bookings"}
+                end={item.to.endsWith("/bookings")}
                 className={({ isActive }) =>
                   `flex flex-col items-center justify-center gap-0.5 flex-1 py-2.5 text-[10px] font-semibold no-underline min-h-[56px] ${
                     isActive ? "text-[var(--color-forest)]" : "text-muted"

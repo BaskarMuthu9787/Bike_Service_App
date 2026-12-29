@@ -39,6 +39,12 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
     first_name = models.CharField(max_length=100, blank=True)
     last_name = models.CharField(max_length=100, blank=True)
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.CUSTOMER, db_index=True)
+    preferred_vertical = models.CharField(
+        max_length=10,
+        choices=[("bike", "Bike"), ("car", "Car")],
+        default="bike",
+        blank=True,
+    )
     avatar = models.ImageField(upload_to="avatars/", null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
