@@ -649,3 +649,30 @@ def test_step8_corrected_submission_replaces_the_photos(at_customer, mechanic_us
     assert BookingMedia.active.filter(booking=at_customer).count() == 2
 
 
+# ---------------------------------------------------------------- step 9
+
+
+def test_step9_every_alert_names_the_screen_to_act_on(
+    billed, customer, mechanic_user, admin_user
+):
+    """Runs a raise, a dispute and a late refund, then checks where each alert leads."""
+    post(mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"items": [labour(1500)]})
+    post(customer, f"bookings/{billed.id}/approve-bill/")
+    make_overdue(report_upi(customer, billed))
+    run_due_booking_timers()
+    expected = {
+        (customer.id, "bill_changed"): "billing",
+        (mechanic_user.id, "bill_change_accepted"): "billing",
+        (mechanic_user.id, "payment_confirm_due"): "billing",
+        (admin_user.id, "dispute_opened"): "disputes",
+    }
+    for (user_id, event), screen in expected.items():
+        note = Notification.objects.get(user_id=user_id, data__event=event)
+        assert note.data["screen"] == screen
+        assert note.data["booking_id"] == billed.id
+
+
+def test_step9_handover_otp_goes_only_to_the_customer(at_customer, customer, mechanic_user):
+    submit_handover(auth_client(mechanic_user), at_customer.id)
+    notes = Notification.objects.filter(data__event="handover_otp")
+    assert [n.user_id for n in notes] == [customer.id]

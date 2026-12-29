@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../hooks/redux";
 import { logout } from "../features/auth/authSlice";
 import { useGetNotificationsQuery, useMarkNotificationReadMutation } from "../app/api";
+import { notificationPath } from "../lib/notificationLink";
 import { customerHome, verticalPaths } from "../lib/verticalPaths";
 import type { ServiceVertical } from "../types";
 import { setVertical } from "../features/vertical/verticalSlice";
@@ -238,10 +239,10 @@ export default function AppLayout() {
                         }`}
                         onClick={async () => {
                           if (!n.is_read) await markRead(n.id);
-                          const bookingId = n.data?.booking_id;
-                          if (bookingId) {
+                          const path = notificationPath(n);
+                          if (path) {
                             setNotifOpen(false);
-                            navigate(`/bookings/${bookingId}`);
+                            navigate(path);
                           }
                         }}
                       >

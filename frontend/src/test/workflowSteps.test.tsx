@@ -10,6 +10,7 @@ import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPag
 import { activeBillingJourneyStep } from "../lib/billingJourney";
 import { canPayFinal, payBlockReason } from "../lib/finalBill";
 import { handoverFormError, handoverLegDue, handoverPending } from "../lib/handover";
+import { notificationPath } from "../lib/notificationLink";
 import type { Booking, HandoverRecord, RefundRequest } from "../types";
 import { renderPage } from "./renderPage";
 
@@ -272,3 +273,15 @@ describe("step 8: handover", () => {
   });
 });
 
+describe("step 9: alerts open the right screen", () => {
+  it.each([
+    [{ booking_id: 7, screen: "billing" }, "/bookings/7/billing"],
+    [{ booking_id: 7, screen: "work-approval" }, "/bookings/7/work-approval"],
+    [{ booking_id: 7, screen: "booking" }, "/bookings/7"],
+    [{ booking_id: 7 }, "/bookings/7"],
+    [{ booking_id: 7, screen: "disputes" }, "/admin/disputes"],
+    [{}, null],
+  ])("%o -> %s", (data, path) => {
+    expect(notificationPath({ data })).toBe(path);
+  });
+});
