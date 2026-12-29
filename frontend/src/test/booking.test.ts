@@ -34,6 +34,7 @@ function booking(partial: Partial<Booking>): Booking {
     advance_paid: "0",
     total_amount: "0",
     amount_due: "0",
+    created_at: "2026-12-01T10:00:00+05:30",
     ...partial,
   };
 }

@@ -31,6 +31,7 @@ function booking(partial: Partial<Booking>): Booking {
     advance_paid: "100",
     total_amount: "749.50",
     amount_due: "649.50",
+    created_at: "2026-12-01T10:00:00+05:30",
     estimate_items: [
       {
         id: 1,
