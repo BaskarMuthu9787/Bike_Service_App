@@ -50,11 +50,15 @@ export default function BookingJobAttachments({ bookingId, media }: BookingJobAt
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
 
   const issueMedia = media.filter((m) => m.media_type === "issue" || !m.media_type);
-  const otherMedia = media.filter((m) => m.media_type && m.media_type !== "issue");
+  const handoverMedia = media.filter((m) => m.media_type === "handover");
+  const otherMedia = media.filter(
+    (m) => m.media_type && m.media_type !== "issue" && m.media_type !== "handover",
+  );
 
   const sections = [
     { title: "Photos & files from request", items: issueMedia },
     { title: "Service photos", items: otherMedia },
+    { title: "Handover photos", items: handoverMedia },
   ].filter((s) => s.items.length > 0);
 
   if (media.length === 0) {

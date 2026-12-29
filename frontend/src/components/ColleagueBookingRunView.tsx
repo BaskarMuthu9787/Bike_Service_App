@@ -9,6 +9,8 @@ import {
 } from "../lib/colleagueLegSteps";
 import { googleMapsSearchUrl } from "../lib/maps";
 import BookingTripShare from "./BookingTripShare";
+import { handoverPending } from "../lib/handover";
+import HandoverPanel from "./HandoverPanel";
 import { Button, Card, PageHeader, Stepper } from "./ui";
 
 type Props = {
@@ -164,7 +166,11 @@ export default function ColleagueBookingRunView({
             />
           )}
 
-        {action && (
+        {assignment.status === "active" && (
+          <HandoverPanel booking={booking} onChanged={onRefetch} />
+        )}
+
+        {action && !handoverPending(booking) && (
           <Card className="p-4">
             <Button
               type="button"

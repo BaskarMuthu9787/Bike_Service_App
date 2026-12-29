@@ -14,6 +14,7 @@ from .models import (
     BookingRepairOption,
     BookingStatusHistory,
     EstimateLineItem,
+    HandoverRecord,
 )
 from .services import BookingService, inspection_fee_amount
 
@@ -158,7 +159,45 @@ class RepairDecideSerializer(serializers.Serializer):
     decisions = RepairDecideItemSerializer(many=True, min_length=1)
 
 
+class HandoverRecordSerializer(serializers.ModelSerializer):
+    """Never exposes the OTP or its hash."""
+
+    leg_label = serializers.CharField(source="get_leg_display", read_only=True)
+    fuel_level_label = serializers.CharField(source="get_fuel_level_display", read_only=True)
+    photo_ids = serializers.SerializerMethodField()
+
+    class Meta:
+        model = HandoverRecord
+        fields = (
+            "id",
+            "leg",
+            "leg_label",
+            "odometer_km",
+            "fuel_level",
+            "fuel_level_label",
+            "photo_ids",
+            "otp_sent_at",
+            "otp_expires_at",
+            "verified_at",
+        )
+        read_only_fields = fields
+
+    def get_photo_ids(self, obj):
+        return [photo.id for photo in obj.photos.all() if not photo.is_deleted]
+
+
+class HandoverSubmitSerializer(serializers.Serializer):
+    odometer_km = serializers.IntegerField(min_value=0, max_value=2_000_000)
+    fuel_level = serializers.ChoiceField(choices=HandoverRecord.FuelLevel.choices)
+
+
+class HandoverVerifySerializer(serializers.Serializer):
+    otp = serializers.CharField(min_length=6, max_length=6)
+
+
 class BookingSerializer(serializers.ModelSerializer):
+    media = serializers.SerializerMethodField()
+    handovers = HandoverRecordSerializer(many=True, read_only=True)
     refund_requests = serializers.SerializerMethodField()
     inspection_fee = serializers.SerializerMethodField()
     estimate_items = EstimateLineItemSerializer(many=True, read_only=True)
@@ -215,6 +254,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "inspection_only",
             "inspection_fee",
             "bill_change_pending",
+            "handovers",
             "refund_requests",
             "rejection_reason",
             "request_expires_at",
@@ -282,6 +322,10 @@ class BookingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def get_media(self, obj):
+        media = [m for m in obj.media.all() if not m.is_deleted]
+        return BookingMediaSerializer(media, many=True, context=self.context).data
 
     def get_refund_requests(self, obj):
         from apps.payments.serializers import RefundRequestSerializer

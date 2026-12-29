@@ -63,12 +63,15 @@ import {
   mechanicNeedsRepairProposal,
 } from "../../lib/repairApproval";
 import { payBlockReason } from "../../lib/finalBill";
+import { handoverPending } from "../../lib/handover";
 import { canRebookBooking, rebookPath } from "../../lib/rebook";
 import {
   canCustomerCancelBooking,
   canMechanicCancelBooking,
 } from "../../lib/cancelBooking";
 import BillChangeCard from "../../components/BillChangeCard";
+import HandoverPanel from "../../components/HandoverPanel";
+import HandoverSummary from "../../components/HandoverSummary";
 import RefundCard from "../../components/RefundCard";
 import FinalBillBreakdown from "../../components/FinalBillBreakdown";
 import OwnerBillEditor from "../../components/OwnerBillEditor";
@@ -327,6 +330,7 @@ export default function BookingDetailPage() {
   if (booking.bill_change_pending) nextStatus = undefined;
 
   const payBlocked = payBlockReason(booking);
+  const handoverDue = handoverPending(booking);
 
   const mechanicCanAccept =
     !isWorkshopColleague &&
@@ -575,6 +579,10 @@ export default function BookingDetailPage() {
           </>
         )}
 
+        {isBookingOwner && !colleagueActivePickup && !colleagueActiveReturn && (
+          <HandoverPanel booking={booking} onChanged={refetch} />
+        )}
+        <HandoverSummary booking={booking} isCustomer={user?.role === "customer"} />
 
         {timelineIndex >= 0 && (
           <Card className="p-4">
@@ -1375,7 +1383,7 @@ export default function BookingDetailPage() {
                   {updating ? "Closing…" : "Mark closed"}
                 </Button>
               )}
-            {user?.role === "mechanic" && nextStatus && (isBookingOwner || colleagueTaskAccepted) && (
+            {user?.role === "mechanic" && nextStatus && !handoverDue && (isBookingOwner || colleagueTaskAccepted) && (
               <Button
                 type="button"
                 disabled={updating}

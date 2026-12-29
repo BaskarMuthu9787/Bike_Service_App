@@ -632,6 +632,9 @@ class BookingService:
             Booking.Status.PAID,
         ):
             raise ValueError("The customer must accept the changed bill first.")
+        from .handover import assert_handover_done
+
+        assert_handover_done(booking, new_status)
         old = booking.status
         booking.status = new_status
         now = timezone.now()

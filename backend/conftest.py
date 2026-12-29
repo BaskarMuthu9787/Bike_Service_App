@@ -243,7 +243,43 @@ def auth_client(user):
     return client
 
 
-def set_status(client, booking_id, status, note=""):
+def handover_photo(name="bike.jpg"):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    return SimpleUploadedFile(name, b"photo-bytes", content_type="image/jpeg")
+
+
+def submit_handover(client, booking_id, *, photos=2, **overrides):
+    data = {"odometer_km": 12500, "fuel_level": "half", **overrides}
+    data["photos"] = [handover_photo(f"side{i}.jpg") for i in range(photos)]
+    return client.post(f"/api/v1/bookings/{booking_id}/handover/", data, format="multipart")
+
+
+def latest_handover_otp(booking_id):
+    """The code exactly as the customer reads it in the app."""
+    from apps.notifications.models import Notification
+
+    note = Notification.objects.filter(
+        data__event="handover_otp", data__booking_id=booking_id
+    ).first()
+    return note.title.split(": ")[1]
+
+
+def complete_handover(client, booking_id):
+    sent = submit_handover(client, booking_id)
+    assert sent.status_code == 200, sent.data
+    verified = client.post(
+        f"/api/v1/bookings/{booking_id}/handover/verify/",
+        {"otp": latest_handover_otp(booking_id)},
+        format="json",
+    )
+    assert verified.status_code == 200, verified.data
+    return verified
+
+
+def set_status(client, booking_id, status, note="", *, handover=True):
+    if handover and status in ("vehicle_picked_up", "return_delivered"):
+        complete_handover(client, booking_id)
     return client.post(
         f"/api/v1/bookings/{booking_id}/status/",
         {"status": status, "note": note},

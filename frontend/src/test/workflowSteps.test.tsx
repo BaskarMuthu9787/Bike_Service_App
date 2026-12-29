@@ -2,11 +2,14 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BillChangeCard from "../components/BillChangeCard";
+import HandoverPanel from "../components/HandoverPanel";
+import HandoverSummary from "../components/HandoverSummary";
 import RefundCard from "../components/RefundCard";
 import AdminDisputesPage from "../features/admin/AdminDisputesPage";
 import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPage";
 import { activeBillingJourneyStep } from "../lib/billingJourney";
 import { canPayFinal, payBlockReason } from "../lib/finalBill";
+import { handoverFormError, handoverLegDue, handoverPending } from "../lib/handover";
 import type { Booking, HandoverRecord, RefundRequest } from "../types";
 import { renderPage } from "./renderPage";
 
@@ -214,6 +217,58 @@ describe("step 7: payment dispute", () => {
     await userEvent.click(reject);
     await waitFor(() => expect(posted("/payments/disputes/5/decide/")).toBeTruthy());
     expect(posted("/payments/disputes/5/decide/")?.body).toContain('"decision":"reject"');
+  });
+});
+
+describe("step 8: handover", () => {
+  it("knows when proof is due", () => {
+    expect(handoverLegDue(booking({ status: "on_the_way" }))).toBe("pickup");
+    expect(handoverLegDue(booking({ status: "return_on_the_way" }))).toBe("return");
+    expect(handoverLegDue(booking({ status: "in_service" }))).toBeNull();
+    expect(
+      handoverLegDue(booking({ status: "on_the_way", service_mode: "workshop_visit" })),
+    ).toBeNull();
+    const onTheWay = booking({ status: "on_the_way", handovers: [record()] });
+    expect(handoverPending(onTheWay)).toBe(true);
+    onTheWay.handovers = [record({ verified_at: "2026-12-01T10:00:00+05:30" })];
+    expect(handoverPending(onTheWay)).toBe(false);
+    expect(handoverPending({ ...onTheWay, status: "return_on_the_way" })).toBe(true);
+  });
+
+  it("checks the form before uploading", () => {
+    expect(handoverFormError({ photos: 1, odometer: "100", fuel: "half" })).toMatch(/2 photos/);
+    expect(handoverFormError({ photos: 2, odometer: "12.5", fuel: "half" })).toMatch(/odometer/);
+    expect(handoverFormError({ photos: 2, odometer: "100", fuel: "" })).toMatch(/fuel/);
+    expect(handoverFormError({ photos: 2, odometer: "100", fuel: "half" })).toBeNull();
+  });
+
+  it("uploads proof, then verifies the customer's OTP", async () => {
+    const first = renderPage(<HandoverPanel booking={booking({ status: "on_the_way" })} />, {
+      role: "mechanic",
+    });
+    await userEvent.upload(screen.getByLabelText(/Vehicle photos/), [
+      new File(["a"], "a.jpg", { type: "image/jpeg" }),
+      new File(["b"], "b.jpg", { type: "image/jpeg" }),
+    ]);
+    await userEvent.type(screen.getByLabelText("Odometer (km)"), "12500");
+    await userEvent.selectOptions(screen.getByLabelText("Fuel level"), "half");
+    await userEvent.click(screen.getByRole("button", { name: "Save proof and send OTP" }));
+    await waitFor(() => expect(posted("/bookings/7/handover/")).toBeTruthy());
+    first.unmount();
+
+    renderPage(
+      <HandoverPanel booking={booking({ status: "on_the_way", handovers: [record()] })} />,
+      { role: "mechanic" },
+    );
+    await userEvent.type(screen.getByLabelText("Customer OTP"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Verify OTP" }));
+    await waitFor(() => expect(posted("/handover/verify/")?.body).toContain("123456"));
+  });
+
+  it("points the customer to the OTP", () => {
+    const waiting = booking({ status: "on_the_way", handovers: [record()] });
+    renderPage(<HandoverSummary booking={waiting} isCustomer />, { role: "customer" });
+    expect(screen.getByText(/handover OTP is in Notifications/)).toBeInTheDocument();
   });
 });
 

@@ -52,6 +52,8 @@ function requestTimeoutMs(input: RequestInfo | URL): number {
   if (url.includes("/geo/reverse")) return GEO_REVERSE_TIMEOUT_MS;
   if (url.includes("/geo/route")) return GEO_ROUTE_TIMEOUT_MS;
   if (/\/chat\/\d+/.test(url)) return 60_000;
+  // Vehicle photos over mobile data.
+  if (/\/bookings\/\d+\/handover\/$/.test(url)) return 60_000;
   return API_TIMEOUT_MS;
 }
 
@@ -304,6 +306,31 @@ export const api = createApi({
     approveChangedBill: builder.mutation<Booking, number>({
       query: (id) => ({ url: `/bookings/${id}/approve-bill/`, method: "POST" }),
       invalidatesTags: ["Booking", "Payment"],
+    }),
+    submitHandover: builder.mutation<
+      Booking,
+      { id: number; odometer_km: string; fuel_level: string; photos: File[] }
+    >({
+      query: ({ id, odometer_km, fuel_level, photos }) => {
+        const body = new FormData();
+        body.append("odometer_km", odometer_km);
+        body.append("fuel_level", fuel_level);
+        photos.forEach((photo) => body.append("photos", photo));
+        return { url: `/bookings/${id}/handover/`, method: "POST", body };
+      },
+      invalidatesTags: ["Booking"],
+    }),
+    resendHandoverOtp: builder.mutation<Booking, number>({
+      query: (id) => ({ url: `/bookings/${id}/handover/resend-otp/`, method: "POST" }),
+      invalidatesTags: ["Booking"],
+    }),
+    verifyHandoverOtp: builder.mutation<Booking, { id: number; otp: string }>({
+      query: ({ id, otp }) => ({
+        url: `/bookings/${id}/handover/verify/`,
+        method: "POST",
+        body: { otp },
+      }),
+      invalidatesTags: ["Booking"],
     }),
     markRefundSent: builder.mutation<RefundRequest, { id: number; reference?: string }>({
       query: ({ id, reference = "" }) => ({
@@ -911,6 +938,9 @@ export const {
   useSubmitEstimateMutation,
   useAdjustBillMutation,
   useApproveChangedBillMutation,
+  useSubmitHandoverMutation,
+  useResendHandoverOtpMutation,
+  useVerifyHandoverOtpMutation,
   useMarkRefundSentMutation,
   useConfirmRefundReceivedMutation,
   useAdminOpenRefundsQuery,

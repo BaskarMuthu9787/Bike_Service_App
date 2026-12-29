@@ -21,6 +21,7 @@ from .access import (
     can_submit_estimate,
     can_update_status,
 )
+from .handover import handover_step, resend_handover_otp, submit_handover, verify_handover_otp
 from .repair_options import decide_repair_options, submit_repair_proposal
 from .leg_assignments import (
     assign_booking_leg,
@@ -44,6 +45,8 @@ from .serializers import (
     ReturnPreferenceSerializer,
     ShareTripSerializer,
     StatusUpdateSerializer,
+    HandoverSubmitSerializer,
+    HandoverVerifySerializer,
 )
 from .logistics import preview_booking_price
 from .media_limits import validate_booking_media_files
@@ -75,6 +78,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 queryset=BookingRepairOption.objects.filter(is_deleted=False),
             ),
             "status_history",
+            "handovers__photos",
             "refund_requests",
             "leg_assignments",
             "leg_assignments__assigned_user",
@@ -319,6 +323,68 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     def _booking_response(self, pk):
         return Response(BookingSerializer(self.get_queryset().get(pk=pk)).data)
+
+    def _handover_booking(self, request, pk):
+        """The booking, if this user is the one doing the current handover."""
+        booking = get_object_or_404(self.get_queryset(), pk=pk)
+        step = handover_step(booking)
+        if step and not can_update_status(request.user, booking, step[1]):
+            return booking, Response(
+                {"detail": "Only the person running this trip can do the handover"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return booking, None
+
+    @action(
+        detail=True,
+        methods=["post"],
+        permission_classes=[IsMechanic],
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def handover(self, request, pk=None):
+        booking, denied = self._handover_booking(request, pk)
+        if denied:
+            return denied
+        serializer = HandoverSubmitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            submit_handover(
+                booking,
+                request.user,
+                photos=request.FILES.getlist("photos"),
+                **serializer.validated_data,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return self._booking_response(pk)
+
+    @action(
+        detail=True, methods=["post"], url_path="handover/resend-otp", permission_classes=[IsMechanic]
+    )
+    def handover_resend_otp(self, request, pk=None):
+        booking, denied = self._handover_booking(request, pk)
+        if denied:
+            return denied
+        try:
+            resend_handover_otp(booking)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return self._booking_response(pk)
+
+    @action(
+        detail=True, methods=["post"], url_path="handover/verify", permission_classes=[IsMechanic]
+    )
+    def handover_verify(self, request, pk=None):
+        booking, denied = self._handover_booking(request, pk)
+        if denied:
+            return denied
+        serializer = HandoverVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            verify_handover_otp(booking, request.user, serializer.validated_data["otp"])
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return self._booking_response(pk)
 
     @action(detail=True, methods=["post"], url_path="repair-proposal", permission_classes=[IsMechanic])
     def repair_proposal(self, request, pk=None):

@@ -17,8 +17,11 @@ from conftest import (
     approve_repairs_and_finish,
     auth_client,
     booking_payload,
+    complete_handover,
     create_pickup_booking,
+    latest_handover_otp,
     set_status,
+    submit_handover,
 )
 
 pytestmark = pytest.mark.django_db
@@ -552,5 +555,97 @@ def test_step7_reporting_twice_does_not_restart_the_timer(billed, customer):
     assert again.status_code == 400
     assert start_upi(customer, billed).status_code == 400
 
+
+# ---------------------------------------------------------------- step 8
+
+
+@pytest.fixture
+def at_customer(pickup, mechanic_user):
+    assert set_status(auth_client(mechanic_user), pickup.id, "on_the_way").status_code == 200
+    return pickup
+
+
+def test_step8_pickup_needs_photos_and_otp(at_customer, customer, mechanic_user):
+    client, bid = auth_client(mechanic_user), at_customer.id
+    assert set_status(client, bid, "vehicle_picked_up", handover=False).status_code == 400
+    assert submit_handover(client, bid, photos=1).status_code == 400
+    assert submit_handover(client, bid, odometer_km="").status_code == 400
+    assert submit_handover(client, bid, fuel_level="lots").status_code == 400
+
+    sent = submit_handover(client, bid)
+    assert sent.status_code == 200, sent.data
+    code = latest_handover_otp(bid)
+    assert code not in str(sent.data)  # the runner must get it from the customer
+    assert set_status(client, bid, "vehicle_picked_up", handover=False).status_code == 400
+
+    done = client.post(f"/api/v1/bookings/{bid}/handover/verify/", {"otp": code}, format="json")
+    assert done.status_code == 200, done.data
+    record = done.data["handovers"][0]
+    assert (record["leg"], record["odometer_km"], record["fuel_level"]) == ("pickup", 12500, "half")
+    assert len(record["photo_ids"]) == 2
+    moved = set_status(client, bid, "vehicle_picked_up", handover=False)
+    assert moved.data["status"] == "vehicle_picked_up"
+
+
+def test_step8_return_needs_its_own_handover(at_customer, customer, mechanic_user):
+    client, bid = auth_client(mechanic_user), at_customer.id
+    set_status(client, bid, "vehicle_picked_up")
+    post(customer, f"bookings/{bid}/cancel/", {"reason": "Please return it"})
+    set_status(client, bid, "return_on_the_way")
+    assert set_status(client, bid, "return_delivered", handover=False).status_code == 400
+    complete_handover(client, bid)
+    assert set_status(client, bid, "return_delivered", handover=False).status_code == 200
+    legs = HandoverRecord.objects.filter(booking=at_customer, verified_at__isnull=False)
+    assert sorted(legs.values_list("leg", flat=True)) == ["pickup", "return"]
+
+
+def test_step8_wrong_codes_lock_and_resend_recovers(at_customer, mechanic_user):
+    client, bid = auth_client(mechanic_user), at_customer.id
+    submit_handover(client, bid)
+    good = latest_handover_otp(bid)
+    bad = "000000" if good != "000000" else "111111"
+    path = f"/api/v1/bookings/{bid}/handover/verify/"
+    for _ in range(5):
+        assert client.post(path, {"otp": bad}, format="json").status_code == 400
+    assert client.post(path, {"otp": good}, format="json").status_code == 400  # locked
+
+    resend = f"/api/v1/bookings/{bid}/handover/resend-otp/"
+    assert client.post(resend).status_code == 400  # cooldown
+    HandoverRecord.objects.update(otp_sent_at=timezone.now() - timedelta(minutes=1))
+    assert client.post(resend).status_code == 200
+    code = latest_handover_otp(bid)
+    assert client.post(path, {"otp": code}, format="json").status_code == 200
+
+
+def test_step8_expired_code_fails(at_customer, mechanic_user):
+    client, bid = auth_client(mechanic_user), at_customer.id
+    submit_handover(client, bid)
+    HandoverRecord.objects.update(otp_expires_at=timezone.now() - timedelta(seconds=1))
+    body = {"otp": latest_handover_otp(bid)}
+    path = f"/api/v1/bookings/{bid}/handover/verify/"
+    assert client.post(path, body, format="json").status_code == 400
+
+
+def test_step8_only_the_active_runner_can_do_it(
+    pickup, customer, mechanic_user, colleague_user
+):
+    owner, colleague = auth_client(mechanic_user), auth_client(colleague_user)
+    member = MechanicWorkshopMember.objects.get(member_user=colleague_user)
+    body = {"leg": "pickup_inbound", "member_id": member.id}
+    owner.post(f"/api/v1/bookings/{pickup.id}/assign-leg/", body, format="json")
+    colleague.post(f"/api/v1/bookings/{pickup.id}/respond-leg/", {"action": "accept"}, format="json")
+    set_status(colleague, pickup.id, "on_the_way")
+    assert submit_handover(owner, pickup.id).status_code == 403
+    assert submit_handover(auth_client(customer), pickup.id).status_code == 403
+    assert set_status(colleague, pickup.id, "vehicle_picked_up").status_code == 200
+
+
+def test_step8_corrected_submission_replaces_the_photos(at_customer, mechanic_user):
+    client = auth_client(mechanic_user)
+    submit_handover(client, at_customer.id)
+    fixed = submit_handover(client, at_customer.id, odometer_km=12600)
+    assert fixed.data["handovers"][0]["odometer_km"] == 12600
+    assert len(fixed.data["handovers"][0]["photo_ids"]) == 2
+    assert BookingMedia.active.filter(booking=at_customer).count() == 2
 
 
