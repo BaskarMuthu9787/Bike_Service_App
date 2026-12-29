@@ -8,17 +8,25 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import AppLayout from "./layouts/AppLayout";
 import { PageRouteSkeleton } from "./components/ui";
 import LandingPage from "./features/auth/LandingPage";
-import AuthPage from "./features/auth/AuthPage";
+const AuthPage = lazy(() => import("./features/auth/AuthPage"));
+import VerticalLayout from "./features/vertical/VerticalLayout";
+import { BookingsRouteEntry, PartsRouteEntry } from "./features/vertical/RoleRoutedPages";
 
 const CustomerDashboard = lazy(() => import("./features/bookings/CustomerDashboard"));
 const BikesPage = lazy(() => import("./features/bikes/BikesPage"));
+const CarsPage = lazy(() => import("./features/cars/CarsPage"));
+const VerticalChoosePage = lazy(() => import("./features/vertical/VerticalChoosePage"));
+const LegacyCustomerRedirect = lazy(() => import("./features/vertical/LegacyCustomerRedirect"));
 const NewBookingPage = lazy(() => import("./features/bookings/NewBookingPage"));
 const BookingsPage = lazy(() => import("./features/bookings/BookingsPage"));
 const BookingDetailPage = lazy(() => import("./features/bookings/BookingDetailPage"));
+const BookingBillingPage = lazy(() => import("./features/bookings/BookingBillingPage"));
+const BookingWorkApprovalPage = lazy(() => import("./features/bookings/BookingWorkApprovalPage"));
 const MechanicDashboard = lazy(() => import("./features/mechanics/MechanicDashboard"));
 const NearbyRequestsPage = lazy(() =>
   import("./features/mechanics/MechanicDashboard").then((m) => ({ default: m.NearbyRequestsPage })),
 );
+const MechanicTeamPage = lazy(() => import("./features/mechanics/MechanicTeamPage"));
 const AdminDashboard = lazy(() => import("./features/admin/AdminDashboard"));
 const AdminMechanicsPage = lazy(() =>
   import("./features/admin/AdminDashboard").then((m) => ({ default: m.AdminMechanicsPage })),
@@ -57,17 +65,41 @@ export default function App() {
 
                 <Route element={<ProtectedRoute />}>
                   <Route element={<AppLayout />}>
-                    <Route path="/dashboard" element={<CustomerDashboard />} />
-                    <Route path="/bikes" element={<BikesPage />} />
-                    <Route path="/bookings" element={<BookingsPage />} />
-                    <Route path="/bookings/new" element={<NewBookingPage />} />
+                    <Route path="/choose-vertical" element={<VerticalChoosePage />} />
+                    <Route path="/dashboard" element={<LegacyCustomerRedirect />} />
+                    <Route path="/bikes" element={<Navigate to="/bike/bikes" replace />} />
+                    <Route path="/bookings" element={<BookingsRouteEntry />} />
+                    <Route path="/bookings/new" element={<LegacyCustomerRedirect />} />
+                    <Route path="/payments" element={<LegacyCustomerRedirect />} />
+                    <Route path="/parts" element={<PartsRouteEntry />} />
+
+                    <Route element={<ProtectedRoute roles={["customer"]} />}>
+                      <Route path="/bike" element={<VerticalLayout vertical="bike" />}>
+                        <Route path="dashboard" element={<CustomerDashboard />} />
+                        <Route path="bikes" element={<BikesPage />} />
+                        <Route path="bookings" element={<BookingsPage />} />
+                        <Route path="bookings/new" element={<NewBookingPage />} />
+                        <Route path="payments" element={<PaymentsPage />} />
+                        <Route path="parts" element={<PartsSearchPage />} />
+                      </Route>
+                      <Route path="/car" element={<VerticalLayout vertical="car" />}>
+                        <Route path="dashboard" element={<CustomerDashboard />} />
+                        <Route path="cars" element={<CarsPage />} />
+                        <Route path="bookings" element={<BookingsPage />} />
+                        <Route path="bookings/new" element={<NewBookingPage />} />
+                        <Route path="payments" element={<PaymentsPage />} />
+                        <Route path="parts" element={<PartsSearchPage />} />
+                      </Route>
+                    </Route>
+
                     <Route path="/bookings/:id" element={<BookingDetailPage />} />
-                    <Route path="/payments" element={<PaymentsPage />} />
-                    <Route path="/parts" element={<PartsSearchPage />} />
+                    <Route path="/bookings/:id/work-approval" element={<BookingWorkApprovalPage />} />
+                    <Route path="/bookings/:id/billing" element={<BookingBillingPage />} />
 
                     <Route element={<ProtectedRoute roles={["mechanic"]} />}>
                       <Route path="/mechanic" element={<MechanicDashboard />} />
                       <Route path="/mechanic/requests" element={<NearbyRequestsPage />} />
+                      <Route path="/mechanic/team" element={<MechanicTeamPage />} />
                     </Route>
 
                     <Route element={<ProtectedRoute roles={["shop_owner"]} />}>

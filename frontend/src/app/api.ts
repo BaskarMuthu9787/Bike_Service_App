@@ -1,6 +1,7 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type {
   Bike,
+  Car,
   Booking,
   MechanicProfile,
   NotificationItem,
@@ -26,6 +27,9 @@ import type {
   SuperAdminBookingRow,
   ReverseGeocodeResult,
   DrivingRouteResult,
+  BookingPricePreview,
+  ServiceVertical,
+  ChatMessage,
 } from "../types";
 import type { RootState } from "./store";
 import { logout, setCredentials } from "../features/auth/authSlice";
@@ -45,6 +49,7 @@ function requestTimeoutMs(input: RequestInfo | URL): number {
           : "";
   if (url.includes("/geo/reverse")) return GEO_REVERSE_TIMEOUT_MS;
   if (url.includes("/geo/route")) return GEO_ROUTE_TIMEOUT_MS;
+  if (/\/chat\/\d+/.test(url)) return 60_000;
   return API_TIMEOUT_MS;
 }
 
@@ -126,7 +131,7 @@ const baseQueryWithReauth: typeof rawBaseQuery = async (args, api, extra) => {
 export const api = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithReauth,
-  tagTypes: ["Bike", "Booking", "Mechanic", "Payment", "Notification", "Me", "Shop", "ShopInventory"],
+  tagTypes: ["Bike", "Car", "Booking", "Mechanic", "MechanicTeam", "Payment", "Notification", "Me", "Shop", "ShopInventory"],
   endpoints: (builder) => ({
     login: builder.mutation<
       { access: string; refresh: string; user: User },
@@ -165,13 +170,31 @@ export const api = createApi({
       query: (id) => ({ url: `/bikes/${id}/`, method: "DELETE" }),
       invalidatesTags: ["Bike"],
     }),
+    getCars: builder.query<Car[], void>({
+      query: () => "/cars/",
+      providesTags: ["Car"],
+      transformResponse: (res: { results?: Car[] } | Car[]): Car[] =>
+        Array.isArray(res) ? res : res.results || [],
+    }),
+    createCar: builder.mutation<Car, Partial<Car>>({
+      query: (body) => ({ url: "/cars/", method: "POST", body }),
+      invalidatesTags: ["Car"],
+    }),
+    deleteCar: builder.mutation<void, number>({
+      query: (id) => ({ url: `/cars/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Car"],
+    }),
     getCategories: builder.query<ServiceCategory[], void>({
       query: () => "/mechanics/categories/",
       transformResponse: (res: { results?: ServiceCategory[] } | ServiceCategory[]) =>
         Array.isArray(res) ? res : res.results || [],
     }),
-    getBookings: builder.query<Booking[], void>({
-      query: () => "/bookings/",
+    getBookings: builder.query<Booking[], { vertical?: ServiceVertical } | void>({
+      query: (arg) => {
+        const vertical =
+          arg && typeof arg === "object" && arg.vertical ? `?vertical=${arg.vertical}` : "";
+        return `/bookings/${vertical}`;
+      },
       providesTags: ["Booking"],
       transformResponse: (res: { results?: Booking[] } | Booking[]) =>
         Array.isArray(res) ? res : res.results || [],
@@ -203,6 +226,51 @@ export const api = createApi({
       query: (id) => ({ url: `/bookings/${id}/accept/`, method: "POST" }),
       invalidatesTags: ["Booking"],
     }),
+    rejectBooking: builder.mutation<Booking, { id: number; reason: string }>({
+      query: ({ id, reason }) => ({
+        url: `/bookings/${id}/reject/`,
+        method: "POST",
+        body: { reason },
+      }),
+      invalidatesTags: ["Booking"],
+    }),
+    setReturnPreference: builder.mutation<
+      Booking,
+      {
+        id: number;
+        drop_mode: string;
+        drop_address_line?: string;
+        drop_landmark?: string;
+        drop_city?: string;
+        drop_pincode?: string;
+        drop_latitude?: number | null;
+        drop_longitude?: number | null;
+        drop_contact_name?: string;
+        drop_contact_phone?: string;
+      }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/bookings/${id}/return-preference/`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Booking", id }],
+    }),
+    startReturnTrip: builder.mutation<Booking, number>({
+      query: (id) => ({ url: `/bookings/${id}/start-return-trip/`, method: "POST" }),
+      invalidatesTags: ["Booking"],
+    }),
+    shareTrip: builder.mutation<
+      Booking,
+      { id: number; latitude?: number; longitude?: number }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/bookings/${id}/share-trip/`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Booking", id }],
+    }),
     submitEstimate: builder.mutation<
       Booking,
       { id: number; items: { item_type: string; description: string; quantity: number; unit_price: number }[] }
@@ -214,6 +282,53 @@ export const api = createApi({
       }),
       invalidatesTags: ["Booking"],
     }),
+    adjustBill: builder.mutation<
+      Booking,
+      {
+        id: number;
+        items?: { item_type: string; description: string; quantity: number; unit_price: number }[];
+        pickup_fee?: number;
+        drop_fee?: number;
+        discount_amount?: number;
+      }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/bookings/${id}/adjust-bill/`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Booking", id }, "Booking"],
+    }),
+    submitRepairProposal: builder.mutation<
+      Booking,
+      {
+        id: number;
+        items: {
+          work_type: string;
+          description?: string;
+          labour_amount: number;
+          parts_amount: number;
+        }[];
+      }
+    >({
+      query: ({ id, items }) => ({
+        url: `/bookings/${id}/repair-proposal/`,
+        method: "POST",
+        body: { items },
+      }),
+      invalidatesTags: ["Booking"],
+    }),
+    decideRepairs: builder.mutation<
+      Booking,
+      { id: number; decisions: { id: number; decision: "approve" | "defer" }[] }
+    >({
+      query: ({ id, decisions }) => ({
+        url: `/bookings/${id}/decide-repairs/`,
+        method: "POST",
+        body: { decisions },
+      }),
+      invalidatesTags: ["Booking"],
+    }),
     cancelBooking: builder.mutation<Booking, { id: number; reason?: string }>({
       query: ({ id, reason }) => ({
         url: `/bookings/${id}/cancel/`,
@@ -222,12 +337,34 @@ export const api = createApi({
       }),
       invalidatesTags: ["Booking"],
     }),
+    completeCancelReturn: builder.mutation<Booking, number>({
+      query: (id) => ({
+        url: `/bookings/${id}/complete-cancel-return/`,
+        method: "POST",
+      }),
+      invalidatesTags: ["Booking"],
+    }),
+    bookingPricePreview: builder.query<
+      BookingPricePreview,
+      { mechanic_id: number; lat: number; lng: number; service_mode: string }
+    >({
+      query: ({ mechanic_id, lat, lng, service_mode }) => ({
+        url: "/bookings/price-preview/",
+        params: { mechanic_id, lat, lng, service_mode },
+      }),
+    }),
     nearbyMechanics: builder.query<
       MechanicProfile[],
-      { lat: number; lng: number; radius_km?: number; service_mode?: "pickup" | "workshop_visit" }
+      {
+        lat: number;
+        lng: number;
+        radius_km?: number;
+        service_mode?: "pickup" | "workshop_visit";
+        vertical?: ServiceVertical;
+      }
     >({
-      query: ({ lat, lng, radius_km = 10, service_mode = "pickup" }) =>
-        `/mechanics/nearby/?lat=${lat}&lng=${lng}&radius_km=${radius_km}&service_mode=${service_mode}`,
+      query: ({ lat, lng, radius_km = 10, service_mode = "pickup", vertical = "bike" }) =>
+        `/mechanics/nearby/?lat=${lat}&lng=${lng}&radius_km=${radius_km}&service_mode=${service_mode}&vertical=${vertical}`,
     }),
     nearbyRequests: builder.query<Booking[], void>({
       query: () => "/bookings/nearby-requests/",
@@ -236,6 +373,85 @@ export const api = createApi({
     getMechanicMe: builder.query<MechanicProfile, void>({
       query: () => "/mechanics/me/",
       providesTags: ["Mechanic"],
+    }),
+    getWorkshopContext: builder.query<import("../types").WorkshopContext, void>({
+      query: () => "/mechanics/workshop/context/",
+      providesTags: ["MechanicTeam"],
+    }),
+    getWorkshopTeam: builder.query<import("../types").WorkshopTeamMember[], void>({
+      query: () => "/mechanics/team/members/",
+      providesTags: ["MechanicTeam"],
+    }),
+    createWorkshopMember: builder.mutation<
+      import("../types").WorkshopTeamMember,
+      { display_name: string; phone: string; email?: string; password?: string }
+    >({
+      query: (body) => ({ url: "/mechanics/team/members/", method: "POST", body }),
+      invalidatesTags: ["MechanicTeam"],
+    }),
+    updateWorkshopMember: builder.mutation<
+      import("../types").WorkshopTeamMember,
+      { id: number; is_active?: boolean; display_name?: string; available_for_runs?: boolean }
+    >({
+      query: ({ id, ...body }) => ({
+        url: `/mechanics/team/members/${id}/`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["MechanicTeam"],
+    }),
+    assignBookingLeg: builder.mutation<
+      Booking,
+      { id: number; leg: import("../types").BookingLeg; member_id: number }
+    >({
+      query: ({ id, leg, member_id }) => ({
+        url: `/bookings/${id}/assign-leg/`,
+        method: "POST",
+        body: { leg, member_id },
+      }),
+      invalidatesTags: ["Booking", "MechanicTeam"],
+    }),
+    respondBookingLeg: builder.mutation<Booking, { id: number; action: "accept" | "decline" }>({
+      query: ({ id, action }) => ({
+        url: `/bookings/${id}/respond-leg/`,
+        method: "POST",
+        body: { action },
+      }),
+      invalidatesTags: ["Booking", "MechanicTeam"],
+    }),
+    getWorkshopMyLegs: builder.query<import("../types").ColleagueLegHistoryRow[], void>({
+      query: () => "/mechanics/workshop/my-legs/",
+      providesTags: ["MechanicTeam"],
+    }),
+    confirmLegPayout: builder.mutation<Booking, { id: number; assignment_id: number }>({
+      query: ({ id, assignment_id }) => ({
+        url: `/bookings/${id}/confirm-leg-payout/`,
+        method: "POST",
+        body: { assignment_id },
+      }),
+      invalidatesTags: ["Booking", "MechanicTeam"],
+    }),
+    selfRunBookingLeg: builder.mutation<
+      Booking,
+      { id: number; leg: import("../types").BookingLeg }
+    >({
+      query: ({ id, leg }) => ({
+        url: `/bookings/${id}/self-run-leg/`,
+        method: "POST",
+        body: { leg },
+      }),
+      invalidatesTags: ["Booking", "MechanicTeam"],
+    }),
+    updateColleagueRunAvailability: builder.mutation<
+      import("../types").WorkshopTeamMember,
+      { available_for_runs: boolean }
+    >({
+      query: (body) => ({
+        url: "/mechanics/workshop/my-availability/",
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["MechanicTeam"],
     }),
     updateMechanicMe: builder.mutation<MechanicProfile, Partial<MechanicProfile>>({
       query: (body) => ({ url: "/mechanics/me/", method: "PATCH", body }),
@@ -300,15 +516,25 @@ export const api = createApi({
       query: (id) => ({ url: `/notifications/${id}/read/`, method: "POST" }),
       invalidatesTags: ["Notification"],
     }),
-    getChat: builder.query({
-      query: (bookingId: number) => `/chat/${bookingId}/`,
+    getChat: builder.query<ChatMessage[], number>({
+      query: (bookingId) => `/chat/${bookingId}/`,
+      providesTags: (_r, _e, bookingId) => [{ type: "Booking", id: `chat-${bookingId}` }],
     }),
-    sendChat: builder.mutation({
-      query: ({ bookingId, body }: { bookingId: number; body: string }) => ({
-        url: `/chat/${bookingId}/`,
-        method: "POST",
-        body: { body },
-      }),
+    sendChat: builder.mutation<
+      ChatMessage,
+      { bookingId: number; body?: string; file?: File }
+    >({
+      query: ({ bookingId, body, file }) => {
+        const fd = new FormData();
+        if (body?.trim()) fd.append("body", body.trim());
+        if (file) fd.append("file", file);
+        return {
+          url: `/chat/${bookingId}/`,
+          method: "POST",
+          body: fd,
+        };
+      },
+      invalidatesTags: (_r, _e, { bookingId }) => [{ type: "Booking", id: `chat-${bookingId}` }],
     }),
     createReview: builder.mutation({
       query: (body) => ({ url: "/reviews/", method: "POST", body }),
@@ -629,19 +855,41 @@ export const {
   useGetBikesQuery,
   useCreateBikeMutation,
   useDeleteBikeMutation,
+  useGetCarsQuery,
+  useCreateCarMutation,
+  useDeleteCarMutation,
   useGetCategoriesQuery,
   useGetBookingsQuery,
   useGetBookingQuery,
   useCreateBookingMutation,
   useLazyReverseGeocodeQuery,
   useDrivingRouteQuery,
+  useBookingPricePreviewQuery,
   useUpdateBookingStatusMutation,
   useAcceptBookingMutation,
+  useRejectBookingMutation,
+  useSetReturnPreferenceMutation,
+  useStartReturnTripMutation,
+  useShareTripMutation,
   useSubmitEstimateMutation,
+  useAdjustBillMutation,
+  useSubmitRepairProposalMutation,
+  useDecideRepairsMutation,
   useCancelBookingMutation,
+  useCompleteCancelReturnMutation,
   useNearbyMechanicsQuery,
   useNearbyRequestsQuery,
   useGetMechanicMeQuery,
+  useGetWorkshopContextQuery,
+  useGetWorkshopTeamQuery,
+  useCreateWorkshopMemberMutation,
+  useUpdateWorkshopMemberMutation,
+  useAssignBookingLegMutation,
+  useRespondBookingLegMutation,
+  useGetWorkshopMyLegsQuery,
+  useConfirmLegPayoutMutation,
+  useSelfRunBookingLegMutation,
+  useUpdateColleagueRunAvailabilityMutation,
   useUpdateMechanicMeMutation,
   useRegisterMechanicMutation,
   useSetAvailabilityMutation,

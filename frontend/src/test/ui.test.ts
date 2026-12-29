@@ -6,6 +6,7 @@ const TIMELINE: BookingStatus[] = [
   "accepted",
   "on_the_way",
   "vehicle_picked_up",
+  "on_the_way_to_workshop",
   "in_service",
   "waiting_approval",
   "completed",
@@ -14,10 +15,11 @@ const TIMELINE: BookingStatus[] = [
   "closed",
 ];
 
-const NEXT_FOR_MECHANIC: Partial<Record<BookingStatus, BookingStatus>> = {
+const NEXT_PICKUP: Partial<Record<BookingStatus, BookingStatus>> = {
   accepted: "on_the_way",
   on_the_way: "vehicle_picked_up",
-  vehicle_picked_up: "in_service",
+  vehicle_picked_up: "on_the_way_to_workshop",
+  on_the_way_to_workshop: "in_service",
   in_service: "completed",
   waiting_approval: "completed",
 };
@@ -29,9 +31,10 @@ describe("booking workflow UI helpers", () => {
     expect(STATUS_LABELS.paid).toBe("Paid");
   });
 
-  it("mechanic next-step map advances accepted to on_the_way", () => {
-    expect(NEXT_FOR_MECHANIC.accepted).toBe("on_the_way");
-    expect(NEXT_FOR_MECHANIC.in_service).toBe("completed");
+  it("pickup next-step map includes workshop leg", () => {
+    expect(NEXT_PICKUP.accepted).toBe("on_the_way");
+    expect(NEXT_PICKUP.vehicle_picked_up).toBe("on_the_way_to_workshop");
+    expect(NEXT_PICKUP.on_the_way_to_workshop).toBe("in_service");
   });
 
   it("role home paths are distinct", () => {
