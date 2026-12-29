@@ -1,0 +1,137 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPage";
+import type { Booking, HandoverRecord, RefundRequest } from "../types";
+import { renderPage } from "./renderPage";
+
+function booking(partial: Partial<Booking> = {}): Booking {
+  return {
+    id: 7,
+    booking_number: "BS-STEPS",
+    customer: 1,
+    service_type: "oil_change",
+    issue_description: "Oil",
+    status: "waiting_approval",
+    address_line: "Adyar",
+    city: "Chennai",
+    latitude: 13.006,
+    longitude: 80.257,
+    is_immediate: true,
+    requires_pickup: true,
+    service_mode: "pickup",
+    labour_amount: "0",
+    parts_amount: "0",
+    gst_amount: "0",
+    platform_fee: "0",
+    discount_amount: "0",
+    advance_paid: "60.00",
+    total_amount: "1845.00",
+    amount_due: "1785.00",
+    created_at: "2026-12-01T10:00:00+05:30",
+    ...partial,
+  };
+}
+
+const refund = (partial: Partial<RefundRequest> = {}): RefundRequest => ({
+  id: 3,
+  booking: 7,
+  booking_number: "BS-STEPS",
+  payer: "workshop",
+  amount: "60.00",
+  status: "due",
+  created_at: "2026-12-01T10:00:00+05:30",
+  ...partial,
+});
+
+const record = (partial: Partial<HandoverRecord> = {}): HandoverRecord => ({
+  id: 1,
+  leg: "pickup",
+  leg_label: "Pickup from customer",
+  odometer_km: 12500,
+  fuel_level: "half",
+  fuel_level_label: "1/2",
+  photo_ids: [1, 2],
+  verified_at: null,
+  ...partial,
+});
+
+type Call = { url: string; method: string; body: string };
+let calls: Call[];
+let replies: Record<string, unknown>;
+
+beforeEach(() => {
+  calls = [];
+  replies = {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: Request) => {
+      const isForm = (input.headers.get("content-type") || "").includes("multipart");
+      calls.push({
+        url: input.url,
+        method: input.method,
+        body: isForm ? "form" : await input.clone().text(),
+      });
+      const key = Object.keys(replies).find((path) => input.url.includes(path));
+      return new Response(JSON.stringify(key ? replies[key] : {}), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const posted = (path: string) => calls.find((c) => c.method === "POST" && c.url.endsWith(path));
+
+describe("step 4: all repairs deferred", () => {
+  const options = [1, 2].map((id) => ({
+    id,
+    work_type: "oil_change",
+    description: "",
+    display_label: `Job ${id}`,
+    labour_amount: "100",
+    parts_amount: "0",
+    line_total: "100",
+    customer_decision: "pending",
+  }));
+
+  beforeEach(() => {
+    replies["/bookings/7/"] = booking({
+      status: "awaiting_repair_approval",
+      inspection_fee: "99.00",
+      repair_options: options as Booking["repair_options"],
+    });
+  });
+
+  const open = () =>
+    renderPage(<BookingWorkApprovalPage />, {
+      role: "customer",
+      path: "/bookings/7/work-approval",
+      route: "/bookings/:id/work-approval",
+    });
+
+  it("sends the deferral once every job is answered", async () => {
+    open();
+    for (const button of await screen.findAllByRole("button", { name: "Do later" })) {
+      await userEvent.click(button);
+    }
+    await userEvent.click(
+      screen.getByRole("button", { name: "Do all later and get inspection bill" }),
+    );
+    await waitFor(() => expect(posted("/decide-repairs/")).toBeTruthy());
+    expect(posted("/decide-repairs/")?.body).not.toContain("approve");
+  });
+
+  it("does not bill an inspection when a job was left unanswered", async () => {
+    open();
+    await userEvent.click((await screen.findAllByRole("button", { name: "Do later" }))[0]);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm my repairs" }));
+    expect(await screen.findByText("Choose Do now or Do later for every job")).toBeInTheDocument();
+    expect(posted("/decide-repairs/")).toBeUndefined();
+  });
+});
+

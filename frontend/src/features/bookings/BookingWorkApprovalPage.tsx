@@ -60,6 +60,8 @@ export default function BookingWorkApprovalPage() {
   const status = booking.status;
   const mechanicDraft = status === "in_service" || status === "awaiting_repair_approval";
   const customerReview = status === "awaiting_repair_approval";
+  const allDeferred =
+    pendingOptions.length > 0 && pendingOptions.every((o) => customerChoices[o.id] === "defer");
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 space-y-4 animate-fade-up">
@@ -232,7 +234,9 @@ export default function BookingWorkApprovalPage() {
           <div className="px-4 pt-4 pb-2">
             <h3 className="font-semibold m-0">Your choices</h3>
             <p className="text-xs text-muted m-0 mt-1">
-              Mark each row Do now or Do later, then confirm. At least one job must be Do now.
+              Mark each row Do now or Do later, then confirm. If you choose Do later for every job,
+              you pay only the inspection fee of ₹{booking.inspection_fee} plus GST, platform fee and
+              any pickup or return fee.
             </p>
           </div>
           <table className="ui-table w-full text-sm">
@@ -291,13 +295,18 @@ export default function BookingWorkApprovalPage() {
                   id: o.id,
                   decision: customerChoices[o.id] || "defer",
                 }));
-                if (!decisions.some((d) => d.decision === "approve")) {
-                  enqueueSnackbar("Approve at least one repair to continue", { variant: "warning" });
+                if (!allDeferred && !decisions.some((d) => d.decision === "approve")) {
+                  enqueueSnackbar("Choose Do now or Do later for every job", { variant: "warning" });
                   return;
                 }
                 try {
                   await decideRepairs({ id: booking.id, decisions }).unwrap();
-                  enqueueSnackbar("Thanks — mechanic will start approved work", { variant: "success" });
+                  enqueueSnackbar(
+                    allDeferred
+                      ? "No repairs now — your inspection bill is ready"
+                      : "Thanks — mechanic will start approved work",
+                    { variant: "success" },
+                  );
                   refetch();
                 } catch (e: unknown) {
                   const detail = (e as { data?: { detail?: string } })?.data?.detail;
@@ -305,7 +314,7 @@ export default function BookingWorkApprovalPage() {
                 }
               }}
             >
-              {deciding ? "Saving…" : "Confirm my repairs"}
+              {deciding ? "Saving…" : allDeferred ? "Do all later and get inspection bill" : "Confirm my repairs"}
             </Button>
           </div>
         </Card>
@@ -334,6 +343,12 @@ export default function BookingWorkApprovalPage() {
         <p className="text-sm text-muted">
           Approved work is in progress. When it is done, the mechanic marks{" "}
           <strong>Repair finished</strong> on the booking, then sends the bill.
+        </p>
+      )}
+      {booking.inspection_only && status !== "in_service" && !customerReview && (
+        <p className="text-sm text-muted">
+          Every repair was deferred, so only the inspection is billed. See{" "}
+          <Link to={`/bookings/${booking.id}/billing`}>Billing &amp; estimate</Link>.
         </p>
       )}
       {status === "repair_finished" && (

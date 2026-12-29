@@ -46,6 +46,8 @@ ALLOWED_TRANSITIONS = {
     },
     Booking.Status.AWAITING_REPAIR_APPROVAL: {
         Booking.Status.IN_SERVICE,
+        # Every repair deferred: straight to the inspection-fee bill.
+        Booking.Status.WAITING_APPROVAL,
         Booking.Status.CANCELLED,
     },
     Booking.Status.REPAIR_FINISHED: {
@@ -162,6 +164,15 @@ def cancellation_fee_amount() -> Decimal:
     return Decimal(str(getattr(settings, "BOOKING_CANCELLATION_FEE", 99) or 0)).quantize(
         Decimal("0.01")
     )
+
+
+def inspection_fee_amount() -> Decimal:
+    return Decimal(str(getattr(settings, "BOOKING_INSPECTION_FEE", 99) or 0)).quantize(
+        Decimal("0.01")
+    )
+
+
+INSPECTION_FEE_LABEL = "Inspection fee"
 
 
 def allowed_status_transitions(booking: Booking, from_status: str) -> set[str]:
@@ -547,6 +558,12 @@ class BookingService:
             raise ValueError(
                 "Complete repair approval with the customer before sending the final bill."
             )
+        if (
+            booking.status == Booking.Status.AWAITING_REPAIR_APPROVAL
+            and new_status == Booking.Status.WAITING_APPROVAL
+            and not booking.inspection_only
+        ):
+            raise ValueError("The customer has to answer the repair list first.")
         old = booking.status
         booking.status = new_status
         now = timezone.now()
@@ -1104,3 +1121,55 @@ class BookingService:
             update_fields.extend(["updated_by", "updated_at"])
             booking.save(update_fields=update_fields)
         return BookingService.recalculate_totals(booking)
+    @staticmethod
+    @transaction.atomic
+    def create_inspection_bill(booking: Booking, user) -> Booking:
+        """Customer deferred every repair: charge only the inspection (plus pickup/return)."""
+        from apps.notifications.services import notify_user
+
+        fee = inspection_fee_amount()
+        booking.estimate_items.filter(is_deleted=False).update(is_deleted=True)
+        EstimateLineItem.objects.create(
+            booking=booking,
+            item_type=EstimateLineItem.ItemType.OTHER,
+            description=INSPECTION_FEE_LABEL,
+            quantity=1,
+            unit_price=fee,
+            total_price=fee,
+            created_by=user,
+        )
+        booking.inspection_only = True
+        booking.save(update_fields=["inspection_only", "updated_at"])
+        BookingService.recalculate_totals(booking)
+        booking = BookingService.transition(
+            booking,
+            Booking.Status.WAITING_APPROVAL,
+            user,
+            "All repairs deferred — inspection fee billed",
+        )
+        data = {
+            "booking_id": booking.id,
+            "booking_number": booking.booking_number,
+            "event": "inspection_bill_ready",
+            "screen": "billing",
+        }
+        notify_user(
+            booking.customer,
+            title="Inspection bill ready",
+            body=(
+                f"{booking.booking_number}: no repairs will be done now. "
+                f"Pay the inspection bill of ₹{booking.total_amount} to get your vehicle back."
+            ),
+            data=data,
+        )
+        if booking.mechanic_id:
+            notify_user(
+                booking.mechanic.user,
+                title="Customer deferred all repairs",
+                body=(
+                    f"{booking.booking_number}: do not start repairs. "
+                    "An inspection-fee bill was sent to the customer."
+                ),
+                data={**data, "event": "repairs_all_deferred", "screen": "booking"},
+            )
+        return booking

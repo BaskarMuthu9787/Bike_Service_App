@@ -99,6 +99,23 @@ class PaymentService:
                                 "booking_id": booking.id,
                                 "drop_mode": booking.drop_mode or "",
                                 "event": "final_payment_received",
+                                "screen": "booking",
+                            },
+                        )
+                    if booking.inspection_only:
+                        next_step = (
+                            "Start the return delivery."
+                            if requires_doorstep_return(booking)
+                            else "Hand the vehicle back to the customer."
+                        )
+                        notify_user(
+                            booking.mechanic.user,
+                            title="Inspection bill paid",
+                            body=f"{booking.booking_number}: ₹{payment.amount} received. {next_step}",
+                            data={
+                                "booking_id": booking.id,
+                                "event": "inspection_bill_paid",
+                                "screen": "booking",
                             },
                         )
             if booking.mechanic:

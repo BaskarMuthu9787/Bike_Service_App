@@ -20,6 +20,13 @@ def submit_repair_proposal(booking: Booking, items: list[dict], user) -> Booking
     if not items:
         raise ValueError("Add at least one recommended repair")
     booking.repair_options.filter(is_deleted=False).update(is_deleted=True)
+    # A new list starts a new bill.
+    booking.inspection_only = False
+    booking.accepted_bill = {}
+    booking.bill_change_pending = False
+    booking.save(
+        update_fields=["inspection_only", "accepted_bill", "bill_change_pending", "updated_at"]
+    )
     for raw in items:
         work_type = raw.get("work_type") or BookingRepairOption.WorkType.CUSTOM
         BookingRepairOption.objects.create(
@@ -88,9 +95,15 @@ def decide_repair_options(booking: Booking, decisions: list[dict], user) -> Book
         opt.decided_at = now
         opt.decided_by = user
         opt.save(update_fields=["customer_decision", "decided_at", "decided_by", "updated_at"])
-    if approved < 1:
-        raise ValueError("Approve at least one repair to continue, or defer all and message the mechanic")
     from .services import BookingService
+
+    if approved < 1:
+        still_pending = any(
+            o.customer_decision == BookingRepairOption.Decision.PENDING for o in option_map.values()
+        )
+        if still_pending:
+            raise ValueError("Choose Do now or Do later for every repair on the list")
+        return BookingService.create_inspection_bill(booking, user)
 
     BookingService.transition(
         booking,

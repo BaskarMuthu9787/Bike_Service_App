@@ -15,7 +15,7 @@ from .models import (
     BookingStatusHistory,
     EstimateLineItem,
 )
-from .services import BookingService
+from .services import BookingService, inspection_fee_amount
 
 
 class GpsCoordField(serializers.DecimalField):
@@ -159,7 +159,7 @@ class RepairDecideSerializer(serializers.Serializer):
 
 
 class BookingSerializer(serializers.ModelSerializer):
-    media = BookingMediaSerializer(many=True, read_only=True)
+    inspection_fee = serializers.SerializerMethodField()
     estimate_items = EstimateLineItemSerializer(many=True, read_only=True)
     repair_options = serializers.SerializerMethodField()
     status_history = StatusHistorySerializer(many=True, read_only=True)
@@ -211,6 +211,8 @@ class BookingSerializer(serializers.ModelSerializer):
             "cancellation_reason",
             "cancellation_fee",
             "cancellation_return_pending",
+            "inspection_only",
+            "inspection_fee",
             "rejection_reason",
             "request_expires_at",
             "accepted_at",
@@ -258,6 +260,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "cancellation_reason",
             "cancellation_fee",
             "cancellation_return_pending",
+            "inspection_only",
             "rejection_reason",
             "request_expires_at",
             "accepted_at",
@@ -266,6 +269,9 @@ class BookingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def get_inspection_fee(self, obj):
+        return str(inspection_fee_amount())
 
     def get_repair_options(self, obj):
         options = [o for o in obj.repair_options.all() if not o.is_deleted]
