@@ -192,6 +192,37 @@ describe("step 6: advance refund", () => {
     await userEvent.click(screen.getByRole("button", { name: "I received ₹60.00" }));
     await waitFor(() => expect(posted("/payments/refunds/3/received/")).toBeTruthy());
   });
+
+  it("lets the customer say the refund never came", async () => {
+    renderPage(
+      <RefundCard booking={booking({ refund_requests: [refund({ status: "sent" })] })} role="customer" />,
+      { role: "customer" },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "I did not receive it" }));
+    await waitFor(() => expect(posted("/payments/refunds/3/not-received/")).toBeTruthy());
+  });
+
+  it("asks the admin for a reference when the workshop holds the money", async () => {
+    replies["/payments/disputes/"] = [];
+    replies["/payments/refunds/"] = [refund({ escalated_at: "2026-12-02T10:00:00+05:30" })];
+    renderPage(<AdminDisputesPage />, { role: "admin" });
+    expect(await screen.findByText(/needs action/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Refund the customer" }));
+    const save = screen.getByRole("button", { name: "I have sent ₹60.00" });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("UPI reference of your transfer"), "UTR7");
+    await userEvent.click(save);
+    await waitFor(() => expect(posted("/payments/refunds/3/admin/")?.body).toContain("UTR7"));
+  });
+
+  it("refunds Razorpay money without a reference", async () => {
+    replies["/payments/disputes/"] = [];
+    replies["/payments/refunds/"] = [refund({ payer: "platform" })];
+    renderPage(<AdminDisputesPage />, { role: "admin" });
+    await userEvent.click(await screen.findByRole("button", { name: "Refund the customer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Refund ₹60.00 now" }));
+    await waitFor(() => expect(posted("/payments/refunds/3/admin/")).toBeTruthy());
+  });
 });
 
 describe("step 7: payment dispute", () => {

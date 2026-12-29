@@ -312,6 +312,8 @@ export interface RefundRequest {
   reference?: string;
   sent_at?: string | null;
   confirmed_at?: string | null;
+  /** Set once the refund was chased because nobody acted, or reported missing. */
+  escalated_at?: string | null;
   created_at: string;
 }
 

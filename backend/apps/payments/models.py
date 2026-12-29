@@ -113,6 +113,9 @@ class RefundRequest(TimeStampedModel):
     reference = models.CharField(max_length=64, blank=True, help_text="UPI reference of the refund")
     sent_at = models.DateTimeField(null=True, blank=True)
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    escalated_at = models.DateTimeField(
+        null=True, blank=True, help_text="When the open refund was last chased"
+    )
 
     objects = models.Manager()
     active = ActiveManager()

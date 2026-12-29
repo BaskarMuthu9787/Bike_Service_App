@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { useSnackbar } from "notistack";
-import { useConfirmRefundReceivedMutation, useMarkRefundSentMutation } from "../app/api";
+import {
+  useConfirmRefundReceivedMutation,
+  useMarkRefundSentMutation,
+  useReportRefundMissingMutation,
+} from "../app/api";
 import { apiErrorDetail } from "../lib/apiError";
 import type { Booking, RefundRequest } from "../types";
 import { Button, Card, Field } from "./ui";
@@ -60,6 +64,7 @@ function RefundRow({
   const [reference, setReference] = useState("");
   const [markSent, { isLoading: sending }] = useMarkRefundSentMutation();
   const [confirmReceived, { isLoading: confirming }] = useConfirmRefundReceivedMutation();
+  const [reportMissing, { isLoading: reporting }] = useReportRefundMissingMutation();
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -96,13 +101,28 @@ function RefundRow({
         </>
       )}
       {role === "customer" && refund.status === "sent" && (
-        <Button
-          type="button"
-          disabled={confirming}
-          onClick={() => run(() => confirmReceived(refund.id).unwrap(), "Refund confirmed")}
-        >
-          {confirming ? "Saving…" : `I received ₹${refund.amount}`}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            disabled={confirming || reporting}
+            onClick={() => run(() => confirmReceived(refund.id).unwrap(), "Refund confirmed")}
+          >
+            {confirming ? "Saving…" : `I received ₹${refund.amount}`}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={confirming || reporting}
+            onClick={() =>
+              run(
+                () => reportMissing(refund.id).unwrap(),
+                "The workshop and our team have been told",
+              )
+            }
+          >
+            {reporting ? "Saving…" : "I did not receive it"}
+          </Button>
+        </div>
       )}
     </div>
   );

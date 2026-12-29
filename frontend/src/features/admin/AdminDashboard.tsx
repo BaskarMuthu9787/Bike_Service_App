@@ -51,6 +51,7 @@ export default function AdminDashboard() {
     revenue_week: number;
     avg_rating: number;
     open_disputes?: number;
+    open_refunds?: number;
     status_breakdown?: { status: string; count: number }[];
   };
 
@@ -119,6 +120,12 @@ export default function AdminDashboard() {
           value={k.open_disputes ?? 0}
           to="/admin/disputes"
           alert={(k.open_disputes ?? 0) > 0}
+        />
+        <Kpi
+          label="Open refunds"
+          value={k.open_refunds ?? 0}
+          to="/admin/disputes"
+          alert={(k.open_refunds ?? 0) > 0}
         />
         <Kpi label="Customers" value={k.total_customers} />
         <Kpi label="Mechanics" value={k.total_mechanics} to="/admin/mechanics" />

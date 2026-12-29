@@ -1,6 +1,5 @@
-from decimal import Decimal
-
 from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status, viewsets
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -12,6 +11,7 @@ from apps.core.permissions import IsAdminRole, IsCustomer, IsMechanic
 from .disputes import decide_dispute, open_overdue_disputes
 from .models import Coupon, Payment, PaymentDispute, RefundRequest
 from .serializers import (
+    AdminRefundSerializer,
     CouponSerializer,
     CreateOrderSerializer,
     DisputeDecisionSerializer,
@@ -24,7 +24,13 @@ from .serializers import (
     VerifyPaymentSerializer,
 )
 from .pdf_reports import build_payment_history_report
-from .refunds import OPEN_STATUSES, confirm_refund_received, mark_refund_sent
+from .refunds import (
+    OPEN_STATUSES,
+    confirm_refund_received,
+    mark_refund_sent,
+    refund_by_admin,
+    report_refund_missing,
+)
 from .renderers import PDFPassthroughRenderer
 from .services import PaymentService
 
@@ -279,13 +285,18 @@ class RefundView(APIView):
     permission_classes = [IsAdminRole]
 
     def post(self, request, payment_id):
-        payment = Payment.objects.get(pk=payment_id)
-        amount = request.data.get("amount")
-        payment = PaymentService.refund(
-            payment,
-            Decimal(str(amount)) if amount else None,
-            admin=request.user,
-        )
+        payment = get_object_or_404(Payment.active, pk=payment_id)
+        serializer = AdminRefundSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            payment = PaymentService.refund(
+                payment,
+                serializer.validated_data["amount"],
+                admin=request.user,
+                reference=serializer.validated_data["reference"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(PaymentSerializer(payment, context={"request": request}).data)
 
 
@@ -317,6 +328,26 @@ class RefundReceivedView(APIView):
 
     def post(self, request, refund_id):
         return _refund_response(lambda: confirm_refund_received(refund_id, request.user))
+
+
+class RefundNotReceivedView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, refund_id):
+        return _refund_response(lambda: report_refund_missing(refund_id, request.user))
+
+
+class RefundByAdminView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, refund_id):
+        serializer = RefundSentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return _refund_response(
+            lambda: refund_by_admin(
+                refund_id, request.user, serializer.validated_data["reference"]
+            )
+        )
 
 
 def _refund_response(action):

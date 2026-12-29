@@ -22,7 +22,8 @@ class DashboardKPIView(APIView):
 
     def get(self, request):
         from apps.payments.disputes import open_overdue_disputes
-        from apps.payments.models import PaymentDispute
+        from apps.payments.models import PaymentDispute, RefundRequest
+        from apps.payments.refunds import OPEN_STATUSES
 
         open_overdue_disputes()
         today = timezone.localdate()
@@ -39,10 +40,11 @@ class DashboardKPIView(APIView):
                 "open_disputes": PaymentDispute.active.filter(
                     status=PaymentDispute.Status.OPEN
                 ).count(),
+                "open_refunds": RefundRequest.active.filter(status__in=OPEN_STATUSES).count(),
                 "bookings_today": bookings.filter(created_at__date=today).count(),
                 "bookings_week": bookings.filter(created_at__date__gte=week_ago).count(),
                 "active_bookings": bookings.exclude(
-                    status__in=["closed", "cancelled", "rejected", "paid"]
+                    status__in=["closed", "cancelled", "rejected", "timed_out", "paid"]
                 ).count(),
                 "revenue_total": payments.aggregate(s=Sum("amount"))["s"] or 0,
                 "revenue_week": payments.filter(created_at__date__gte=week_ago).aggregate(s=Sum("amount"))[

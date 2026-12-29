@@ -344,6 +344,18 @@ export const api = createApi({
       query: (id) => ({ url: `/payments/refunds/${id}/received/`, method: "POST" }),
       invalidatesTags: ["Booking", "Payment"],
     }),
+    reportRefundMissing: builder.mutation<RefundRequest, number>({
+      query: (id) => ({ url: `/payments/refunds/${id}/not-received/`, method: "POST" }),
+      invalidatesTags: ["Booking", "Payment"],
+    }),
+    refundByAdmin: builder.mutation<RefundRequest, { id: number; reference: string }>({
+      query: ({ id, reference }) => ({
+        url: `/payments/refunds/${id}/admin/`,
+        method: "POST",
+        body: { reference },
+      }),
+      invalidatesTags: ["Payment", "Booking"],
+    }),
     adminOpenRefunds: builder.query<RefundRequest[], void>({
       query: () => "/payments/refunds/",
       providesTags: ["Payment"],
@@ -942,6 +954,8 @@ export const {
   useResendHandoverOtpMutation,
   useVerifyHandoverOtpMutation,
   useMarkRefundSentMutation,
+  useRefundByAdminMutation,
+  useReportRefundMissingMutation,
   useConfirmRefundReceivedMutation,
   useAdminOpenRefundsQuery,
   useAdminDisputesQuery,

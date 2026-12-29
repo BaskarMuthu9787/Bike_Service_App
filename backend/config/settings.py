@@ -195,7 +195,7 @@ CELERY_TASK_ALWAYS_EAGER = config(
     cast=bool,
 )
 
-# Closes unanswered requests and opens payment disputes on time (celery -A config beat).
+# Closes unanswered requests, opens payment disputes and chases refunds on time (celery -A config beat).
 CELERY_BEAT_SCHEDULE = {
     "booking-timers": {
         "task": "apps.bookings.tasks.run_booking_timers",
@@ -275,6 +275,7 @@ BOOKING_REQUEST_TIMEOUT_MINUTES = config("BOOKING_REQUEST_TIMEOUT_MINUTES", defa
 BOOKING_CANCELLATION_FEE = config("BOOKING_CANCELLATION_FEE", default=99, cast=float)
 BOOKING_INSPECTION_FEE = config("BOOKING_INSPECTION_FEE", default=99, cast=float)
 PAYMENT_CONFIRM_TIMEOUT_MINUTES = config("PAYMENT_CONFIRM_TIMEOUT_MINUTES", default=60, cast=int)
+REFUND_OVERDUE_HOURS = config("REFUND_OVERDUE_HOURS", default=24, cast=int)
 HANDOVER_OTP_EXPIRY_MINUTES = config("HANDOVER_OTP_EXPIRY_MINUTES", default=15, cast=int)
 HANDOVER_MIN_PHOTOS = config("HANDOVER_MIN_PHOTOS", default=2, cast=int)
 LOGISTICS_RATE_PER_KM = config("LOGISTICS_RATE_PER_KM", default=4, cast=float)

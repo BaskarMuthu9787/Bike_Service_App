@@ -705,3 +705,128 @@ def test_step1_accept_loses_if_the_request_just_ended(booking, mechanic_user, wi
         BookingService.transition(stale, "accepted", mechanic_user)
     booking.refresh_from_db()
     assert booking.status == winner
+
+
+def reject_with_advance(booking, customer, mechanic_user):
+    advance = pay_upi(customer, mechanic_user, booking, "advance")
+    post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "No time today"})
+    return advance, RefundRequest.objects.get(booking=booking)
+
+
+def razorpay_advance(booking, customer, mechanic_user):
+    order = post(
+        customer, "payments/create-order/", {"booking_id": booking.id, "purpose": "advance"}
+    ).data
+    post(
+        customer,
+        "payments/verify/",
+        {
+            "razorpay_order_id": order["order_id"],
+            "razorpay_payment_id": "pay_1",
+            "razorpay_signature": "x",
+        },
+    )
+    post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "No time today"})
+    # Same as a real order, not one made without Razorpay keys.
+    Payment.objects.filter(booking=booking).update(razorpay_order_id="order_real")
+    return Payment.objects.get(booking=booking), RefundRequest.objects.get(booking=booking)
+
+
+def test_step6_ignored_refund_reaches_the_admin_once(booking, customer, mechanic_user, admin_user):
+    _, refund = reject_with_advance(booking, customer, mechanic_user)
+    assert run_due_booking_timers()["refunds_escalated"] == 0
+    RefundRequest.objects.update(created_at=timezone.now() - timedelta(hours=25))
+    assert run_due_booking_timers()["refunds_escalated"] == 1
+    assert run_due_booking_timers()["refunds_escalated"] == 0
+    assert alert(admin_user, "refund_overdue").data["screen"] == "disputes"
+    assert alert(mechanic_user, "refund_overdue").data["screen"] == "booking"
+
+
+def test_step6_unconfirmed_refund_reminds_the_customer(booking, customer, mechanic_user, admin_user):
+    _, refund = reject_with_advance(booking, customer, mechanic_user)
+    post(mechanic_user, f"payments/refunds/{refund.id}/sent/")
+    RefundRequest.objects.update(sent_at=timezone.now() - timedelta(hours=25))
+    assert run_due_booking_timers()["refunds_escalated"] == 1
+    assert alert(customer, "refund_overdue")
+    assert not alert(admin_user, "refund_overdue")
+
+
+def test_step6_customer_can_say_the_refund_never_came(
+    booking, customer, other_customer, mechanic_user, admin_user
+):
+    _, refund = reject_with_advance(booking, customer, mechanic_user)
+    path = f"payments/refunds/{refund.id}/not-received/"
+    assert post(customer, path).status_code == 400  # nothing was sent yet
+    post(mechanic_user, f"payments/refunds/{refund.id}/sent/", {"reference": "UTR1"})
+    assert post(other_customer, path).status_code == 404
+    assert post(customer, path).data["status"] == "due"
+    assert "UTR1" in alert(admin_user, "refund_missing").body
+    assert alert(mechanic_user, "refund_missing")
+    assert post(mechanic_user, f"payments/refunds/{refund.id}/sent/").data["status"] == "sent"
+
+
+def test_step6_admin_pays_when_the_workshop_does_not(
+    booking, customer, mechanic_user, admin_user, monkeypatch
+):
+    advance, refund = reject_with_advance(booking, customer, mechanic_user)
+    # Even with live keys, UPI money must never be sent to Razorpay.
+    monkeypatch.setattr("apps.payments.services.get_razorpay_client", lambda: object())
+    path = f"payments/refunds/{refund.id}/admin/"
+    assert post(mechanic_user, path, {"reference": "UTR7"}).status_code == 403
+    assert post(admin_user, path).status_code == 400  # reference needed
+    done = post(admin_user, path, {"reference": "UTR7"})
+    assert (done.data["status"], done.data["reference"]) == ("admin_refunded", "UTR7")
+    advance.refresh_from_db()
+    assert (advance.status, advance.refund_amount) == ("refunded", advance.amount)
+    assert alert(customer, "refund_issued") and alert(mechanic_user, "refund_issued")
+    assert post(admin_user, path, {"reference": "UTR7"}).status_code == 400
+    assert post(mechanic_user, f"payments/refunds/{refund.id}/sent/").status_code == 400
+
+
+class FakeRazorpay:
+    def __init__(self, fail=False):
+        self.calls, self.fail, self.payment = [], fail, self
+
+    def refund(self, payment_id, body):
+        if self.fail:
+            raise RuntimeError("gateway down")
+        self.calls.append((payment_id, body["amount"]))
+        return {"id": "rfnd_9"}
+
+
+def test_step6_razorpay_refund_goes_through_the_gateway(
+    booking, customer, mechanic_user, admin_user, monkeypatch
+):
+    payment, refund = razorpay_advance(booking, customer, mechanic_user)
+    assert refund.payer == "platform"
+    gateway = FakeRazorpay()
+    monkeypatch.setattr("apps.payments.services.get_razorpay_client", lambda: gateway)
+    path = f"payments/refunds/{refund.id}/admin/"
+    assert post(admin_user, path).data["status"] == "admin_refunded"
+    assert post(admin_user, path).status_code == 400
+    assert gateway.calls == [("pay_1", int(payment.amount * 100))]
+
+
+def test_step6_failed_gateway_refund_stays_open(
+    booking, customer, mechanic_user, admin_user, monkeypatch
+):
+    payment, refund = razorpay_advance(booking, customer, mechanic_user)
+    monkeypatch.setattr("apps.payments.services.get_razorpay_client", lambda: FakeRazorpay(fail=True))
+    failed = post(admin_user, f"payments/refunds/{refund.id}/admin/")
+    assert failed.status_code == 400 and "dashboard" in failed.data["detail"]
+    payment.refresh_from_db()
+    refund.refresh_from_db()
+    assert (payment.status, payment.refund_amount, refund.status) == ("captured", 0, "due")
+
+
+def test_step6_admin_cannot_refund_more_than_was_paid(booking, customer, mechanic_user, admin_user):
+    advance, _ = reject_with_advance(booking, customer, mechanic_user)
+    path = f"payments/{advance.id}/refund/"
+    for amount in ("99999", "0", "-5", "abc"):
+        assert post(admin_user, path, {"amount": amount}).status_code == 400
+    assert post(admin_user, path, {"amount": "20"}).status_code == 200
+    assert post(admin_user, path, {"amount": str(advance.amount)}).status_code == 400
+    assert post(admin_user, path).status_code == 200
+    advance.refresh_from_db()
+    assert (advance.status, advance.refund_amount) == ("refunded", advance.amount)
+    assert post(admin_user, "payments/999999/refund/").status_code == 404

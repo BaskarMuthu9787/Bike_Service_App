@@ -5,10 +5,11 @@ import {
   useAdminDisputesQuery,
   useAdminOpenRefundsQuery,
   useDecideDisputeMutation,
+  useRefundByAdminMutation,
 } from "../../app/api";
 import { Button, Card, EmptyState, Field, LoadingState, PageHeader } from "../../components/ui";
 import { apiErrorDetail } from "../../lib/apiError";
-import { STATUS_LABELS, type PaymentDispute } from "../../types";
+import { STATUS_LABELS, type PaymentDispute, type RefundRequest } from "../../types";
 
 export default function AdminDisputesPage() {
   const { data: disputes = [], isLoading, isError, refetch } = useAdminDisputesQuery();
@@ -53,20 +54,84 @@ export default function AdminDisputesPage() {
         ) : (
           <ul className="space-y-2 m-0 p-0 list-none">
             {refunds.map((refund) => (
-              <li key={refund.id} className="ui-card p-3 text-sm flex flex-wrap justify-between gap-2">
-                <Link to={`/bookings/${refund.booking}`} className="font-semibold">
-                  {refund.booking_number}
-                </Link>
-                <span>
-                  ₹{refund.amount} · {refund.payer === "platform" ? "platform pays" : "workshop pays"} ·{" "}
-                  {refund.status === "sent" ? "sent, waiting for customer" : "not sent yet"}
-                </span>
-              </li>
+              <RefundRow key={refund.id} refund={refund} />
             ))}
           </ul>
         )}
       </section>
     </div>
+  );
+}
+
+function RefundRow({ refund }: { refund: RefundRequest }) {
+  const { enqueueSnackbar } = useSnackbar();
+  const [refundByAdmin, { isLoading }] = useRefundByAdminMutation();
+  const [open, setOpen] = useState(false);
+  const [reference, setReference] = useState("");
+  const byWorkshop = refund.payer === "workshop";
+
+  const save = async () => {
+    try {
+      await refundByAdmin({ id: refund.id, reference: reference.trim() }).unwrap();
+      enqueueSnackbar("Refund recorded and customer told", { variant: "success" });
+    } catch (e) {
+      enqueueSnackbar(apiErrorDetail(e, "Could not refund"), { variant: "error" });
+    }
+  };
+
+  return (
+    <li className="ui-card p-3 text-sm space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link to={`/bookings/${refund.booking}`} className="font-semibold">
+          {refund.booking_number}
+        </Link>
+        <span>
+          ₹{refund.amount} · {byWorkshop ? "workshop pays" : "platform pays"} ·{" "}
+          {refund.status === "sent" ? "sent, waiting for customer" : "not sent yet"}
+          {refund.status === "due" && refund.escalated_at ? (
+            <strong className="text-red-700 dark:text-red-300"> · needs action</strong>
+          ) : null}
+        </span>
+      </div>
+      {open ? (
+        <div className="space-y-3">
+          <p className="m-0 text-muted">
+            {byWorkshop
+              ? `The workshop holds this money. Send ₹${refund.amount} to the customer yourself first, then record it here.`
+              : `This returns ₹${refund.amount} to the customer through Razorpay.`}
+          </p>
+          {byWorkshop && (
+            <Field
+              label="UPI reference of your transfer"
+              name={`admin-refund-reference-${refund.id}`}
+              value={reference}
+              maxLength={64}
+              onChange={(e) => setReference(e.target.value)}
+            />
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={isLoading || (byWorkshop && reference.trim().length < 3)}
+              onClick={save}
+            >
+              {isLoading
+                ? "Saving…"
+                : byWorkshop
+                  ? `I have sent ₹${refund.amount}`
+                  : `Refund ₹${refund.amount} now`}
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              Back
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
+          Refund the customer
+        </Button>
+      )}
+    </li>
   );
 }
 

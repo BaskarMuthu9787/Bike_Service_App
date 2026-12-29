@@ -49,9 +49,17 @@ class RefundRequestSerializer(serializers.ModelSerializer):
             "reference",
             "sent_at",
             "confirmed_at",
+            "escalated_at",
             "created_at",
         )
         read_only_fields = fields
+
+
+class AdminRefundSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, allow_null=True, default=None
+    )
+    reference = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
 
 
 class RefundSentSerializer(serializers.Serializer):

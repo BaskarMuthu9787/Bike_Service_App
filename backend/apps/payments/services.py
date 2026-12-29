@@ -19,7 +19,7 @@ from django.utils import timezone
 from .models import Payment
 from .disputes import close_dispute, confirm_timeout
 from .pdf_reports import build_invoice_pdf
-from .refunds import open_refund_for_dead_booking, settle_with_admin_refund
+from .refunds import lock_open_refund, open_refund_for_dead_booking, settle_with_admin_refund
 from .upi import build_upi_pay_uri
 
 logger = logging.getLogger(__name__)
@@ -388,23 +388,52 @@ class PaymentService:
         return payment
 
     @staticmethod
-    def refund(payment: Payment, amount: Decimal | None = None, admin=None) -> Payment:
-        amount = amount or payment.amount
+    @transaction.atomic
+    def refund(
+        payment: Payment,
+        amount: Decimal | None = None,
+        admin=None,
+        *,
+        reference: str = "",
+        request_id: int | None = None,
+    ) -> Payment:
+        # Refund request first, then payment: the same lock order as the customer's confirmation.
+        refund_request = lock_open_refund(payment.booking_id)
+        if request_id and (not refund_request or refund_request.pk != request_id):
+            raise ValueError("This refund is already closed")
+        payment = PaymentService.lock_payment(payment.pk)
+        if payment.status not in (Payment.Status.CAPTURED, Payment.Status.PARTIALLY_REFUNDED):
+            raise ValueError("Only a received payment can be refunded")
+        left = payment.amount - payment.refund_amount
+        amount = left if amount is None else amount
+        if amount <= 0 or amount > left:
+            raise ValueError(f"The refund must be between ₹0.01 and ₹{left}")
+
         client = get_razorpay_client()
-        if client and payment.razorpay_payment_id and not payment.razorpay_payment_id.startswith("pay_dev"):
-            refund = client.payment.refund(
-                payment.razorpay_payment_id,
-                {"amount": int(amount * 100)},
-            )
+        if payment.method != Payment.Method.RAZORPAY:
+            # UPI money went straight to the workshop: Razorpay has nothing to send back.
+            payment.refund_id = reference or f"upi_manual_{payment.id}"
+        elif client and not (payment.razorpay_order_id or "").startswith("order_dev_"):
+            try:
+                refund = client.payment.refund(
+                    payment.razorpay_payment_id, {"amount": int(amount * 100)}
+                )
+            except Exception as exc:
+                logger.exception("Razorpay refund failed for payment %s", payment.id)
+                raise ValueError(
+                    "Razorpay did not confirm this refund. "
+                    "Check the Razorpay dashboard before trying again."
+                ) from exc
             payment.refund_id = refund.get("id", "")
         else:
             payment.refund_id = f"rfnd_dev_{payment.id}"
-        payment.refund_amount = amount
+        payment.refund_amount += amount
         payment.status = (
             Payment.Status.REFUNDED
-            if amount >= payment.amount
+            if payment.refund_amount >= payment.amount
             else Payment.Status.PARTIALLY_REFUNDED
         )
+        payment.updated_by = admin
         payment.save()
-        settle_with_admin_refund(payment, amount, admin)
+        settle_with_admin_refund(refund_request, amount, admin, reference)
         return payment
