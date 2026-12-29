@@ -25,6 +25,8 @@ class MechanicProfile(TimeStampedModel):
     base_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     current_latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     current_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    serves_bike = models.BooleanField(default=True, db_index=True)
+    serves_car = models.BooleanField(default=False, db_index=True)
     is_online = models.BooleanField(default=False, db_index=True)
     approval_status = models.CharField(
         max_length=20,
@@ -79,3 +81,44 @@ class ServiceCategory(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+
+class MechanicWorkshopMember(TimeStampedModel):
+    """Colleague linked to a mechanic owner's workshop (pickup/return runs only)."""
+
+    owner_profile = models.ForeignKey(
+        MechanicProfile,
+        on_delete=models.CASCADE,
+        related_name="workshop_members",
+    )
+    member_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="workshop_memberships",
+    )
+    display_name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=15, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    available_for_runs = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="When false, owner should not assign new pickup/return legs (e.g. off today).",
+    )
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner_profile", "member_user"],
+                name="uniq_workshop_member_per_owner",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["owner_profile", "is_active"]),
+            models.Index(fields=["member_user", "is_active"]),
+        ]
+
+    def __str__(self):
+        return f"{self.display_name} → {self.owner_profile}"
