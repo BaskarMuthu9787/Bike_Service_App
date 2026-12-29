@@ -7,12 +7,18 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 
 from apps.bookings.models import Booking
-from apps.bookings.services import BookingService, assert_final_payment_ready, requires_doorstep_return
+from apps.bookings.services import (
+    DEAD_STATUSES,
+    BookingService,
+    assert_final_payment_ready,
+    requires_doorstep_return,
+)
 
 from django.utils import timezone
 
 from .models import Payment
 from .pdf_reports import build_invoice_pdf
+from .refunds import open_refund_for_dead_booking, settle_with_admin_refund
 from .upi import build_upi_pay_uri
 
 logger = logging.getLogger(__name__)
@@ -24,6 +30,11 @@ def get_razorpay_client():
     import razorpay
 
     return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
+
+
+def assert_booking_payable(booking: Booking) -> None:
+    if booking.status in DEAD_STATUSES or booking.cancellation_return_pending:
+        raise ValueError("This booking is cancelled or closed and cannot be paid")
 
 
 class PaymentService:
@@ -134,11 +145,16 @@ class PaymentService:
                 booking.mechanic.total_earnings += payment.amount
                 booking.mechanic.save(update_fields=["jobs_completed", "total_earnings", "updated_at"])
 
+        if booking.status in DEAD_STATUSES:
+            # Confirmed after the job was already rejected or cancelled.
+            open_refund_for_dead_booking(booking)
+
         PaymentService.generate_invoice_pdf(payment)
         return payment
 
     @staticmethod
     def create_order(booking: Booking, customer, purpose: str = Payment.Purpose.FINAL) -> Payment:
+        assert_booking_payable(booking)
         if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
             assert_final_payment_ready(booking)
         amount = PaymentService.compute_amount(booking, purpose)
@@ -199,9 +215,14 @@ class PaymentService:
         signature: str,
         user,
     ) -> Payment:
-        payment = Payment.objects.select_related("booking").get(razorpay_order_id=order_id)
+        payment = Payment.objects.select_for_update(of=("self",)).select_related("booking").get(
+            razorpay_order_id=order_id
+        )
         if payment.customer_id != user.id and user.role != "admin":
             raise PermissionError("Not allowed")
+        if payment.status not in (Payment.Status.CREATED, Payment.Status.PENDING):
+            # Counting one payment twice would also refund it twice.
+            raise ValueError("This payment is already processed")
         if not PaymentService.verify_signature(order_id, payment_id, signature):
             payment.status = Payment.Status.FAILED
             payment.save(update_fields=["status"])
@@ -223,6 +244,7 @@ class PaymentService:
         booking = Booking.active.select_related("mechanic", "mechanic__user").get(pk=booking.pk)
         if not booking.mechanic_id:
             raise ValueError("No mechanic assigned on this booking")
+        assert_booking_payable(booking)
         if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
             assert_final_payment_ready(booking)
         mechanic = booking.mechanic
@@ -328,7 +350,7 @@ class PaymentService:
         return payment
 
     @staticmethod
-    def refund(payment: Payment, amount: Decimal | None = None) -> Payment:
+    def refund(payment: Payment, amount: Decimal | None = None, admin=None) -> Payment:
         amount = amount or payment.amount
         client = get_razorpay_client()
         if client and payment.razorpay_payment_id and not payment.razorpay_payment_id.startswith("pay_dev"):
@@ -346,4 +368,5 @@ class PaymentService:
             else Payment.Status.PARTIALLY_REFUNDED
         )
         payment.save()
+        settle_with_admin_refund(payment, amount, admin)
         return payment

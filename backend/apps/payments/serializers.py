@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Coupon, Payment
+from .models import Coupon, Payment, PaymentDispute, RefundRequest
 
 
 class PaymentSerializer(serializers.ModelSerializer):
@@ -24,6 +24,31 @@ class PaymentSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+
+class RefundRequestSerializer(serializers.ModelSerializer):
+    booking_number = serializers.CharField(source="booking.booking_number", read_only=True)
+
+    class Meta:
+        model = RefundRequest
+        fields = (
+            "id",
+            "booking",
+            "booking_number",
+            "payer",
+            "amount",
+            "status",
+            "reference",
+            "sent_at",
+            "confirmed_at",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+class RefundSentSerializer(serializers.Serializer):
+    reference = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+
+
 
 
 class CreateOrderSerializer(serializers.Serializer):

@@ -69,6 +69,7 @@ import {
   canMechanicCancelBooking,
 } from "../../lib/cancelBooking";
 import BillChangeCard from "../../components/BillChangeCard";
+import RefundCard from "../../components/RefundCard";
 import FinalBillBreakdown from "../../components/FinalBillBreakdown";
 import OwnerBillEditor from "../../components/OwnerBillEditor";
 import PostPaymentReturnPlan from "../../components/PostPaymentReturnPlan";
@@ -536,6 +537,11 @@ export default function BookingDetailPage() {
               {booking.cancellation_fee && Number(booking.cancellation_fee) > 0
                 ? ` Cancellation fee ₹${booking.cancellation_fee}.`
                 : ""}
+              {Number(booking.cancellation_fee) > 0 &&
+              Number(booking.advance_paid) > 0 &&
+              !booking.refund_requests?.length
+                ? ` The advance of ₹${booking.advance_paid} was used for the cancellation charges.`
+                : ""}
             </p>
           </Card>
         )}
@@ -556,6 +562,11 @@ export default function BookingDetailPage() {
 
         {(user?.role === "customer" || isBookingOwner) && (
           <>
+            <RefundCard
+              booking={booking}
+              role={isBookingOwner ? "mechanic" : "customer"}
+              onChanged={refetch}
+            />
             <BillChangeCard
               booking={booking}
               role={isBookingOwner ? "mechanic" : "customer"}

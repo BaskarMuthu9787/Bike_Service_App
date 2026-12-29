@@ -183,6 +183,15 @@ WORKSHOP_POSSESSION_STATUSES = frozenset(
     }
 )
 
+# The job is over without service; any advance has to go back to the customer.
+DEAD_STATUSES = frozenset(
+    {
+        Booking.Status.REJECTED,
+        Booking.Status.TIMED_OUT,
+        Booking.Status.CANCELLED,
+    }
+)
+
 AFTER_ACCEPT_CANCEL_STATUSES = frozenset(
     {
         Booking.Status.ACCEPTED,
@@ -648,6 +657,10 @@ class BookingService:
             note=note,
         )
         BookingService.broadcast_status(booking)
+        if booking.status in DEAD_STATUSES:
+            from apps.payments.refunds import open_refund_for_dead_booking
+
+            open_refund_for_dead_booking(booking)
         from .field_runner import field_runner_payload_for_customer, notify_customer_field_runner
         from .leg_assignments import maybe_complete_leg_assignment
         from apps.mechanics.workshop_team import is_workshop_colleague
@@ -827,9 +840,10 @@ class BookingService:
             )
 
     @staticmethod
-    def _apply_cancellation_fee(booking: Booking) -> Booking:
+    def _apply_cancellation_fee(booking: Booking, *, charge_customer: bool) -> Booking:
+        """The fee applies only when the customer backs out of an accepted job."""
         fee = cancellation_fee_amount()
-        if fee <= 0 or booking.status == Booking.Status.REQUESTED:
+        if fee <= 0 or not charge_customer or booking.status == Booking.Status.REQUESTED:
             booking.cancellation_fee = Decimal("0")
             booking.save(update_fields=["cancellation_fee", "updated_at"])
             return booking
@@ -959,8 +973,9 @@ class BookingService:
 
         returning = vehicle_in_workshop_possession(booking)
         booking.cancellation_reason = reason
-        booking.save(update_fields=["cancellation_reason", "updated_at"])
-        BookingService._apply_cancellation_fee(booking)
+        booking.cancelled_by = user
+        booking.save(update_fields=["cancellation_reason", "cancelled_by", "updated_at"])
+        BookingService._apply_cancellation_fee(booking, charge_customer=is_customer)
         booking.refresh_from_db()
         BookingService._cancel_open_leg_assignments(booking)
 

@@ -6,6 +6,7 @@ import type {
   MechanicProfile,
   NotificationItem,
   Payment,
+  RefundRequest,
   Review,
   ServiceCategory,
   User,
@@ -302,6 +303,22 @@ export const api = createApi({
     approveChangedBill: builder.mutation<Booking, number>({
       query: (id) => ({ url: `/bookings/${id}/approve-bill/`, method: "POST" }),
       invalidatesTags: ["Booking", "Payment"],
+    }),
+    markRefundSent: builder.mutation<RefundRequest, { id: number; reference?: string }>({
+      query: ({ id, reference = "" }) => ({
+        url: `/payments/refunds/${id}/sent/`,
+        method: "POST",
+        body: { reference },
+      }),
+      invalidatesTags: ["Booking", "Payment"],
+    }),
+    confirmRefundReceived: builder.mutation<RefundRequest, number>({
+      query: (id) => ({ url: `/payments/refunds/${id}/received/`, method: "POST" }),
+      invalidatesTags: ["Booking", "Payment"],
+    }),
+    adminOpenRefunds: builder.query<RefundRequest[], void>({
+      query: () => "/payments/refunds/",
+      providesTags: ["Payment"],
     }),
     submitRepairProposal: builder.mutation<
       Booking,
@@ -878,6 +895,9 @@ export const {
   useSubmitEstimateMutation,
   useAdjustBillMutation,
   useApproveChangedBillMutation,
+  useMarkRefundSentMutation,
+  useConfirmRefundReceivedMutation,
+  useAdminOpenRefundsQuery,
   useSubmitRepairProposalMutation,
   useDecideRepairsMutation,
   useCancelBookingMutation,

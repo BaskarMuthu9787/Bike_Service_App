@@ -113,6 +113,54 @@ def pickup(api_client, customer, bike, mechanic, mechanic_user, mock_road_route)
     )
 
 
+# ---------------------------------------------------------------- step 1
+
+
+def test_step1_reject_then_book_another_mechanic(booking, customer, mechanic, mechanic_user, bike):
+    rejected = post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "Workshop full"})
+    assert rejected.data["status"] == "rejected"
+    assert alert(customer, "request_rejected")
+    again = auth_client(customer).post(
+        "/api/v1/bookings/", booking_payload(bike, preferred_mechanic=mechanic.id), format="json"
+    )
+    assert again.status_code == 201
+
+
+
+# ---------------------------------------------------------------- step 2
+
+
+def test_step2_customer_cancel_after_accept_needs_reason_and_charges_fee(
+    booking, customer, mechanic_user
+):
+    post(mechanic_user, f"bookings/{booking.id}/accept/")
+    assert post(customer, f"bookings/{booking.id}/cancel/").status_code == 400
+    done = post(customer, f"bookings/{booking.id}/cancel/", {"reason": "Plans changed"})
+    assert done.data["status"] == "cancelled"
+    assert Decimal(done.data["cancellation_fee"]) == Decimal("99.00")
+    assert alert(mechanic_user, "booking_cancelled")
+
+
+def test_step2_customer_is_not_charged_when_mechanic_cancels(booking, customer, mechanic_user):
+    post(mechanic_user, f"bookings/{booking.id}/accept/")
+    done = post(mechanic_user, f"bookings/{booking.id}/cancel/", {"reason": "Tools broken"})
+    assert done.data["status"] == "cancelled"
+    assert Decimal(done.data["cancellation_fee"]) == 0
+    assert alert(customer, "booking_cancelled")
+
+
+def test_step2_picked_up_vehicle_is_returned_before_cancelled(pickup, customer, mechanic_user):
+    client = auth_client(mechanic_user)
+    for status in ("on_the_way", "vehicle_picked_up"):
+        assert set_status(client, pickup.id, status).status_code == 200
+    post(customer, f"bookings/{pickup.id}/cancel/", {"reason": "Please return it"})
+    pickup.refresh_from_db()
+    assert pickup.status == Booking.Status.RETURN_FROM_WORKSHOP
+    for status in ("return_on_the_way", "return_delivered"):
+        assert set_status(client, pickup.id, status).status_code == 200
+    pickup.refresh_from_db()
+    assert pickup.status == Booking.Status.CANCELLED
+
 
 # ---------------------------------------------------------------- step 3
 
@@ -301,6 +349,107 @@ def test_step5_only_the_customer_can_accept(billed, other_customer, mechanic_use
     assert post(mechanic_user, path).status_code == 403
     assert post(other_customer, path).status_code == 404
 
+
+# ---------------------------------------------------------------- step 6
+
+
+def test_step6_reject_refund_cycle(booking, customer, mechanic_user):
+    advance = pay_upi(customer, mechanic_user, booking, "advance")
+    rejected = post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "No time today"})
+    assert rejected.status_code == 200
+    refund = RefundRequest.objects.get(booking=booking)
+    assert (refund.amount, refund.status) == (advance.amount, "due")
+    assert alert(customer, "refund_due") and alert(mechanic_user, "refund_due")
+
+    sent_path, received_path = f"payments/refunds/{refund.id}/sent/", f"payments/refunds/{refund.id}/received/"
+    assert post(customer, received_path).status_code == 400  # not sent yet
+    assert post(mechanic_user, sent_path, {"reference": "UTR123"}).data["status"] == "sent"
+    assert alert(customer, "refund_sent")
+    assert post(customer, received_path).data["status"] == "confirmed"
+    advance.refresh_from_db()
+    assert advance.status == Payment.Status.REFUNDED
+    assert advance.refund_amount == advance.amount
+
+
+
+def test_step6_mechanic_cancel_refunds_everything(booking, customer, mechanic_user):
+    advance = pay_upi(customer, mechanic_user, booking, "advance")
+    post(mechanic_user, f"bookings/{booking.id}/accept/")
+    post(mechanic_user, f"bookings/{booking.id}/cancel/", {"reason": "Tools broken"})
+    assert RefundRequest.objects.get(booking=booking).amount == advance.amount
+
+
+def test_step6_customer_cancel_deducts_the_fee_first(
+    booking, customer, mechanic_user, settings
+):
+    settings.BOOKING_CANCELLATION_FEE = 20  # bill = 24.60 with GST and platform fee
+    advance = pay_upi(customer, mechanic_user, booking, "advance")
+    post(mechanic_user, f"bookings/{booking.id}/accept/")
+    post(customer, f"bookings/{booking.id}/cancel/", {"reason": "Plans changed"})
+    refund = RefundRequest.objects.get(booking=booking)
+    assert refund.amount == advance.amount - Decimal("24.60")
+
+
+def test_step6_no_refund_when_fee_uses_the_whole_advance(booking, customer, mechanic_user):
+    pay_upi(customer, mechanic_user, booking, "advance")  # ₹60 against ₹121.77
+    post(mechanic_user, f"bookings/{booking.id}/accept/")
+    post(customer, f"bookings/{booking.id}/cancel/", {"reason": "Plans changed"})
+    assert not RefundRequest.objects.filter(booking=booking).exists()
+
+
+def test_step6_advance_confirmed_after_reject_is_refunded(booking, customer, mechanic_user):
+    payment = report_upi(customer, booking, "advance")
+    post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "No time today"})
+    assert not RefundRequest.objects.exists()
+    post(mechanic_user, "payments/upi/confirm/", {"payment_id": payment.id})
+    assert RefundRequest.objects.get(booking=booking).amount == payment.amount
+
+
+def test_step6_dead_booking_takes_no_new_payment(booking, customer, mechanic_user):
+    post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "No time today"})
+    assert start_upi(customer, booking, "advance").status_code == 400
+
+
+def test_step6_strangers_cannot_touch_the_refund(
+    booking, customer, other_customer, mechanic_user, colleague_user
+):
+    pay_upi(customer, mechanic_user, booking, "advance")
+    post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "No time today"})
+    refund = RefundRequest.objects.get(booking=booking)
+    assert post(colleague_user, f"payments/refunds/{refund.id}/sent/").status_code == 404
+    post(mechanic_user, f"payments/refunds/{refund.id}/sent/")
+    assert post(other_customer, f"payments/refunds/{refund.id}/received/").status_code == 404
+    assert post(customer, "payments/refunds/999999/received/").status_code == 404
+
+
+def test_step6_admin_refund_closes_the_request(booking, customer, mechanic_user, admin_user):
+    advance = pay_upi(customer, mechanic_user, booking, "advance")
+    post(mechanic_user, f"bookings/{booking.id}/reject/", {"reason": "No time today"})
+    assert post(admin_user, f"payments/{advance.id}/refund/").status_code == 200
+    assert RefundRequest.objects.get(booking=booking).status == "admin_refunded"
+
+
+def test_step6_one_razorpay_payment_cannot_be_counted_twice(booking, customer):
+    order = post(
+        customer, "payments/create-order/", {"booking_id": booking.id, "purpose": "advance"}
+    ).data
+    body = {
+        "razorpay_order_id": order["order_id"],
+        "razorpay_payment_id": "pay_1",
+        "razorpay_signature": "x",
+    }
+    assert post(customer, "payments/verify/", body).status_code == 200
+    booking.refresh_from_db()
+    once = booking.advance_paid
+    assert post(customer, "payments/verify/", body).status_code == 400
+    booking.refresh_from_db()
+    assert booking.advance_paid == once
+
+
+def test_step6_booking_with_money_owed_cannot_be_deleted(booking, customer, mechanic_user):
+    for user in (customer, mechanic_user):
+        assert auth_client(user).delete(f"/api/v1/bookings/{booking.id}/").status_code == 405
+    assert Booking.objects.filter(pk=booking.pk).exists()
 
 
 

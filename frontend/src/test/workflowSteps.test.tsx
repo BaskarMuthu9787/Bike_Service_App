@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BillChangeCard from "../components/BillChangeCard";
+import RefundCard from "../components/RefundCard";
 import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPage";
 import { activeBillingJourneyStep } from "../lib/billingJourney";
 import { canPayFinal, payBlockReason } from "../lib/finalBill";
@@ -156,6 +157,35 @@ describe("step 5: changed bill", () => {
     renderPage(<BillChangeCard booking={changed} role="customer" />, { role: "customer" });
     await userEvent.click(screen.getByRole("button", { name: "Accept new bill (₹1845.00)" }));
     await waitFor(() => expect(posted("/bookings/7/approve-bill/")).toBeTruthy());
+  });
+});
+
+describe("step 6: advance refund", () => {
+  it("asks the mechanic to send it, with a reference", async () => {
+    renderPage(<RefundCard booking={booking({ refund_requests: [refund()] })} role="mechanic" />, {
+      role: "mechanic",
+    });
+    await userEvent.type(screen.getByLabelText("UPI reference (optional)"), "UTR9");
+    await userEvent.click(screen.getByRole("button", { name: "I have sent ₹60.00" }));
+    await waitFor(() => expect(posted("/payments/refunds/3/sent/")?.body).toContain("UTR9"));
+  });
+
+  it("asks the customer to confirm only after it was sent", async () => {
+    const due = renderPage(
+      <RefundCard booking={booking({ refund_requests: [refund()] })} role="customer" />,
+      { role: "customer" },
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    due.unmount();
+    renderPage(
+      <RefundCard
+        booking={booking({ refund_requests: [refund({ status: "sent" })] })}
+        role="customer"
+      />,
+      { role: "customer" },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "I received ₹60.00" }));
+    await waitFor(() => expect(posted("/payments/refunds/3/received/")).toBeTruthy());
   });
 });
 

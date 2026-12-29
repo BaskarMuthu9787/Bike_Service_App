@@ -51,6 +51,8 @@ from .services import BookingService
 
 
 class BookingViewSet(viewsets.ModelViewSet):
+    # No DELETE: it would erase refunds, disputes and handover proof with the booking.
+    http_method_names = ["get", "post", "put", "patch", "head", "options"]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     filterset_fields = ["status", "service_type", "vertical"]
     search_fields = ["booking_number", "issue_description"]
@@ -73,6 +75,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 queryset=BookingRepairOption.objects.filter(is_deleted=False),
             ),
             "status_history",
+            "refund_requests",
             "leg_assignments",
             "leg_assignments__assigned_user",
         )

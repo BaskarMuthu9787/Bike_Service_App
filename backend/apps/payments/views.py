@@ -9,16 +9,19 @@ from rest_framework.views import APIView
 from apps.bookings.models import Booking
 from apps.core.permissions import IsAdminRole, IsCustomer, IsMechanic
 
-from .models import Coupon, Payment
+from .models import Coupon, Payment, PaymentDispute, RefundRequest
 from .serializers import (
     CouponSerializer,
     CreateOrderSerializer,
     PaymentSerializer,
+    RefundRequestSerializer,
+    RefundSentSerializer,
     UpiInitSerializer,
     UpiPaymentActionSerializer,
     VerifyPaymentSerializer,
 )
 from .pdf_reports import build_payment_history_report
+from .refunds import OPEN_STATUSES, confirm_refund_received, mark_refund_sent
 from .renderers import PDFPassthroughRenderer
 from .services import PaymentService
 
@@ -277,8 +280,52 @@ class RefundView(APIView):
         payment = PaymentService.refund(
             payment,
             Decimal(str(amount)) if amount else None,
+            admin=request.user,
         )
         return Response(PaymentSerializer(payment, context={"request": request}).data)
+
+
+class RefundRequestListView(APIView):
+    """Admin overview of advance refunds that are still open."""
+
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        qs = RefundRequest.active.filter(status__in=OPEN_STATUSES).select_related("booking")[:100]
+        return Response(RefundRequestSerializer(qs, many=True).data)
+
+
+class RefundSentView(APIView):
+    permission_classes = [IsMechanic]
+
+    def post(self, request, refund_id):
+        serializer = RefundSentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return _refund_response(
+            lambda: mark_refund_sent(
+                refund_id, request.user, serializer.validated_data["reference"]
+            )
+        )
+
+
+class RefundReceivedView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, refund_id):
+        return _refund_response(lambda: confirm_refund_received(refund_id, request.user))
+
+
+def _refund_response(action):
+    try:
+        refund = action()
+    except (RefundRequest.DoesNotExist, PermissionError):
+        # Same answer for "missing" and "not yours", so ids cannot be probed.
+        return Response({"detail": "Refund not found"}, status=status.HTTP_404_NOT_FOUND)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(RefundRequestSerializer(refund).data)
+
+
 
 
 class CouponViewSet(viewsets.ModelViewSet):

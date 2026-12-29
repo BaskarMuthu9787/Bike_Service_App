@@ -159,6 +159,7 @@ class RepairDecideSerializer(serializers.Serializer):
 
 
 class BookingSerializer(serializers.ModelSerializer):
+    refund_requests = serializers.SerializerMethodField()
     inspection_fee = serializers.SerializerMethodField()
     estimate_items = EstimateLineItemSerializer(many=True, read_only=True)
     repair_options = serializers.SerializerMethodField()
@@ -214,6 +215,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "inspection_only",
             "inspection_fee",
             "bill_change_pending",
+            "refund_requests",
             "rejection_reason",
             "request_expires_at",
             "accepted_at",
@@ -280,6 +282,12 @@ class BookingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def get_refund_requests(self, obj):
+        from apps.payments.serializers import RefundRequestSerializer
+
+        refunds = [r for r in obj.refund_requests.all() if not r.is_deleted]
+        return RefundRequestSerializer(refunds, many=True).data
 
     def get_inspection_fee(self, obj):
         return str(inspection_fee_amount())

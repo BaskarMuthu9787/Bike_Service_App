@@ -26,6 +26,7 @@ import {
 import { hasApprovedRepairs, mechanicNeedsRepairProposal } from "../lib/repairApproval";
 import { payBlockReason } from "../lib/finalBill";
 import BillChangeCard from "./BillChangeCard";
+import RefundCard from "./RefundCard";
 
 type Props = {
   bookingId: number;
@@ -147,6 +148,11 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
             booking={booking}
             role={isBookingOwner ? "mechanic" : "customer"}
             onAccepted={refetch}
+          />
+          <RefundCard
+            booking={booking}
+            role={isBookingOwner ? "mechanic" : "customer"}
+            onChanged={refetch}
           />
         </>
       )}
