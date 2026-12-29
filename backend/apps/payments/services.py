@@ -7,7 +7,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 
 from apps.bookings.models import Booking
-from apps.bookings.services import BookingService
+from apps.bookings.services import BookingService, assert_final_payment_ready, requires_doorstep_return
 
 from django.utils import timezone
 
@@ -59,11 +59,48 @@ class PaymentService:
                 Booking.Status.COMPLETED,
                 Booking.Status.WAITING_APPROVAL,
             ):
+                if booking.status == Booking.Status.WAITING_APPROVAL:
+                    BookingService.transition(
+                        booking,
+                        Booking.Status.COMPLETED,
+                        user,
+                        "Customer paid final bill",
+                    )
+                    booking.refresh_from_db()
                 BookingService.transition(booking, Booking.Status.PAID, user, "Payment captured")
-                try:
-                    BookingService.transition(booking, Booking.Status.CLOSED, user, "Auto-closed after payment")
-                except ValueError:
-                    pass
+                if booking.service_mode == Booking.ServiceMode.WORKSHOP_VISIT:
+                    try:
+                        BookingService.transition(
+                            booking, Booking.Status.CLOSED, user, "Auto-closed after payment"
+                        )
+                    except ValueError:
+                        pass
+                from apps.notifications.services import notify_user
+
+                if booking.mechanic:
+                    if booking.service_mode == Booking.ServiceMode.PICKUP:
+                        if booking.drop_mode == Booking.DropMode.WORKSHOP_PICKUP:
+                            body = (
+                                f"{booking.booking_number}: payment received. "
+                                "Customer will collect from your workshop — mark closed when handed over."
+                            )
+                        elif requires_doorstep_return(booking):
+                            body = (
+                                f"{booking.booking_number}: payment received. "
+                                "Start return delivery when the vehicle is ready to leave the workshop."
+                            )
+                        else:
+                            body = f"{booking.booking_number}: final payment received."
+                        notify_user(
+                            booking.mechanic.user,
+                            title="Final payment received",
+                            body=body,
+                            data={
+                                "booking_id": booking.id,
+                                "drop_mode": booking.drop_mode or "",
+                                "event": "final_payment_received",
+                            },
+                        )
             if booking.mechanic:
                 booking.mechanic.jobs_completed += 1
                 booking.mechanic.total_earnings += payment.amount
@@ -74,6 +111,8 @@ class PaymentService:
 
     @staticmethod
     def create_order(booking: Booking, customer, purpose: str = Payment.Purpose.FINAL) -> Payment:
+        if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
+            assert_final_payment_ready(booking)
         amount = PaymentService.compute_amount(booking, purpose)
         amount_paise = int(amount * 100)
 
@@ -156,6 +195,8 @@ class PaymentService:
         booking = Booking.active.select_related("mechanic", "mechanic__user").get(pk=booking.pk)
         if not booking.mechanic_id:
             raise ValueError("No mechanic assigned on this booking")
+        if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
+            assert_final_payment_ready(booking)
         mechanic = booking.mechanic
         vpa = (mechanic.upi_id or "").strip()
         if not vpa:

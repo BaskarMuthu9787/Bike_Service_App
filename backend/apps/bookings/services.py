@@ -8,12 +8,23 @@ from django.utils import timezone
 
 from apps.mechanics.services import MechanicService, haversine_km
 
-from .models import Booking, BookingStatusHistory, EstimateLineItem
+from .access import can_share_trip
+from .logistics import drop_distance_km, fee_from_km, pickup_distance_km
+from .models import Booking, BookingRepairOption, BookingStatusHistory, EstimateLineItem
+from .trip_share import build_trip_share_url
+
+TRAVEL_STATUSES = frozenset(
+    {
+        Booking.Status.ON_THE_WAY,
+        Booking.Status.RETURN_ON_THE_WAY,
+    }
+)
 
 ALLOWED_TRANSITIONS = {
     Booking.Status.REQUESTED: {
         Booking.Status.ACCEPTED,
         Booking.Status.REJECTED,
+        Booking.Status.TIMED_OUT,
         Booking.Status.CANCELLED,
     },
     Booking.Status.ACCEPTED: {
@@ -30,8 +41,15 @@ ALLOWED_TRANSITIONS = {
         Booking.Status.CANCELLED,
     },
     Booking.Status.IN_SERVICE: {
+        Booking.Status.AWAITING_REPAIR_APPROVAL,
+        Booking.Status.REPAIR_FINISHED,
+    },
+    Booking.Status.AWAITING_REPAIR_APPROVAL: {
+        Booking.Status.IN_SERVICE,
+        Booking.Status.CANCELLED,
+    },
+    Booking.Status.REPAIR_FINISHED: {
         Booking.Status.WAITING_APPROVAL,
-        Booking.Status.COMPLETED,
     },
     Booking.Status.WAITING_APPROVAL: {
         Booking.Status.IN_SERVICE,
@@ -47,8 +65,144 @@ ALLOWED_TRANSITIONS = {
     },
     Booking.Status.PAID: {
         Booking.Status.CLOSED,
+        Booking.Status.RETURN_ON_THE_WAY,
+    },
+    Booking.Status.RETURN_ON_THE_WAY: {
+        Booking.Status.CLOSED,
     },
 }
+
+# Pickup from customer — vehicle must reach workshop before in_service.
+PICKUP_ALLOWED_TRANSITIONS = {
+    **ALLOWED_TRANSITIONS,
+    Booking.Status.ON_THE_WAY: {
+        Booking.Status.VEHICLE_PICKED_UP,
+        Booking.Status.CANCELLED,
+    },
+    Booking.Status.VEHICLE_PICKED_UP: {
+        Booking.Status.ON_THE_WAY_TO_WORKSHOP,
+        Booking.Status.CANCELLED,
+    },
+    Booking.Status.ON_THE_WAY_TO_WORKSHOP: {
+        Booking.Status.IN_SERVICE,
+        Booking.Status.CANCELLED,
+    },
+}
+
+
+def requires_doorstep_return(booking: Booking) -> bool:
+    return booking.service_mode == Booking.ServiceMode.PICKUP and booking.drop_mode in (
+        Booking.DropMode.RETURN_TO_PICKUP,
+        Booking.DropMode.RETURN_TO_CUSTOM,
+    )
+
+
+BILL_EDIT_STATUSES = frozenset(
+    {
+        Booking.Status.IN_SERVICE,
+        Booking.Status.REPAIR_FINISHED,
+        Booking.Status.WAITING_APPROVAL,
+        Booking.Status.PAYMENT_PENDING,
+    }
+)
+
+
+def assert_final_payment_ready(booking: Booking) -> None:
+    """Customer must lock return type (pickup service) before final UPI."""
+    if booking.service_mode == Booking.ServiceMode.PICKUP and not booking.drop_mode:
+        raise ValueError(
+            "Choose return delivery type (workshop pickup or doorstep drop) before paying the final bill."
+        )
+
+
+PRE_PICKUP_CANCEL_STATUSES = frozenset(
+    {
+        Booking.Status.REQUESTED,
+        Booking.Status.ACCEPTED,
+        Booking.Status.ON_THE_WAY,
+    }
+)
+
+PICKUP_POSSESSION_STATUSES = frozenset(
+    {
+        Booking.Status.VEHICLE_PICKED_UP,
+        Booking.Status.ON_THE_WAY_TO_WORKSHOP,
+        Booking.Status.IN_SERVICE,
+        Booking.Status.AWAITING_REPAIR_APPROVAL,
+        Booking.Status.REPAIR_FINISHED,
+        Booking.Status.WAITING_APPROVAL,
+    }
+)
+
+WORKSHOP_POSSESSION_STATUSES = frozenset(
+    {
+        Booking.Status.IN_SERVICE,
+        Booking.Status.AWAITING_REPAIR_APPROVAL,
+        Booking.Status.REPAIR_FINISHED,
+        Booking.Status.WAITING_APPROVAL,
+    }
+)
+
+AFTER_ACCEPT_CANCEL_STATUSES = frozenset(
+    {
+        Booking.Status.ACCEPTED,
+        Booking.Status.ON_THE_WAY,
+        *PICKUP_POSSESSION_STATUSES,
+    }
+)
+
+
+def vehicle_in_workshop_possession(booking: Booking) -> bool:
+    if booking.service_mode == Booking.ServiceMode.PICKUP:
+        return booking.status in PICKUP_POSSESSION_STATUSES
+    return booking.status in WORKSHOP_POSSESSION_STATUSES
+
+
+def cancellation_fee_amount() -> Decimal:
+    return Decimal(str(getattr(settings, "BOOKING_CANCELLATION_FEE", 99) or 0)).quantize(
+        Decimal("0.01")
+    )
+
+
+def allowed_status_transitions(booking: Booking, from_status: str) -> set[str]:
+    if booking.service_mode == Booking.ServiceMode.PICKUP:
+        graph = {status: set(targets) for status, targets in PICKUP_ALLOWED_TRANSITIONS.items()}
+        if requires_doorstep_return(booking):
+            graph[Booking.Status.PAID] = {Booking.Status.RETURN_FROM_WORKSHOP}
+            graph[Booking.Status.RETURN_FROM_WORKSHOP] = {
+                Booking.Status.RETURN_ON_THE_WAY,
+                Booking.Status.CANCELLED,
+            }
+            graph[Booking.Status.RETURN_ON_THE_WAY] = {
+                Booking.Status.RETURN_DELIVERED,
+                Booking.Status.CANCELLED,
+            }
+            graph[Booking.Status.RETURN_DELIVERED] = {Booking.Status.CLOSED}
+        elif booking.drop_mode == Booking.DropMode.WORKSHOP_PICKUP or not booking.drop_mode:
+            graph[Booking.Status.PAID] = {Booking.Status.CLOSED}
+        if booking.cancellation_return_pending:
+            for status in PICKUP_POSSESSION_STATUSES:
+                graph.setdefault(status, set()).add(Booking.Status.RETURN_FROM_WORKSHOP)
+                graph.setdefault(status, set()).add(Booking.Status.CANCELLED)
+            graph[Booking.Status.RETURN_DELIVERED] = {
+                Booking.Status.CLOSED,
+                Booking.Status.CANCELLED,
+            }
+            if booking.drop_mode == Booking.DropMode.WORKSHOP_PICKUP:
+                for status in PICKUP_POSSESSION_STATUSES:
+                    graph.setdefault(status, set()).add(Booking.Status.CANCELLED)
+        return graph.get(from_status, set())
+    allowed = set(ALLOWED_TRANSITIONS.get(from_status, set()))
+    if booking.cancellation_return_pending and from_status in WORKSHOP_POSSESSION_STATUSES:
+        allowed.add(Booking.Status.CANCELLED)
+    return allowed
+
+
+def request_timeout_delta():
+    from datetime import timedelta
+
+    minutes = int(getattr(settings, "BOOKING_REQUEST_TIMEOUT_MINUTES", 20) or 20)
+    return timedelta(minutes=max(minutes, 1))
 
 
 def generate_booking_number() -> str:
@@ -71,7 +225,10 @@ class BookingService:
             (i.total_price for i in booking.estimate_items.filter(item_type="other", is_deleted=False)),
             Decimal("0"),
         )
-        subtotal = labour + parts + other
+        logistics = Decimal("0")
+        if booking.service_mode == Booking.ServiceMode.PICKUP:
+            logistics = Decimal(booking.pickup_fee or 0) + Decimal(booking.drop_fee or 0)
+        subtotal = labour + parts + other + logistics
         gst = (subtotal * Decimal(str(settings.GST_PERCENT)) / Decimal("100")).quantize(Decimal("0.01"))
         fee = (subtotal * Decimal(str(settings.PLATFORM_FEE_PERCENT)) / Decimal("100")).quantize(Decimal("0.01"))
         total = subtotal + gst + fee - booking.discount_amount
@@ -110,8 +267,93 @@ class BookingService:
         )
 
     @staticmethod
+    def broadcast_trip_share(booking: Booking):
+        channel_layer = get_channel_layer()
+        if not channel_layer or not booking.trip_share_url:
+            return
+        payload = {
+            "type": "booking.trip_share",
+            "booking_id": booking.id,
+            "trip_share_url": booking.trip_share_url,
+            "trip_share_leg": booking.trip_share_leg,
+            "trip_share_updated_at": (
+                booking.trip_share_updated_at.isoformat() if booking.trip_share_updated_at else None
+            ),
+        }
+        async_to_sync(channel_layer.group_send)(
+            f"booking_{booking.id}",
+            {"type": "booking_update", "data": payload},
+        )
+
+    @staticmethod
     @transaction.atomic
-    def create_booking(*, customer, bike, data, media_files=None, preferred_mechanic=None) -> Booking:
+    def share_trip(
+        booking: Booking,
+        mechanic_profile,
+        user,
+        *,
+        latitude=None,
+        longitude=None,
+    ) -> Booking:
+        if booking.service_mode != Booking.ServiceMode.PICKUP:
+            raise ValueError("Trip sharing applies only to pickup bookings.")
+        if not can_share_trip(user, booking):
+            raise ValueError("Cannot share trip for this booking")
+        if booking.status not in TRAVEL_STATUSES:
+            raise ValueError("Share trip when status is On the way or Return delivery on the way.")
+        url = build_trip_share_url(
+            booking,
+            mechanic_profile,
+            latitude=latitude,
+            longitude=longitude,
+        )
+        leg = (
+            Booking.TripShareLeg.PICKUP
+            if booking.status == Booking.Status.ON_THE_WAY
+            else Booking.TripShareLeg.RETURN
+        )
+        booking.trip_share_url = url
+        booking.trip_share_leg = leg
+        booking.trip_share_updated_at = timezone.now()
+        booking.updated_by = user
+        booking.save(
+            update_fields=[
+                "trip_share_url",
+                "trip_share_leg",
+                "trip_share_updated_at",
+                "updated_by",
+                "updated_at",
+            ]
+        )
+        if latitude is not None and longitude is not None:
+            mechanic_profile.current_latitude = latitude
+            mechanic_profile.current_longitude = longitude
+            mechanic_profile.save(update_fields=["current_latitude", "current_longitude", "updated_at"])
+        BookingStatusHistory.objects.create(
+            booking=booking,
+            from_status=booking.status,
+            to_status=booking.status,
+            changed_by=user,
+            note="Trip link shared with customer (Google Maps)",
+        )
+        BookingService.broadcast_trip_share(booking)
+        from .field_runner import notify_customer_field_runner
+
+        notify_customer_field_runner(booking, event="trip_share")
+        return booking
+
+    @staticmethod
+    @transaction.atomic
+    def create_booking(
+        *,
+        customer,
+        vertical=Booking.Vertical.BIKE,
+        bike=None,
+        car=None,
+        data,
+        media_files=None,
+        preferred_mechanic=None,
+    ) -> Booking:
         note = "Booking created"
         if preferred_mechanic is not None:
             data = {**data, "mechanic": preferred_mechanic}
@@ -120,8 +362,11 @@ class BookingService:
         booking = Booking.objects.create(
             booking_number=generate_booking_number(),
             customer=customer,
+            vertical=vertical,
             bike=bike,
+            car=car,
             created_by=customer,
+            request_expires_at=timezone.now() + request_timeout_delta(),
             **data,
         )
         BookingStatusHistory.objects.create(
@@ -140,14 +385,168 @@ class BookingService:
                 body=f"{customer.full_name or customer.email} requested {booking.service_type.replace('_', ' ')} near you.",
                 data={"booking_id": booking.id, "booking_number": booking.booking_number},
             )
+        if booking.service_mode == Booking.ServiceMode.PICKUP and booking.mechanic_id:
+            BookingService.apply_pickup_logistics(booking)
         return booking
+
+    @staticmethod
+    def apply_pickup_logistics(booking: Booking) -> Booking:
+        if booking.service_mode != Booking.ServiceMode.PICKUP or not booking.mechanic_id:
+            return booking
+        mechanic = booking.mechanic
+        km = round(pickup_distance_km(booking, mechanic), 2)
+        fee = fee_from_km(km)
+        booking.pickup_distance_km = Decimal(str(km))
+        booking.pickup_fee = fee
+        booking.save(update_fields=["pickup_distance_km", "pickup_fee", "updated_at"])
+        return BookingService.recalculate_totals(booking)
+
+    @staticmethod
+    @transaction.atomic
+    def set_return_preference(
+        booking: Booking,
+        *,
+        drop_mode: str,
+        user,
+        drop_address_line: str = "",
+        drop_landmark: str = "",
+        drop_city: str = "",
+        drop_pincode: str = "",
+        drop_latitude=None,
+        drop_longitude=None,
+        drop_contact_name: str = "",
+        drop_contact_phone: str = "",
+    ) -> Booking:
+        if booking.service_mode != Booking.ServiceMode.PICKUP:
+            raise ValueError("Return options apply only to doorstep pickup bookings.")
+        if booking.status not in (
+            Booking.Status.WAITING_APPROVAL,
+            Booking.Status.COMPLETED,
+            Booking.Status.PAYMENT_PENDING,
+        ):
+            raise ValueError("Return option can be set after service estimate, before payment.")
+        valid = {c[0] for c in Booking.DropMode.choices}
+        if drop_mode not in valid:
+            raise ValueError("Invalid return option.")
+        if drop_mode == Booking.DropMode.RETURN_TO_CUSTOM:
+            if not drop_address_line.strip():
+                raise ValueError("Drop address is required.")
+            if drop_latitude is None or drop_longitude is None:
+                raise ValueError("Pin the drop location on the map.")
+            if not drop_contact_phone.strip():
+                raise ValueError("Contact phone is required for drop at another address.")
+            if not drop_contact_name.strip():
+                raise ValueError("Contact name is required for drop at another address.")
+        booking.drop_mode = drop_mode
+        booking.drop_address_line = drop_address_line.strip()
+        booking.drop_landmark = drop_landmark.strip()
+        booking.drop_city = drop_city.strip() or booking.city
+        booking.drop_pincode = drop_pincode.strip()
+        booking.drop_contact_name = drop_contact_name.strip()
+        booking.drop_contact_phone = drop_contact_phone.strip()
+        if drop_mode == Booking.DropMode.RETURN_TO_CUSTOM:
+            booking.drop_latitude = drop_latitude
+            booking.drop_longitude = drop_longitude
+        else:
+            booking.drop_latitude = None
+            booking.drop_longitude = None
+            booking.drop_address_line = ""
+            booking.drop_landmark = ""
+            booking.drop_pincode = ""
+            booking.drop_contact_name = ""
+            booking.drop_contact_phone = ""
+        if not booking.mechanic_id:
+            raise ValueError("Mechanic must be assigned before return pricing.")
+        mechanic = booking.mechanic
+        if drop_mode == Booking.DropMode.WORKSHOP_PICKUP:
+            drop_km = 0.0
+            drop_fee = Decimal("0")
+        else:
+            drop_km = round(
+                drop_distance_km(
+                    booking,
+                    mechanic,
+                    drop_lat=float(drop_latitude) if drop_latitude is not None else None,
+                    drop_lng=float(drop_longitude) if drop_longitude is not None else None,
+                ),
+                2,
+            )
+            drop_fee = fee_from_km(drop_km)
+        booking.drop_distance_km = Decimal(str(drop_km))
+        booking.drop_fee = drop_fee
+        booking.updated_by = user
+        booking.save(
+            update_fields=[
+                "drop_mode",
+                "drop_address_line",
+                "drop_landmark",
+                "drop_city",
+                "drop_pincode",
+                "drop_latitude",
+                "drop_longitude",
+                "drop_contact_name",
+                "drop_contact_phone",
+                "drop_distance_km",
+                "drop_fee",
+                "updated_by",
+                "updated_at",
+            ]
+        )
+        BookingStatusHistory.objects.create(
+            booking=booking,
+            from_status=booking.status,
+            to_status=booking.status,
+            changed_by=user,
+            note=(
+                f"Return option: {dict(Booking.DropMode.choices).get(drop_mode, drop_mode or '—')} "
+                f"· drop {drop_km} km · ₹{drop_fee}"
+            ),
+        )
+        return BookingService.recalculate_totals(booking)
+
+    @staticmethod
+    @transaction.atomic
+    def start_return_trip(booking: Booking, user) -> Booking:
+        if booking.service_mode != Booking.ServiceMode.PICKUP:
+            raise ValueError("Return trip applies only to pickup bookings.")
+        if booking.drop_mode in ("", Booking.DropMode.WORKSHOP_PICKUP):
+            raise ValueError("No doorstep return delivery for this booking.")
+        if booking.cancellation_return_pending:
+            if booking.status == Booking.Status.RETURN_FROM_WORKSHOP:
+                return booking
+            if booking.status not in PICKUP_POSSESSION_STATUSES:
+                raise ValueError("Return after cancellation is not available for this status.")
+        elif booking.status != Booking.Status.PAID:
+            raise ValueError("Payment must be completed before return delivery.")
+        booking.return_trip_started_at = timezone.now()
+        booking.save(update_fields=["return_trip_started_at", "updated_at"])
+        return BookingService.transition(
+            booking,
+            Booking.Status.RETURN_FROM_WORKSHOP,
+            user,
+            "Return delivery started — collect vehicle from workshop",
+        )
 
     @staticmethod
     @transaction.atomic
     def transition(booking: Booking, new_status: str, user, note: str = "") -> Booking:
-        allowed = ALLOWED_TRANSITIONS.get(booking.status, set())
+        allowed = allowed_status_transitions(booking, booking.status)
         if new_status not in allowed:
             raise ValueError(f"Cannot transition from {booking.status} to {new_status}")
+        if new_status == Booking.Status.REPAIR_FINISHED and not BookingService._has_approved_repairs(
+            booking
+        ):
+            raise ValueError(
+                "Customer must approve at least one repair before you mark the work finished."
+            )
+        if (
+            booking.status == Booking.Status.REPAIR_FINISHED
+            and new_status == Booking.Status.WAITING_APPROVAL
+            and not BookingService._has_approved_repairs(booking)
+        ):
+            raise ValueError(
+                "Complete repair approval with the customer before sending the final bill."
+            )
         old = booking.status
         booking.status = new_status
         now = timezone.now()
@@ -160,6 +559,10 @@ class BookingService:
         if new_status == Booking.Status.PAID:
             booking.paid_at = now
         booking.updated_by = user
+        if booking.status not in TRAVEL_STATUSES and (booking.trip_share_url or booking.trip_share_leg):
+            booking.trip_share_url = ""
+            booking.trip_share_leg = ""
+            booking.trip_share_updated_at = None
         booking.save()
         BookingStatusHistory.objects.create(
             booking=booking,
@@ -169,25 +572,373 @@ class BookingService:
             note=note,
         )
         BookingService.broadcast_status(booking)
+        from .field_runner import field_runner_payload_for_customer, notify_customer_field_runner
+        from .leg_assignments import maybe_complete_leg_assignment
+        from apps.mechanics.workshop_team import is_workshop_colleague
+
+        if booking.status in TRAVEL_STATUSES:
+            runner = field_runner_payload_for_customer(booking)
+            if runner and (
+                is_workshop_colleague(user)
+                or booking.status == Booking.Status.RETURN_ON_THE_WAY
+            ):
+                notify_customer_field_runner(booking, event="on_the_way")
+        if (
+            booking.service_mode == Booking.ServiceMode.PICKUP
+            and booking.status == Booking.Status.ON_THE_WAY_TO_WORKSHOP
+        ):
+            notify_customer_field_runner(booking, event="to_workshop")
+        if (
+            requires_doorstep_return(booking)
+            and booking.status == Booking.Status.RETURN_FROM_WORKSHOP
+        ):
+            notify_customer_field_runner(booking, event="return_from_workshop")
+        if (
+            requires_doorstep_return(booking)
+            and booking.status == Booking.Status.RETURN_DELIVERED
+        ):
+            notify_customer_field_runner(booking, event="return_delivered")
+        maybe_complete_leg_assignment(booking, booking.status, user)
+        if (
+            booking.status == Booking.Status.RETURN_DELIVERED
+            and booking.cancellation_return_pending
+        ):
+            booking = BookingService.transition(
+                booking,
+                Booking.Status.CANCELLED,
+                user,
+                "Vehicle returned after cancellation",
+            )
+            booking.cancellation_return_pending = False
+            booking.save(update_fields=["cancellation_return_pending", "updated_at"])
+            return booking
+        if booking.status == Booking.Status.REPAIR_FINISHED and booking.customer_id:
+            from apps.notifications.services import notify_user
+
+            notify_user(
+                booking.customer,
+                title="Repairs finished",
+                body=(
+                    f"{booking.booking_number}: approved repairs are finished. "
+                    "The bill will appear when your mechanic sends it."
+                ),
+                data={"booking_id": booking.id, "event": "repair_finished", "screen": "booking"},
+            )
+        return booking
+
+    @staticmethod
+    def expire_stale_requests(*, booking_id=None) -> int:
+        now = timezone.now()
+        qs = Booking.active.filter(status=Booking.Status.REQUESTED)
+        if booking_id is not None:
+            qs = qs.filter(pk=booking_id)
+        expired = 0
+        for booking in qs.select_related("customer"):
+            expires_at = booking.request_expires_at
+            if expires_at is None:
+                expires_at = booking.created_at + request_timeout_delta()
+            if expires_at > now:
+                continue
+            BookingService.transition(
+                booking,
+                Booking.Status.TIMED_OUT,
+                None,
+                "No mechanic response in time",
+            )
+            booking.rejection_reason = "No mechanic response in time"
+            booking.save(update_fields=["rejection_reason", "updated_at"])
+            from apps.notifications.services import notify_user
+
+            notify_user(
+                booking.customer,
+                title="Request timed out",
+                body=(
+                    f"{booking.booking_number}: no mechanic accepted in time. "
+                    "Choose another mechanic to book again."
+                ),
+                data={
+                    "booking_id": booking.id,
+                    "booking_number": booking.booking_number,
+                    "event": "request_timed_out",
+                    "screen": "booking",
+                },
+            )
+            expired += 1
+        return expired
+
+    @staticmethod
+    @transaction.atomic
+    def reject_booking(booking: Booking, mechanic_profile, user, reason: str) -> Booking:
+        BookingService.expire_stale_requests(booking_id=booking.id)
+        booking.refresh_from_db()
+        if booking.status != Booking.Status.REQUESTED:
+            raise ValueError("Only a requested booking can be rejected")
+        if booking.mechanic_id and booking.mechanic_id != mechanic_profile.id:
+            raise ValueError("This request is for another mechanic")
+        reason = (reason or "").strip()
+        if len(reason) < 3:
+            raise ValueError("Enter a reject reason")
+        booking.rejection_reason = reason
+        booking.save(update_fields=["rejection_reason", "updated_at"])
+        booking = BookingService.transition(
+            booking,
+            Booking.Status.REJECTED,
+            user,
+            reason,
+        )
+        from apps.notifications.services import notify_user
+
+        notify_user(
+            booking.customer,
+            title="Request rejected",
+            body=(
+                f"{booking.booking_number}: the mechanic declined this request. "
+                "Choose another mechanic to book again."
+            ),
+            data={
+                "booking_id": booking.id,
+                "booking_number": booking.booking_number,
+                "event": "request_rejected",
+                "screen": "booking",
+            },
+        )
         return booking
 
     @staticmethod
     @transaction.atomic
     def accept_booking(booking: Booking, mechanic_profile, user) -> Booking:
+        BookingService.expire_stale_requests(booking_id=booking.id)
+        booking.refresh_from_db()
         if booking.status != Booking.Status.REQUESTED:
             raise ValueError("Booking is not available to accept")
         if not mechanic_profile.is_available:
             raise ValueError("Mechanic is not available")
+        if booking.vertical == Booking.Vertical.CAR and not mechanic_profile.serves_car:
+            raise ValueError("This workshop is not enabled for car service")
+        if booking.vertical == Booking.Vertical.BIKE and not mechanic_profile.serves_bike:
+            raise ValueError("This mechanic is not enabled for bike service")
         if booking.mechanic_id and booking.mechanic_id != mechanic_profile.id:
             raise ValueError("This request is for another mechanic")
         booking.mechanic = mechanic_profile
         booking.save(update_fields=["mechanic", "updated_at"])
+        if booking.service_mode == Booking.ServiceMode.PICKUP:
+            BookingService.apply_pickup_logistics(booking)
         return BookingService.transition(booking, Booking.Status.ACCEPTED, user, "Accepted by mechanic")
+
+    @staticmethod
+    def _cancel_open_leg_assignments(booking: Booking) -> None:
+        from .models import BookingLegAssignment
+
+        open_legs = list(
+            BookingLegAssignment.active.filter(
+                booking=booking,
+                status__in=(
+                    BookingLegAssignment.Status.PENDING,
+                    BookingLegAssignment.Status.ACTIVE,
+                ),
+            ).select_related("assigned_user")
+        )
+        from apps.notifications.services import notify_user
+
+        for assignment in open_legs:
+            assignment.status = BookingLegAssignment.Status.CANCELLED
+            assignment.save(update_fields=["status", "updated_at"])
+            notify_user(
+                assignment.assigned_user,
+                title="Leg assignment cancelled",
+                body=f"{booking.booking_number}: this run was cancelled with the booking.",
+                data={"booking_id": booking.id, "leg": assignment.leg},
+            )
+
+    @staticmethod
+    def _apply_cancellation_fee(booking: Booking) -> Booking:
+        fee = cancellation_fee_amount()
+        if fee <= 0 or booking.status == Booking.Status.REQUESTED:
+            booking.cancellation_fee = Decimal("0")
+            booking.save(update_fields=["cancellation_fee", "updated_at"])
+            return booking
+        already = booking.estimate_items.filter(
+            item_type=EstimateLineItem.ItemType.OTHER,
+            description="Cancellation fee",
+            is_deleted=False,
+        ).exists()
+        if not already:
+            EstimateLineItem.objects.create(
+                booking=booking,
+                item_type=EstimateLineItem.ItemType.OTHER,
+                description="Cancellation fee",
+                quantity=1,
+                unit_price=fee,
+                total_price=fee,
+            )
+        booking.cancellation_fee = fee
+        booking.save(update_fields=["cancellation_fee", "updated_at"])
+        return BookingService.recalculate_totals(booking)
+
+    @staticmethod
+    def _prepare_cancel_return(booking: Booking, user) -> Booking:
+        booking.cancellation_return_pending = True
+        update_fields = ["cancellation_return_pending", "updated_at"]
+        if (
+            booking.service_mode == Booking.ServiceMode.PICKUP
+            and booking.drop_mode in ("", None)
+        ):
+            booking.drop_mode = Booking.DropMode.RETURN_TO_PICKUP
+            update_fields.append("drop_mode")
+            if booking.mechanic_id:
+                drop_km = round(drop_distance_km(booking, booking.mechanic), 2)
+                booking.drop_distance_km = Decimal(str(drop_km))
+                booking.drop_fee = fee_from_km(drop_km)
+                update_fields.extend(["drop_distance_km", "drop_fee"])
+        booking.updated_by = user
+        update_fields.append("updated_by")
+        booking.save(update_fields=update_fields)
+        BookingService.recalculate_totals(booking)
+        booking.refresh_from_db()
+        if requires_doorstep_return(booking):
+            return BookingService.transition(
+                booking,
+                Booking.Status.RETURN_FROM_WORKSHOP,
+                user,
+                "Cancellation return started — return the vehicle to the customer",
+            )
+        return booking
+
+    @staticmethod
+    def _notify_cancellation(booking: Booking, actor, *, returning: bool) -> None:
+        from apps.notifications.services import notify_user
+
+        reason = booking.cancellation_reason or "Cancelled"
+        fee_note = ""
+        if booking.cancellation_fee and booking.cancellation_fee > 0:
+            fee_note = f" Cancellation fee ₹{booking.cancellation_fee}."
+        return_note = " Return the vehicle to the customer." if returning else ""
+        body = f"{booking.booking_number}: {reason}.{fee_note}{return_note}"
+        data = {
+            "booking_id": booking.id,
+            "booking_number": booking.booking_number,
+            "event": "booking_cancelled",
+            "screen": "booking",
+        }
+        if actor and actor.id == booking.customer_id:
+            if booking.mechanic_id:
+                notify_user(
+                    booking.mechanic.user,
+                    title="Booking cancelled",
+                    body=body,
+                    data=data,
+                )
+            return
+        notify_user(
+            booking.customer,
+            title="Booking cancelled",
+            body=body,
+            data=data,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def cancel_booking(booking: Booking, user, reason: str) -> Booking:
+        from apps.mechanics.workshop_team import is_workshop_colleague
+
+        from .access import is_booking_owner
+
+        BookingService.expire_stale_requests(booking_id=booking.id)
+        booking.refresh_from_db()
+        if booking.cancellation_return_pending:
+            raise ValueError("This booking is already waiting for the vehicle to be returned")
+        if booking.status in (
+            Booking.Status.CANCELLED,
+            Booking.Status.REJECTED,
+            Booking.Status.TIMED_OUT,
+            Booking.Status.CLOSED,
+            Booking.Status.PAID,
+            Booking.Status.PAYMENT_PENDING,
+            Booking.Status.COMPLETED,
+            Booking.Status.RETURN_FROM_WORKSHOP,
+            Booking.Status.RETURN_ON_THE_WAY,
+            Booking.Status.RETURN_DELIVERED,
+        ):
+            raise ValueError("This booking can no longer be cancelled")
+
+        is_customer = user.role == "customer" and booking.customer_id == user.id
+        is_owner = user.role == "mechanic" and is_booking_owner(user, booking)
+        is_admin = user.role in ("admin", "super_admin") or user.is_staff
+        if user.role == "mechanic" and is_workshop_colleague(user):
+            raise ValueError("Workshop colleagues cannot cancel this booking")
+        if not (is_customer or is_owner or is_admin):
+            raise ValueError("You cannot cancel this booking")
+
+        reason = (reason or "").strip()
+        if booking.status == Booking.Status.REQUESTED:
+            if not is_customer and not is_admin:
+                raise ValueError("Only the customer can cancel a requested booking")
+            if len(reason) < 3:
+                reason = "Cancelled by customer"
+        else:
+            if booking.status not in AFTER_ACCEPT_CANCEL_STATUSES:
+                raise ValueError("This booking can no longer be cancelled")
+            if len(reason) < 3:
+                raise ValueError("Enter a cancel reason")
+
+        returning = vehicle_in_workshop_possession(booking)
+        booking.cancellation_reason = reason
+        booking.save(update_fields=["cancellation_reason", "updated_at"])
+        BookingService._apply_cancellation_fee(booking)
+        booking.refresh_from_db()
+        BookingService._cancel_open_leg_assignments(booking)
+
+        if returning:
+            booking = BookingService._prepare_cancel_return(booking, user)
+        else:
+            booking = BookingService.transition(
+                booking,
+                Booking.Status.CANCELLED,
+                user,
+                reason,
+            )
+        BookingService._notify_cancellation(booking, user, returning=returning)
+        return booking
+
+    @staticmethod
+    @transaction.atomic
+    def complete_cancellation_return(booking: Booking, user) -> Booking:
+        from .access import is_booking_owner
+
+        if not (is_booking_owner(user, booking) or user.role in ("admin", "super_admin") or user.is_staff):
+            raise ValueError("Only the workshop owner can confirm the vehicle was returned")
+        if not booking.cancellation_return_pending:
+            raise ValueError("This booking is not waiting for a cancellation return")
+        if requires_doorstep_return(booking):
+            raise ValueError("Finish the doorstep return delivery to close this cancellation")
+        booking = BookingService.transition(
+            booking,
+            Booking.Status.CANCELLED,
+            user,
+            "Vehicle returned after cancellation",
+        )
+        booking.cancellation_return_pending = False
+        booking.save(update_fields=["cancellation_return_pending", "updated_at"])
+        from apps.notifications.services import notify_user
+
+        notify_user(
+            booking.customer,
+            title="Booking cancelled",
+            body=f"{booking.booking_number}: the vehicle was returned and the booking is cancelled.",
+            data={
+                "booking_id": booking.id,
+                "booking_number": booking.booking_number,
+                "event": "booking_cancelled",
+                "screen": "booking",
+            },
+        )
+        return booking
 
     @staticmethod
     def nearby_open_requests(mechanic_profile, radius_km=None):
         from django.db.models import Q
 
+        BookingService.expire_stale_requests()
         radius_km = radius_km or mechanic_profile.service_radius_km
         has_live = mechanic_profile.current_latitude and mechanic_profile.current_longitude
         has_base = mechanic_profile.base_latitude and mechanic_profile.base_longitude
@@ -198,7 +949,11 @@ class BookingService:
             Q(mechanic__isnull=True) | Q(mechanic=mechanic_profile)
         )
         results = []
-        for b in qs.select_related("customer", "bike", "mechanic"):
+        for b in qs.select_related("customer", "bike", "car", "mechanic"):
+            if b.vertical == Booking.Vertical.CAR and not mechanic_profile.serves_car:
+                continue
+            if b.vertical == Booking.Vertical.BIKE and not mechanic_profile.serves_bike:
+                continue
             preferred = b.mechanic_id == mechanic_profile.id
             if b.service_mode == Booking.ServiceMode.WORKSHOP_VISIT:
                 if not has_base:
@@ -228,8 +983,29 @@ class BookingService:
         return results
 
     @staticmethod
+    def _has_approved_repairs(booking: Booking) -> bool:
+        return booking.repair_options.filter(
+            is_deleted=False,
+            customer_decision=BookingRepairOption.Decision.APPROVED,
+        ).exists()
+
+    @staticmethod
     @transaction.atomic
     def set_estimate(booking: Booking, items: list[dict], user) -> Booking:
+        if booking.status == Booking.Status.IN_SERVICE:
+            if not BookingService._has_approved_repairs(booking):
+                raise ValueError(
+                    "Send the inspection list on Repair approval and get customer choices before the final bill."
+                )
+            raise ValueError(
+                "Mark Repair finished after the approved work, then send the bill."
+            )
+        if booking.status not in (
+            Booking.Status.REPAIR_FINISHED,
+            Booking.Status.WAITING_APPROVAL,
+            Booking.Status.PAYMENT_PENDING,
+        ):
+            raise ValueError("The final bill can be sent only after repairs are marked finished.")
         booking.estimate_items.filter(is_deleted=False).update(is_deleted=True)
         for item in items:
             qty = item.get("quantity", 1)
@@ -244,7 +1020,36 @@ class BookingService:
                 created_by=user,
             )
         BookingService.recalculate_totals(booking)
-        if booking.status == Booking.Status.IN_SERVICE:
+        if booking.status == Booking.Status.REPAIR_FINISHED:
+            approved = booking.repair_options.filter(
+                is_deleted=False,
+                customer_decision=BookingRepairOption.Decision.APPROVED,
+            )
+            if approved.exists() and not items:
+                for opt in approved:
+                    labour = opt.labour_amount
+                    parts = opt.parts_amount
+                    if labour > 0:
+                        EstimateLineItem.objects.create(
+                            booking=booking,
+                            item_type="labour",
+                            description=opt.display_label(),
+                            quantity=1,
+                            unit_price=labour,
+                            total_price=labour,
+                            created_by=user,
+                        )
+                    if parts > 0:
+                        EstimateLineItem.objects.create(
+                            booking=booking,
+                            item_type="part",
+                            description=f"Parts — {opt.display_label()}",
+                            quantity=1,
+                            unit_price=parts,
+                            total_price=parts,
+                            created_by=user,
+                        )
+                BookingService.recalculate_totals(booking)
             BookingService.transition(
                 booking,
                 Booking.Status.WAITING_APPROVAL,
@@ -252,3 +1057,50 @@ class BookingService:
                 "Estimate submitted",
             )
         return booking
+
+    @staticmethod
+    @transaction.atomic
+    def adjust_bill(
+        booking: Booking,
+        user,
+        *,
+        items: list[dict] | None = None,
+        pickup_fee: Decimal | None = None,
+        drop_fee: Decimal | None = None,
+        discount_amount: Decimal | None = None,
+    ) -> Booking:
+        if booking.status not in BILL_EDIT_STATUSES:
+            raise ValueError("Bill can only be edited before payment is completed.")
+        if items is not None:
+            booking.estimate_items.filter(is_deleted=False).update(is_deleted=True)
+            for item in items:
+                qty = item.get("quantity", 1)
+                unit = Decimal(str(item["unit_price"]))
+                EstimateLineItem.objects.create(
+                    booking=booking,
+                    item_type=item["item_type"],
+                    description=item["description"],
+                    quantity=qty,
+                    unit_price=unit,
+                    total_price=unit * qty,
+                    created_by=user,
+                )
+        update_fields: list[str] = []
+        if pickup_fee is not None:
+            if booking.service_mode != Booking.ServiceMode.PICKUP:
+                raise ValueError("Pickup fee applies only to pickup bookings.")
+            booking.pickup_fee = pickup_fee
+            update_fields.append("pickup_fee")
+        if drop_fee is not None:
+            if booking.service_mode != Booking.ServiceMode.PICKUP:
+                raise ValueError("Drop fee applies only to pickup bookings.")
+            booking.drop_fee = drop_fee
+            update_fields.append("drop_fee")
+        if discount_amount is not None:
+            booking.discount_amount = discount_amount
+            update_fields.append("discount_amount")
+        if update_fields:
+            booking.updated_by = user
+            update_fields.extend(["updated_by", "updated_at"])
+            booking.save(update_fields=update_fields)
+        return BookingService.recalculate_totals(booking)

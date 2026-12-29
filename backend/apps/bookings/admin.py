@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Booking, BookingMedia, BookingStatusHistory, EstimateLineItem
+from .models import Booking, BookingLegAssignment, BookingMedia, BookingStatusHistory, EstimateLineItem
 
 
 class MediaInline(admin.TabularInline):
@@ -22,3 +22,9 @@ class BookingAdmin(admin.ModelAdmin):
 
 
 admin.site.register(BookingStatusHistory)
+
+
+@admin.register(BookingLegAssignment)
+class BookingLegAssignmentAdmin(admin.ModelAdmin):
+    list_display = ("booking", "leg", "assigned_user", "status", "created_at")
+    list_filter = ("leg", "status")

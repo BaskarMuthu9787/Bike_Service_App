@@ -2,10 +2,19 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from rest_framework import serializers
 
+from apps.bikes.car_serializers import CarSerializer
+from apps.bikes.models import Bike, Car
 from apps.bikes.serializers import BikeSerializer
 from apps.mechanics.serializers import MechanicProfileSerializer
 
-from .models import Booking, BookingMedia, BookingStatusHistory, EstimateLineItem
+from .models import (
+    Booking,
+    BookingLegAssignment,
+    BookingMedia,
+    BookingRepairOption,
+    BookingStatusHistory,
+    EstimateLineItem,
+)
 from .services import BookingService
 
 
@@ -39,14 +48,128 @@ class StatusHistorySerializer(serializers.ModelSerializer):
         fields = ("from_status", "to_status", "note", "created_at", "changed_by")
 
 
+class BookingLegAssignmentSerializer(serializers.ModelSerializer):
+    assigned_user_name = serializers.SerializerMethodField()
+    leg_label = serializers.CharField(source="get_leg_display", read_only=True)
+
+    class Meta:
+        model = BookingLegAssignment
+        fields = (
+            "id",
+            "leg",
+            "leg_label",
+            "status",
+            "assigned_user",
+            "assigned_user_name",
+            "completed_at",
+            "payout_amount",
+            "payout_paid_at",
+            "created_at",
+        )
+
+    def get_assigned_user_name(self, obj):
+        u = obj.assigned_user
+        name = f"{u.first_name} {u.last_name}".strip()
+        return name or u.email or u.phone or str(u.pk)
+
+
+class AssignLegSerializer(serializers.Serializer):
+    leg = serializers.ChoiceField(choices=BookingLegAssignment.Leg.choices)
+    member_id = serializers.IntegerField(min_value=1)
+
+
+class RespondLegSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=("accept", "decline"))
+
+
+class ColleagueLegHistorySerializer(serializers.ModelSerializer):
+    booking_id = serializers.IntegerField(read_only=True)
+    booking_number = serializers.CharField(source="booking.booking_number", read_only=True)
+    leg_label = serializers.CharField(source="get_leg_display", read_only=True)
+
+    class Meta:
+        model = BookingLegAssignment
+        fields = (
+            "id",
+            "booking_id",
+            "booking_number",
+            "leg",
+            "leg_label",
+            "status",
+            "payout_amount",
+            "payout_paid_at",
+            "completed_at",
+            "created_at",
+        )
+
+
+class ConfirmLegPayoutSerializer(serializers.Serializer):
+    assignment_id = serializers.IntegerField(min_value=1)
+
+
+class SelfRunLegSerializer(serializers.Serializer):
+    leg = serializers.ChoiceField(choices=BookingLegAssignment.Leg.choices)
+
+
+class BookingRepairOptionSerializer(serializers.ModelSerializer):
+    work_type_label = serializers.CharField(source="get_work_type_display", read_only=True)
+    display_label = serializers.SerializerMethodField()
+    line_total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BookingRepairOption
+        fields = (
+            "id",
+            "work_type",
+            "work_type_label",
+            "description",
+            "display_label",
+            "labour_amount",
+            "parts_amount",
+            "line_total",
+            "customer_decision",
+            "decided_at",
+        )
+
+    def get_display_label(self, obj):
+        return obj.display_label()
+
+    def get_line_total(self, obj):
+        return str(obj.line_total)
+
+
+class RepairOptionInputSerializer(serializers.Serializer):
+    work_type = serializers.ChoiceField(choices=BookingRepairOption.WorkType.choices)
+    description = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    labour_amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    parts_amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+
+
+class RepairProposalSerializer(serializers.Serializer):
+    items = RepairOptionInputSerializer(many=True, min_length=1)
+
+
+class RepairDecideItemSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    decision = serializers.ChoiceField(choices=("approve", "defer"))
+
+
+class RepairDecideSerializer(serializers.Serializer):
+    decisions = RepairDecideItemSerializer(many=True, min_length=1)
+
+
 class BookingSerializer(serializers.ModelSerializer):
     media = BookingMediaSerializer(many=True, read_only=True)
     estimate_items = EstimateLineItemSerializer(many=True, read_only=True)
+    repair_options = serializers.SerializerMethodField()
     status_history = StatusHistorySerializer(many=True, read_only=True)
     bike_detail = BikeSerializer(source="bike", read_only=True)
+    car_detail = CarSerializer(source="car", read_only=True)
     mechanic_detail = MechanicProfileSerializer(source="mechanic", read_only=True)
     amount_due = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     distance_km = serializers.FloatField(read_only=True, required=False)
+    leg_assignments = BookingLegAssignmentSerializer(many=True, read_only=True)
+    field_runner = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -54,8 +177,11 @@ class BookingSerializer(serializers.ModelSerializer):
             "id",
             "booking_number",
             "customer",
+            "vertical",
             "bike",
             "bike_detail",
+            "car",
+            "car_detail",
             "mechanic",
             "mechanic_detail",
             "service_type",
@@ -70,6 +196,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "scheduled_at",
             "service_mode",
             "is_immediate",
+            "estimated_days",
             "requires_pickup",
             "labour_amount",
             "parts_amount",
@@ -82,13 +209,37 @@ class BookingSerializer(serializers.ModelSerializer):
             "customer_notes",
             "mechanic_notes",
             "cancellation_reason",
+            "cancellation_fee",
+            "cancellation_return_pending",
+            "rejection_reason",
+            "request_expires_at",
             "accepted_at",
             "completed_at",
             "paid_at",
             "media",
             "estimate_items",
+            "repair_options",
             "status_history",
             "distance_km",
+            "pickup_distance_km",
+            "drop_distance_km",
+            "pickup_fee",
+            "drop_fee",
+            "drop_mode",
+            "drop_address_line",
+            "drop_landmark",
+            "drop_city",
+            "drop_pincode",
+            "drop_latitude",
+            "drop_longitude",
+            "drop_contact_name",
+            "drop_contact_phone",
+            "return_trip_started_at",
+            "trip_share_url",
+            "trip_share_leg",
+            "trip_share_updated_at",
+            "leg_assignments",
+            "field_runner",
             "created_at",
             "updated_at",
         )
@@ -104,6 +255,11 @@ class BookingSerializer(serializers.ModelSerializer):
             "platform_fee",
             "total_amount",
             "advance_paid",
+            "cancellation_reason",
+            "cancellation_fee",
+            "cancellation_return_pending",
+            "rejection_reason",
+            "request_expires_at",
             "accepted_at",
             "completed_at",
             "paid_at",
@@ -111,16 +267,29 @@ class BookingSerializer(serializers.ModelSerializer):
             "updated_at",
         )
 
+    def get_repair_options(self, obj):
+        options = [o for o in obj.repair_options.all() if not o.is_deleted]
+        return BookingRepairOptionSerializer(options, many=True).data
+
+    def get_field_runner(self, obj):
+        from .field_runner import field_runner_payload_for_customer
+
+        return field_runner_payload_for_customer(obj)
+
 
 class BookingCreateSerializer(serializers.ModelSerializer):
     preferred_mechanic = serializers.IntegerField(required=False, allow_null=True, write_only=True)
+    bike = serializers.PrimaryKeyRelatedField(queryset=Bike.active.all(), required=False, allow_null=True)
+    car = serializers.PrimaryKeyRelatedField(queryset=Car.active.all(), required=False, allow_null=True)
     latitude = GpsCoordField(max_digits=9, decimal_places=6)
     longitude = GpsCoordField(max_digits=9, decimal_places=6)
 
     class Meta:
         model = Booking
         fields = (
+            "vertical",
             "bike",
+            "car",
             "service_type",
             "issue_description",
             "address_line",
@@ -132,24 +301,67 @@ class BookingCreateSerializer(serializers.ModelSerializer):
             "scheduled_at",
             "service_mode",
             "is_immediate",
+            "estimated_days",
             "customer_notes",
             "preferred_mechanic",
         )
 
     def validate(self, attrs):
+        vertical = attrs.get("vertical", Booking.Vertical.BIKE)
+        bike = attrs.get("bike")
+        car = attrs.get("car")
+        if vertical == Booking.Vertical.BIKE:
+            if not bike:
+                raise serializers.ValidationError({"bike": "Select a bike for this request."})
+            attrs["car"] = None
+        else:
+            if not car:
+                raise serializers.ValidationError({"car": "Select a car for this request."})
+            attrs["bike"] = None
+            if not attrs.get("estimated_days") and not attrs.get("is_immediate"):
+                attrs.setdefault("estimated_days", 2)
+            elif vertical == Booking.Vertical.CAR and not attrs.get("estimated_days"):
+                attrs.setdefault("estimated_days", 1)
         mode = attrs.get("service_mode", Booking.ServiceMode.PICKUP)
         attrs["requires_pickup"] = mode == Booking.ServiceMode.PICKUP
         if not attrs.get("is_immediate") and not attrs.get("scheduled_at"):
             raise serializers.ValidationError(
                 {"scheduled_at": "Schedule date and time required when not immediate."}
             )
+        preferred = self.initial_data.get("preferred_mechanic")
+        if preferred:
+            from apps.mechanics.models import MechanicProfile
+
+            try:
+                profile = MechanicProfile.active.get(pk=preferred)
+            except (MechanicProfile.DoesNotExist, TypeError, ValueError):
+                profile = None
+            if profile:
+                if vertical == Booking.Vertical.CAR and not profile.serves_car:
+                    raise serializers.ValidationError(
+                        {"preferred_mechanic": "This workshop does not handle car service."}
+                    )
+                if vertical == Booking.Vertical.BIKE and not profile.serves_bike:
+                    raise serializers.ValidationError(
+                        {"preferred_mechanic": "This mechanic does not handle bike service."}
+                    )
         return attrs
 
     def validate_bike(self, bike):
+        if bike is None:
+            return None
         request = self.context["request"]
         if bike.owner_id != request.user.id:
             raise serializers.ValidationError("Bike does not belong to you")
         return bike
+
+    def validate_car(self, car):
+        if car is None:
+            return None
+        request = self.context["request"]
+        if car.owner_id != request.user.id:
+            raise serializers.ValidationError("Car does not belong to you")
+        return car
 
     @staticmethod
     def _round_coord(value):
@@ -180,12 +392,34 @@ class BookingCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         preferred = validated_data.pop("preferred_mechanic", None)
+        bike = validated_data.pop("bike", None)
+        car = validated_data.pop("car", None)
+        vertical = validated_data.pop("vertical", Booking.Vertical.BIKE)
         return BookingService.create_booking(
             customer=self.context["request"].user,
-            bike=validated_data.pop("bike"),
+            vertical=vertical,
+            bike=bike,
+            car=car,
             data=validated_data,
             preferred_mechanic=preferred,
         )
+
+
+class ShareTripSerializer(serializers.Serializer):
+    latitude = GpsCoordField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+    longitude = GpsCoordField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+
+
+class ReturnPreferenceSerializer(serializers.Serializer):
+    drop_mode = serializers.ChoiceField(choices=Booking.DropMode.choices)
+    drop_address_line = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    drop_landmark = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    drop_city = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    drop_pincode = serializers.CharField(required=False, allow_blank=True, max_length=10)
+    drop_latitude = GpsCoordField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+    drop_longitude = GpsCoordField(max_digits=9, decimal_places=6, required=False, allow_null=True)
+    drop_contact_name = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    drop_contact_phone = serializers.CharField(required=False, allow_blank=True, max_length=20)
 
 
 class StatusUpdateSerializer(serializers.Serializer):
@@ -194,4 +428,22 @@ class StatusUpdateSerializer(serializers.Serializer):
 
 
 class EstimateSerializer(serializers.Serializer):
-    items = EstimateLineItemSerializer(many=True)
+    items = EstimateLineItemSerializer(many=True, required=False, default=list, allow_empty=True)
+
+
+class EstimateLineItemWriteSerializer(serializers.Serializer):
+    item_type = serializers.ChoiceField(choices=["labour", "part", "other"])
+    description = serializers.CharField(max_length=255)
+    quantity = serializers.IntegerField(min_value=1, default=1)
+    unit_price = serializers.DecimalField(max_digits=10, decimal_places=2)
+
+
+class BillAdjustSerializer(serializers.Serializer):
+    items = EstimateLineItemWriteSerializer(many=True, required=False)
+    pickup_fee = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, min_value=0
+    )
+    drop_fee = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, min_value=0)
+    discount_amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, min_value=0
+    )
