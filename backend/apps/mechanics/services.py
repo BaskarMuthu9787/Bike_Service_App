@@ -4,7 +4,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from .models import MechanicProfile
+from .models import MechanicProfile, MechanicWorkshopMember
 
 User = get_user_model()
 
@@ -66,6 +66,9 @@ class MechanicService:
             is_online=True,
             last_seen_at__gte=MechanicProfile.presence_cutoff(),
             approval_status=MechanicProfile.ApprovalStatus.APPROVED,
+        ).exclude(
+            # Colleagues only do runs for their workshop; customers book the workshop.
+            user__in=MechanicWorkshopMember.active.filter(is_active=True).values("member_user")
         ).select_related("user")
         if vertical == "car":
             qs = qs.filter(serves_car=True)

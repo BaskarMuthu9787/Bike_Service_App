@@ -6,6 +6,7 @@ from apps.bikes.car_serializers import CarSerializer
 from apps.bikes.models import Bike, Car
 from apps.bikes.serializers import BikeSerializer
 from apps.mechanics.serializers import MechanicPublicSerializer
+from apps.mechanics.workshop_team import is_workshop_colleague
 
 from .models import (
     Booking,
@@ -531,6 +532,8 @@ class BookingCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Mechanic not found") from exc
         if profile.approval_status != "approved":
             raise serializers.ValidationError("Mechanic is not approved")
+        if is_workshop_colleague(profile.user):
+            raise serializers.ValidationError("Book the workshop, not one of its colleagues")
         if not profile.is_available:
             raise serializers.ValidationError("Mechanic is offline")
         return profile
