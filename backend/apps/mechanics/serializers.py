@@ -43,6 +43,7 @@ class MechanicProfileSerializer(serializers.ModelSerializer):
             "serves_bike",
             "serves_car",
             "is_online",
+            "location_updated_at",
             "approval_status",
             "rejection_reason",
             "aadhaar_number",
@@ -66,6 +67,7 @@ class MechanicProfileSerializer(serializers.ModelSerializer):
             "rating_count",
             "jobs_completed",
             "total_earnings",
+            "location_updated_at",
             "created_at",
         )
 
@@ -110,6 +112,14 @@ class MechanicPublicSerializer(serializers.ModelSerializer):
             "created_at",
         )
         read_only_fields = fields
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        # An old GPS point would show the mechanic somewhere they no longer are.
+        lat, lng = obj.position or (None, None)
+        data["current_latitude"] = None if lat is None else str(lat)
+        data["current_longitude"] = None if lng is None else str(lng)
+        return data
 
 
 class MechanicRegisterSerializer(serializers.Serializer):

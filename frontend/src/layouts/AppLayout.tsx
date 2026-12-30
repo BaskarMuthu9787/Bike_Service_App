@@ -13,6 +13,7 @@ import {
 } from "@mui/icons-material";
 import { IconButton, Tooltip } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
+import { useMechanicPresence } from "../hooks/useMechanicPresence";
 import { useAppDispatch, useAppSelector } from "../hooks/redux";
 import { logout } from "../features/auth/authSlice";
 import {
@@ -89,6 +90,7 @@ export default function AppLayout() {
   const { data: workshopCtx } = useGetWorkshopContextQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
+  useMechanicPresence(user?.role === "mechanic");
   const [markRead] = useMarkNotificationReadMutation();
   const [dark, setDark] = useState(() => localStorage.getItem("theme") === "dark");
   const [notifOpen, setNotifOpen] = useState(false);

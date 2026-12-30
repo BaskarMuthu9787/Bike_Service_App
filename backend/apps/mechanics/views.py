@@ -67,6 +67,16 @@ class MechanicAvailabilityView(APIView):
         return Response(MechanicProfileSerializer(profile).data)
 
 
+class MechanicHeartbeatView(APIView):
+    permission_classes = [IsMechanic]
+
+    def post(self, request):
+        profile = getattr(request.user, "mechanic_profile", None)
+        if profile:
+            MechanicService.heartbeat(profile)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class MechanicLocationView(APIView):
     permission_classes = [IsMechanic]
 

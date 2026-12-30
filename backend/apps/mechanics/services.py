@@ -2,6 +2,7 @@ from math import asin, cos, radians, sin, sqrt
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 
 from .models import MechanicProfile
 
@@ -33,14 +34,29 @@ class MechanicService:
         if profile.approval_status != MechanicProfile.ApprovalStatus.APPROVED:
             raise ValueError("Mechanic must be approved before going online")
         profile.is_online = is_online
-        profile.save(update_fields=["is_online", "updated_at"])
+        profile.last_seen_at = timezone.now()
+        profile.save(update_fields=["is_online", "last_seen_at", "updated_at"])
         return profile
+
+    @staticmethod
+    def heartbeat(profile: MechanicProfile) -> None:
+        """The mechanic's app is open."""
+        MechanicProfile.objects.filter(pk=profile.pk).update(last_seen_at=timezone.now())
 
     @staticmethod
     def update_location(profile: MechanicProfile, lat, lng) -> MechanicProfile:
         profile.current_latitude = lat
         profile.current_longitude = lng
-        profile.save(update_fields=["current_latitude", "current_longitude", "updated_at"])
+        profile.last_seen_at = profile.location_updated_at = timezone.now()
+        profile.save(
+            update_fields=[
+                "current_latitude",
+                "current_longitude",
+                "last_seen_at",
+                "location_updated_at",
+                "updated_at",
+            ]
+        )
         return profile
 
     @staticmethod
@@ -48,6 +64,7 @@ class MechanicService:
         radius_km = radius_km or settings.DEFAULT_SEARCH_RADIUS_KM
         qs = MechanicProfile.active.filter(
             is_online=True,
+            last_seen_at__gte=MechanicProfile.presence_cutoff(),
             approval_status=MechanicProfile.ApprovalStatus.APPROVED,
         ).select_related("user")
         if vertical == "car":
@@ -62,9 +79,10 @@ class MechanicService:
                     continue
                 dist = haversine_km(lat, lng, m.base_latitude, m.base_longitude)
             else:
-                if not m.current_latitude or not m.current_longitude:
+                position = m.position
+                if not position:
                     continue
-                dist = haversine_km(lat, lng, m.current_latitude, m.current_longitude)
+                dist = haversine_km(lat, lng, *position)
             if dist <= min(radius_km, m.service_radius_km):
                 results.append((m, dist))
         results.sort(key=lambda x: (x[1], -float(x[0].rating_avg)))

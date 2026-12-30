@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     MechanicAdminViewSet,
     MechanicAvailabilityView,
+    MechanicHeartbeatView,
     MechanicLocationView,
     MechanicMeView,
     MechanicRegisterView,
@@ -26,6 +27,7 @@ urlpatterns = [
     path("register/", MechanicRegisterView.as_view(), name="mechanic-register"),
     path("me/", MechanicMeView.as_view(), name="mechanic-me"),
     path("availability/", MechanicAvailabilityView.as_view(), name="mechanic-availability"),
+    path("heartbeat/", MechanicHeartbeatView.as_view(), name="mechanic-heartbeat"),
     path("location/", MechanicLocationView.as_view(), name="mechanic-location"),
     path("nearby/", NearbyMechanicsView.as_view(), name="mechanic-nearby"),
     path("workshop/context/", WorkshopContextView.as_view(), name="mechanic-workshop-context"),

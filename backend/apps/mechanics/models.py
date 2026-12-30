@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from apps.core.models import ActiveManager, TimeStampedModel
 
@@ -28,6 +31,8 @@ class MechanicProfile(TimeStampedModel):
     serves_bike = models.BooleanField(default=True, db_index=True)
     serves_car = models.BooleanField(default=False, db_index=True)
     is_online = models.BooleanField(default=False, db_index=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    location_updated_at = models.DateTimeField(null=True, blank=True)
     approval_status = models.CharField(
         max_length=20,
         choices=ApprovalStatus.choices,
@@ -57,10 +62,25 @@ class MechanicProfile(TimeStampedModel):
     def __str__(self):
         return f"Mechanic: {self.user}"
 
+    @staticmethod
+    def presence_cutoff():
+        return timezone.now() - timedelta(minutes=settings.MECHANIC_ONLINE_TIMEOUT_MINUTES)
+
+    @property
+    def position(self):
+        """Where to measure from: fresh GPS, otherwise the workshop. Never an old GPS point."""
+        fresh = self.location_updated_at and self.location_updated_at >= self.presence_cutoff()
+        if fresh and self.current_latitude is not None and self.current_longitude is not None:
+            return self.current_latitude, self.current_longitude
+        if self.base_latitude is not None and self.base_longitude is not None:
+            return self.base_latitude, self.base_longitude
+        return None
+
     @property
     def is_available(self):
         return (
             self.is_online
+            and bool(self.last_seen_at and self.last_seen_at >= self.presence_cutoff())
             and self.approval_status == self.ApprovalStatus.APPROVED
             and not self.is_deleted
         )

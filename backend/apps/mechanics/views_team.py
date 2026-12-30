@@ -31,7 +31,7 @@ class WorkshopMyLegsView(APIView):
             .select_related("booking")
             .order_by("-updated_at")[:100]
         )
-        return Response(ColleagueLegHistorySerializer(legs, many=True).data)
+        return Response(ColleagueLegHistorySerializer(legs, many=True, context={"request": request}).data)
 
 
 class WorkshopTeamListCreateView(APIView):

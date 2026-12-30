@@ -6,6 +6,7 @@ import django
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
@@ -119,6 +120,7 @@ def mechanic_user(db):
         serves_bike=True,
         serves_car=True,
         is_online=True,
+        last_seen_at=timezone.now(),
         approval_status=MechanicProfile.ApprovalStatus.APPROVED,
         upi_id="phasemech@upi",
         upi_display_name="Phase Mechanic",

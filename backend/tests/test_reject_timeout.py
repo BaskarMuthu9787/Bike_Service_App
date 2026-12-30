@@ -53,6 +53,7 @@ def test_other_mechanic_cannot_reject_preferred_request(booking, mechanic_user):
         current_longitude=Decimal("80.257000"),
         serves_bike=True,
         is_online=True,
+        last_seen_at=timezone.now(),
         approval_status=MechanicProfile.ApprovalStatus.APPROVED,
     )
     res = auth_client(other).post(

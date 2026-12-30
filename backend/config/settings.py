@@ -273,6 +273,8 @@ PLATFORM_FEE_PERCENT = config("PLATFORM_FEE_PERCENT", default=5, cast=float)
 CHENNAI_CENTER_LAT = 13.0827
 CHENNAI_CENTER_LNG = 80.2707
 DEFAULT_SEARCH_RADIUS_KM = config("DEFAULT_SEARCH_RADIUS_KM", default=10, cast=float)
+# A mechanic whose app has been silent this long is not offered to customers.
+MECHANIC_ONLINE_TIMEOUT_MINUTES = config("MECHANIC_ONLINE_TIMEOUT_MINUTES", default=30, cast=int)
 BOOKING_REQUEST_TIMEOUT_MINUTES = config("BOOKING_REQUEST_TIMEOUT_MINUTES", default=20, cast=int)
 BOOKING_CANCELLATION_FEE = config("BOOKING_CANCELLATION_FEE", default=99, cast=float)
 COLLEAGUE_MIN_PAYOUT = config("COLLEAGUE_MIN_PAYOUT", default=50, cast=float)
