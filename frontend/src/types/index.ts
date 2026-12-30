@@ -740,7 +740,7 @@ export const SERVICE_TYPES = [
 export const STATUS_LABELS: Record<BookingStatus, string> = {
   requested: "Requested",
   accepted: "Accepted",
-  on_the_way: "On the way (to you)",
+  on_the_way: "On the way",
   vehicle_picked_up: "Vehicle picked up",
   on_the_way_to_workshop: "On the way to workshop",
   in_service: "In Service",
@@ -751,7 +751,7 @@ export const STATUS_LABELS: Record<BookingStatus, string> = {
   payment_pending: "Payment Pending",
   paid: "Paid",
   return_from_workshop: "Collecting from workshop",
-  return_on_the_way: "On the way to you (return)",
+  return_on_the_way: "Returning to customer",
   return_delivered: "Handed over to customer",
   closed: "Closed",
   rejected: "Rejected",

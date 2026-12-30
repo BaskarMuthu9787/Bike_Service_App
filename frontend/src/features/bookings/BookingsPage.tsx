@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useMemo, useState } from "react";
 import { useGetBookingsQuery } from "../../app/api";
 import { useAppSelector } from "../../hooks/redux";
@@ -52,7 +53,7 @@ export default function BookingsPage() {
   const vertical = useServiceVertical();
   const isCustomer = user?.role === "customer";
   const bookingQuery = isCustomer ? { vertical } : undefined;
-  const { data: bookings = [], isLoading } = useGetBookingsQuery(bookingQuery);
+  const { data: bookings = [], isLoading, isError, refetch } = useGetBookingsQuery(bookingQuery);
   const [filter, setFilter] = useState("all");
   const isMechanic = user?.role === "mechanic";
   const paths = verticalPaths;
@@ -92,6 +93,8 @@ export default function BookingsPage() {
 
       {isLoading ? (
         <LoadingState label="Loading bookings" />
+      ) : isError && bookings.length === 0 ? (
+        <LoadError onRetry={refetch} />
       ) : filtered.length === 0 ? (
         <EmptyState
           title="No bookings found"

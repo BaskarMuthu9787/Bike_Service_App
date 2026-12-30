@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSnackbar } from "notistack";
@@ -59,6 +60,7 @@ export default function BookingWorkApprovalPage() {
     return <p className="p-4 text-sm">Invalid booking id</p>;
   }
   if (bookingGone(error)) return <BookingUnavailable />;
+  if (error && !booking) return <LoadError onRetry={refetch} />;
   if (isLoading || !booking) return <LoadingState label="Loading repair approval" />;
 
   const status = booking.status;

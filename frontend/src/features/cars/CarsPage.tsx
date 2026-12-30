@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useForm } from "react-hook-form";
 import { useSnackbar } from "notistack";
 import { DirectionsCar } from "@mui/icons-material";
@@ -23,7 +24,7 @@ const SEGMENTS = [
 ];
 
 export default function CarsPage() {
-  const { data: cars = [], isLoading } = useGetCarsQuery();
+  const { data: cars = [], isLoading, isError, refetch } = useGetCarsQuery();
   const [createCar, { isLoading: saving }] = useCreateCarMutation();
   const [removeCar] = useDeleteCarMutation();
   const { register, handleSubmit, reset } = useForm({
@@ -64,6 +65,8 @@ export default function CarsPage() {
         />
         {isLoading ? (
           <LoadingState label="Loading cars" />
+        ) : isError && cars.length === 0 ? (
+          <LoadError onRetry={refetch} />
         ) : cars.length === 0 ? (
           <EmptyState
             title="No cars yet"

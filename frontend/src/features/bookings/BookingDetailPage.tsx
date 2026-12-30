@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSnackbar } from "notistack";
@@ -255,6 +256,7 @@ export default function BookingDetailPage() {
   }, [status, booking, displayTimeline]);
 
   if (bookingGone(error)) return <BookingUnavailable />;
+  if (error && !booking) return <LoadError onRetry={refetch} />;
   if (isLoading || loadingWorkshop || !booking || !status) {
     return <LoadingState label="Loading booking" />;
   }

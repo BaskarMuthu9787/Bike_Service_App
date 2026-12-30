@@ -132,9 +132,26 @@ const baseQueryWithReauth: typeof rawBaseQuery = async (args, api, extra) => {
   return result;
 };
 
+const RETRY_AFTER_MS = [1_000, 3_000, 6_000];
+
+function connectionLost(status: unknown): boolean {
+  return status === "FETCH_ERROR" || status === 502 || status === 503 || status === 504;
+}
+
+/** Reading again is always safe; a change is never sent twice. */
+const baseQueryWithRetry: typeof rawBaseQuery = async (args, api, extra) => {
+  let result = await baseQueryWithReauth(args, api, extra);
+  for (const delay of RETRY_AFTER_MS) {
+    if (api.type !== "query" || !connectionLost(result.error?.status) || api.signal.aborted) break;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    result = await baseQueryWithReauth(args, api, extra);
+  }
+  return result;
+};
+
 export const api = createApi({
   reducerPath: "api",
-  baseQuery: baseQueryWithReauth,
+  baseQuery: baseQueryWithRetry,
   tagTypes: ["Bike", "Car", "Booking", "Mechanic", "MechanicTeam", "Payment", "Notification", "Me", "Shop", "ShopInventory"],
   endpoints: (builder) => ({
     login: builder.mutation<

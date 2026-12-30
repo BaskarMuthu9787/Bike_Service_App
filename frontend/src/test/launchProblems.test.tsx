@@ -7,6 +7,7 @@ import { clearOnSignOut } from "../app/clearOnSignOut";
 import authReducer, { logout, setCredentials } from "../features/auth/authSlice";
 import BookingReturnPreference from "../components/BookingReturnPreference";
 import PostPaymentReturnPlan from "../components/PostPaymentReturnPlan";
+import NewBookingPage from "../features/bookings/NewBookingPage";
 import CancelBookingPanel from "../components/CancelBookingPanel";
 import ColleagueBookingRunView from "../components/ColleagueBookingRunView";
 import NewRequestsCard from "../features/mechanics/NewRequestsCard";
@@ -168,4 +169,32 @@ it("asks only to close the job once the vehicle is back", () => {
     { role: "mechanic" },
   );
   expect(screen.getByText(/Tap Mark Closed/)).toBeTruthy();
+});
+
+describe("when the connection drops", () => {
+  it("reads again by itself", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) throw new TypeError("offline");
+        return new Response(JSON.stringify([]), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    renderPage(<NewRequestsCard />, { role: "mechanic" });
+    await waitFor(() => expect(calls).toBe(2), { timeout: 3000 });
+  });
+
+  it("never tells the customer their garage is empty", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 500 })),
+    );
+    renderPage(<NewBookingPage />, { path: "/bike/bookings/new", route: "/bike/bookings/new" });
+    expect(await screen.findByText("Could not load this page")).toBeTruthy();
+    expect(screen.queryByText("No bikes in your garage")).toBeNull();
+  });
 });

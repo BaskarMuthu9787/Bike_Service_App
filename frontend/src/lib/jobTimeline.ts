@@ -10,7 +10,7 @@ const VIRTUAL_DELIVERY: VirtualTimelineStep = "delivery_method";
 export const JOB_STEP_LABELS: Record<JobTimelineStep, string> = {
   requested: "Requested",
   accepted: "Accepted",
-  on_the_way: "On the way (to you)",
+  on_the_way: "On the way",
   vehicle_picked_up: "Vehicle picked up",
   on_the_way_to_workshop: "On the way to workshop",
   in_service: "In Service",
@@ -22,7 +22,7 @@ export const JOB_STEP_LABELS: Record<JobTimelineStep, string> = {
   payment_pending: "Payment pending",
   paid: "Paid",
   return_from_workshop: "Collecting from workshop",
-  return_on_the_way: "On the way to you (return)",
+  return_on_the_way: "Returning to customer",
   return_delivered: "Handed over to customer",
   closed: "Closed",
   rejected: "Rejected",

@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useEffect, useMemo, useState } from "react";
 import { useSnackbar } from "notistack";
 import {
@@ -122,6 +123,7 @@ export default function MechanicDashboard() {
     );
   }
 
+  if (error && !profile) return <LoadError onRetry={refetch} />;
   if (isLoading || !profile) return <LoadingState label="Loading mechanic dashboard" />;
 
   const activeJobs = jobs.filter(

@@ -1,3 +1,4 @@
+import LoadError from "./LoadError";
 import { Link } from "react-router-dom";
 import { useSnackbar } from "notistack";
 import {
@@ -39,7 +40,9 @@ const PRE_PAY_STATUSES = ["waiting_approval", "completed", "payment_pending"];
 
 export default function BookingBillingPanel({ bookingId, standalone }: Props) {
   const user = useAppSelector((s) => s.auth.user);
-  const { data: booking, isLoading, error, refetch } = useGetBookingQuery(bookingId);
+  const { data: booking, isLoading, error, refetch } = useGetBookingQuery(bookingId, {
+    pollingInterval: 10000,
+  });
   const { data: mechanicProfile } = useGetMechanicMeQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
@@ -55,6 +58,7 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
   const { enqueueSnackbar } = useSnackbar();
 
   if (bookingGone(error)) return <BookingUnavailable />;
+  if (error && !booking) return <LoadError onRetry={refetch} />;
   if (isLoading || !booking) return <LoadingState label="Loading billing" />;
 
   const status = booking.status as BookingStatus;

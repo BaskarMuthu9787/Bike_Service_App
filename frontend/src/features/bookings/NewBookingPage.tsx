@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -36,6 +37,7 @@ import {
   ButtonLink,
   Card,
   EmptyState,
+  LoadingState,
   Field,
   PageHeader,
   SelectField,
@@ -70,8 +72,11 @@ export default function NewBookingPage() {
   const isCar = vertical === "car";
   const STEPS = isCar ? CAR_STEPS : BIKE_STEPS;
   const serviceTypeOptions = isCar ? CAR_SERVICE_TYPES : SERVICE_TYPES;
-  const { data: bikes = [] } = useGetBikesQuery(undefined, { skip: isCar });
-  const { data: cars = [] } = useGetCarsQuery(undefined, { skip: !isCar });
+  const bikesQuery = useGetBikesQuery(undefined, { skip: isCar });
+  const carsQuery = useGetCarsQuery(undefined, { skip: !isCar });
+  const { data: bikes = [] } = bikesQuery;
+  const { data: cars = [] } = carsQuery;
+  const garage = isCar ? carsQuery : bikesQuery;
   const [createBooking, { isLoading }] = useCreateBookingMutation();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState(0);
@@ -309,6 +314,8 @@ export default function NewBookingPage() {
   });
 
   const vehicles = isCar ? cars : bikes;
+  if (garage.isLoading) return <LoadingState label="Loading your garage" />;
+  if (garage.isError && !garage.data) return <LoadError onRetry={garage.refetch} />;
   if (vehicles.length === 0) {
     return (
       <div className="max-w-xl animate-fade-up">
