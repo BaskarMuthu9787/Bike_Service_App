@@ -3,6 +3,7 @@ import mimetypes
 
 from asgiref.sync import async_to_sync
 from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
+from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.layers import get_channel_layer
 from django.contrib.auth import get_user_model
@@ -12,7 +13,9 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.bookings.live_access import is_party
 from apps.bookings.models import Booking
+from apps.core.ws_auth import SUBPROTOCOL
 
 from .media_limits import validate_chat_attachment
 from .models import ChatMessage, ChatRoom
@@ -55,14 +58,11 @@ class ChatMessageSerializer(serializers.ModelSerializer):
         return f"/api/v1/chat/{booking_id}/messages/{obj.id}/download/"
 
 
-def _can_access(user, booking):
-    if user.role == "admin" or user.is_staff:
-        return True
-    if booking.customer_id == user.id:
-        return True
-    if booking.mechanic and booking.mechanic.user_id == user.id:
-        return True
-    return False
+def _can_chat(user, booking_id: int) -> bool:
+    if not user.is_authenticated:
+        return False
+    booking = Booking.active.select_related("mechanic").filter(pk=booking_id).first()
+    return bool(booking and is_party(user, booking))
 
 
 def _broadcast_chat_message(booking_id: int, data: dict) -> None:
@@ -80,7 +80,7 @@ class ChatHistoryView(APIView):
 
     def get(self, request, booking_id):
         booking = Booking.objects.get(pk=booking_id)
-        if not _can_access(request.user, booking):
+        if not is_party(request.user, booking):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
         room, _ = ChatRoom.objects.get_or_create(booking=booking)
         messages = room.messages.select_related("sender", "room").all()[:200]
@@ -88,7 +88,7 @@ class ChatHistoryView(APIView):
 
     def post(self, request, booking_id):
         booking = Booking.objects.get(pk=booking_id)
-        if not _can_access(request.user, booking):
+        if not is_party(request.user, booking):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
         room, _ = ChatRoom.objects.get_or_create(booking=booking)
         body = (request.data.get("body") or "").strip()
@@ -146,7 +146,7 @@ class ChatAttachmentDownloadView(APIView):
 
     def get(self, request, booking_id, message_id):
         booking = Booking.objects.get(pk=booking_id)
-        if not _can_access(request.user, booking):
+        if not is_party(request.user, booking):
             return Response({"detail": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
         msg = ChatMessage.objects.filter(
             room__booking_id=booking_id,
@@ -171,21 +171,22 @@ class ChatAttachmentDownloadView(APIView):
 class ChatConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
         self.booking_id = self.scope["url_route"]["kwargs"]["booking_id"]
+        if not await database_sync_to_async(_can_chat)(self.scope["user"], self.booking_id):
+            await self.close()
+            return
         self.group_name = f"chat_{self.booking_id}"
         await self.channel_layer.group_add(self.group_name, self.channel_name)
-        await self.accept()
+        await self.accept(SUBPROTOCOL)
 
     async def disconnect(self, close_code):
+        if not hasattr(self, "group_name"):
+            return
         await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def receive_json(self, content, **kwargs):
-        user = self.scope.get("user")
-        if not user or not user.is_authenticated:
-            await self.send_json({"error": "Unauthorized"})
-            return
-        from channels.db import database_sync_to_async
-
-        msg = await database_sync_to_async(self._save_message)(user, content.get("body", ""))
+        msg = await database_sync_to_async(self._save_message)(
+            self.scope["user"], content.get("body", "")
+        )
         if msg:
             await self.channel_layer.group_send(
                 self.group_name,

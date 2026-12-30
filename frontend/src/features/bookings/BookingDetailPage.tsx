@@ -63,6 +63,7 @@ import {
   mechanicNeedsRepairProposal,
 } from "../../lib/repairApproval";
 import { payBlockReason } from "../../lib/finalBill";
+import { openLiveSocket } from "../../lib/liveSocket";
 import { handoverPending } from "../../lib/handover";
 import { canRebookBooking, rebookPath } from "../../lib/rebook";
 import {
@@ -129,6 +130,7 @@ export default function BookingDetailPage() {
   const bookingId = Number(id);
   const dispatch = useAppDispatch();
   const user = useAppSelector((s) => s.auth.user);
+  const token = useAppSelector((s) => s.auth.access);
   const { data: booking, isLoading, refetch } = useGetBookingQuery(bookingId);
   const hasPartLines = Boolean(
     booking?.estimate_items?.some((i) => i.item_type === "part"),
@@ -184,10 +186,8 @@ export default function BookingDetailPage() {
   const { enqueueSnackbar } = useSnackbar();
 
   useEffect(() => {
-    if (!bookingId) return;
-    const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const host = import.meta.env.VITE_WS_URL || `${proto}://${window.location.hostname}:8000`;
-    const ws = new WebSocket(`${host}/ws/bookings/${bookingId}/`);
+    if (!bookingId || !token) return;
+    const ws = openLiveSocket(`/ws/bookings/${bookingId}/`, token);
     ws.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data);
@@ -210,7 +210,7 @@ export default function BookingDetailPage() {
       }
     };
     return () => ws.close();
-  }, [bookingId, refetch, dispatch, user?.role]);
+  }, [bookingId, token, refetch, dispatch, user?.role]);
 
   useEffect(() => {
     setLiveTripShareUrl(booking?.trip_share_url || null);

@@ -15,6 +15,7 @@ import {
   validateChatFileClient,
   type ChatMessageType,
 } from "../lib/chatMediaLimits";
+import { openLiveSocket } from "../lib/liveSocket";
 import { chatAttachmentDownloadPath, downloadAuthenticatedFile } from "../lib/mediaUrl";
 import { Button } from "./ui";
 import type { ChatMessage } from "../types";
@@ -426,6 +427,7 @@ function ChatCameraSession({ mode, onClose, onCaptured }: ChatCameraSessionProps
 
 export default function BookingChatPanel({ bookingId }: Props) {
   const user = useAppSelector((s) => s.auth.user);
+  const token = useAppSelector((s) => s.auth.access);
   const { data: chat = [], refetch } = useGetChatQuery(bookingId);
   const [sendChat, { isLoading: sending }] = useSendChatMutation();
   const [message, setMessage] = useState("");
@@ -451,13 +453,11 @@ export default function BookingChatPanel({ bookingId }: Props) {
   }, [refetch]);
 
   useEffect(() => {
-    if (!bookingId) return;
-    const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const host = import.meta.env.VITE_WS_URL || `${proto}://${window.location.hostname}:8000`;
-    const ws = new WebSocket(`${host}/ws/chat/${bookingId}/`);
+    if (!bookingId || !token) return;
+    const ws = openLiveSocket(`/ws/chat/${bookingId}/`, token);
     ws.onmessage = () => refreshChat();
     return () => ws.close();
-  }, [bookingId, refreshChat]);
+  }, [bookingId, token, refreshChat]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
