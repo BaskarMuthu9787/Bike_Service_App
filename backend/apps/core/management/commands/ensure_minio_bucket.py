@@ -14,8 +14,7 @@ class Command(BaseCommand):
     help = "Create AWS S3 / MinIO bucket for uploaded media (shop inventory files, etc.)"
 
     def handle(self, *args, **options):
-        use_s3_requested = getattr(settings, "USE_S3_REQUESTED", False)
-        if not use_s3_requested:
+        if not getattr(settings, "USE_S3", False):
             self.stdout.write("USE_S3 is false — using local backend/media/. Nothing to do.")
             return
 

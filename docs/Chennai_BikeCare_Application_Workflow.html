@@ -48,6 +48,7 @@
     nav.toc a:hover { text-decoration: underline; }
     main { max-width: 960px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
     section {
+      scroll-margin-top: 9.5rem;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -126,13 +127,43 @@
     .badge-planned { background: #e3f2fd; color: #1565c0; }
     .mermaid { margin: 1rem 0; text-align: center; }
     ul.compact { margin: 0.4rem 0; padding-left: 1.25rem; }
+    .table-scroll { overflow-x: auto; }
+    .check td:first-child, .check th:first-child { width: 2.5rem; text-align: center; }
+    .check input { width: 1.1rem; height: 1.1rem; accent-color: var(--forest); }
+    .progress { font-weight: 700; color: var(--forest); }
+    .plain-button {
+      font: inherit;
+      padding: 0.35rem 0.8rem;
+      border: 1px solid var(--leaf);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--leaf);
+      cursor: pointer;
+    }
     .roadmap-item { margin-bottom: 1rem; }
     .roadmap-item strong { color: var(--forest); }
+    .callout {
+      border: 2px solid var(--leaf);
+      border-radius: 10px;
+      background: #e8f5e9;
+      padding: 1rem 1.15rem;
+      margin: 1rem 0;
+      font-size: 0.92rem;
+    }
+    .callout strong { color: var(--forest); }
     footer {
       text-align: center;
       font-size: 0.8rem;
       color: var(--muted);
       padding: 2rem;
+    }
+    .mermaid { overflow-x: auto; }
+    @media (max-width: 700px) {
+      main { padding: 1rem 0.75rem 3rem; }
+      section { padding: 1.1rem 1rem; }
+      nav.toc { position: static; }
+      section table { display: block; overflow-x: auto; }
+      code { overflow-wrap: anywhere; }
     }
     @media print {
       nav.toc { position: static; }
@@ -144,21 +175,37 @@
   <header>
     <h1>Chennai BikeCare — End-to-End Application Workflow</h1>
     <p>
-      Doorstep two-wheeler service platform for Chennai: customers book mechanics,
+      Bike and car service platform for Chennai: customers book workshops,
       mechanics fulfil jobs, admins govern the network, and spare-part shops supply B2B pricing to mechanics.
     </p>
-    <p class="meta">Document version: 1.1 · Project: Bike_Service_APP · Updated: shop SKU import workflow (CSV/Excel/PDF/image)</p>
+    <p class="meta">Document version: 2.11 (31 December 2026) · Adds the ₹50 minimum trip fee, the six launch problems found in Chrome, the customer, mechanic and colleague fixes, private photos and chat alerts, the nine booking steps, refunds, disputes, handover proof and security rules · Full bike/car, auth, workshop, repair, billing, logistics, chat/media, shop, admin, and API workflows</p>
   </header>
 
   <nav class="toc" aria-label="Table of contents">
     <a href="#overview">Overview</a>
+    <a href="#whats-new">What changed</a>
+    <a href="#nine-steps">Nine steps</a>
+    <a href="#workflow-check">Check list</a>
     <a href="#architecture">Architecture</a>
     <a href="#roles">Roles</a>
+    <a href="#auth">Auth</a>
+    <a href="#vertical">Bike / car</a>
     <a href="#customer">Customer flow</a>
-    <a href="#mechanic">Mechanic flow</a>
-    <a href="#shop">Shop owner flow</a>
+    <a href="#mechanic">Mechanic owner</a>
+    <a href="#workshop-run-paths">Run paths A/B/C</a>
+    <a href="#workshop-colleague">Colleague</a>
+    <a href="#colleague-earnings">Colleague earnings</a>
+    <a href="#pickup-inbound">Pickup inbound</a>
+    <a href="#return-delivery">Return delivery</a>
+    <a href="#repair-approval">Repair approval</a>
+    <a href="#billing-estimate">Billing &amp; breakdown</a>
+    <a href="#final-bill-breakdown">Final bill sections</a>
+    <a href="#chat-media">Chat &amp; media</a>
+    <a href="#sample-walkthrough">Sample walkthrough</a>
+    <a href="#shop">Shop owner</a>
     <a href="#shop-inventory">SKU import</a>
     <a href="#admin">Admin flow</a>
+    <a href="#super-admin">Super admin</a>
     <a href="#booking-states">Booking states</a>
     <a href="#payments">Payments</a>
     <a href="#parts">Parts marketplace</a>
@@ -174,8 +221,8 @@
       <p>
         <strong>Chennai BikeCare</strong> is a monorepo with a <strong>React (Vite)</strong> SPA and a
         <strong>Django REST</strong> API. Users authenticate with JWT (email/password or OTP in dev).
-        The product covers service booking, live status, in-app chat, Razorpay payments (or dev mock),
-        GST-style PDF invoices, reviews, notifications, and a parts marketplace pilot with shop-owner portals.
+        The product covers bike and car booking, live status, in-app chat with attachments, UPI and Razorpay payments,
+        GST-style PDF invoices, reviews, notifications, repair approval, pickup/return logistics, and a parts marketplace with shop-owner portals.
       </p>
       <table>
         <thead>
@@ -194,13 +241,219 @@
       <table>
         <thead><tr><th>Role</th><th>Email</th><th>Password</th><th>Home route</th></tr></thead>
         <tbody>
-          <tr><td>Customer</td><td><code>customer@demo.com</code></td><td><code>Customer@123</code></td><td><code>/dashboard</code></td></tr>
-          <tr><td>Mechanic</td><td><code>mechanic@demo.com</code></td><td><code>Mechanic@123</code></td><td><code>/mechanic</code></td></tr>
+          <tr><td>Customer</td><td><code>customer@demo.com</code></td><td><code>Customer@123</code></td><td><code>/choose-vertical</code> then <code>/bike</code> or <code>/car</code></td></tr>
+          <tr><td>Mechanic (bike owner)</td><td><code>mechanic@demo.com</code></td><td><code>Mechanic@123</code></td><td><code>/mechanic</code></td></tr>
+          <tr><td>Mechanic (car)</td><td><code>carmech@demo.com</code></td><td><code>CarMech@123</code></td><td><code>/mechanic</code></td></tr>
+          <tr><td>Workshop colleague</td><td><code>colleague@demo.com</code> or phone</td><td><code>Colleague@123</code></td><td><code>/mechanic</code> (My runs)</td></tr>
           <tr><td>Shop owner</td><td><code>shop@demo.com</code></td><td><code>Shop@123</code></td><td><code>/shop</code></td></tr>
           <tr><td>Admin</td><td><code>admin@bikeservice.chennai</code></td><td><code>Admin@12345</code></td><td><code>/admin</code></td></tr>
+          <tr><td>Super admin</td><td><code>superadmin@bikeservice.chennai</code></td><td><code>SuperAdmin@12345</code></td><td><code>/super-admin</code></td></tr>
         </tbody>
       </table>
       <p><strong>URLs:</strong> Frontend <code>http://localhost:5173</code> · API <code>http://localhost:8000/api/v1/</code> · Swagger <code>/api/docs/</code></p>
+    </section>
+
+    <section id="whats-new">
+      <h2>1.1 What changed in versions 2.8 to 2.11</h2>
+      <h3>New workflow steps</h3>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Step</th><th>Before</th><th>Now</th></tr></thead>
+        <tbody>
+          <tr><td>1. Reject and timeout</td><td>An unanswered request could wait for ever</td><td>Times out after 20 minutes; the customer can choose another mechanic</td></tr>
+          <tr><td>2. Cancel after accept</td><td>Only while <code>requested</code></td><td>Customer or mechanic can cancel with a reason; a picked-up vehicle goes back first</td></tr>
+          <tr><td>3. Price preview</td><td>Fees seen after booking</td><td>Pickup fee and advance shown before confirming</td></tr>
+          <tr><td>4. Every repair deferred</td><td>At least one repair was forced</td><td>Inspection-fee bill (₹99 plus taxes and any trip fee)</td></tr>
+          <tr><td>5. Changed bill</td><td>Customer could be charged a higher bill</td><td>A higher bill or an added item needs the customer's approval again</td></tr>
+          <tr><td>6. Advance refund</td><td>No refund route</td><td>Workshop sends, customer confirms, admin steps in</td></tr>
+          <tr><td>7. Payment dispute</td><td>An unconfirmed UPI payment was stuck</td><td>Dispute after 60 minutes; admin decides</td></tr>
+          <tr><td>8. Handover proof</td><td>Pickup and return needed no proof</td><td>Photos, odometer, fuel level and customer OTP</td></tr>
+          <tr><td>9. Alerts</td><td>Few alerts opened the right page</td><td>Every new step alerts the person who must act</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Version 2.11: fair trip price</h3>
+      <ul>
+        <li>Each doorstep pickup or return costs the customer at least ₹50, so a short trip covers the colleague's ₹50. Collecting the vehicle at the workshop is still free.</li>
+        <li>Colleagues are not shown to customers and cannot be booked directly. Customers book the workshop.</li>
+        <li>The return-delivery preview is measured from the workshop, the same as the bill.</li>
+        <li>Live status messages are sent after the change is saved, so screens no longer reload old data.</li>
+        <li>The payment screen shows the amount next to the QR code.</li>
+        <li>If the connection drops, screens reload by themselves for a few seconds, then offer Try again. A failed load is never shown as an empty garage or an endless loading screen. A change is never sent twice.</li>
+        <li>Buttons and texts that no longer apply are hidden: the inspection message after the customer decides, and the return buttons after the vehicle is back.</li>
+        <li>The colleague's pending pay updates as soon as a run is finished.</li>
+        <li>The mechanic's Earnings include the advance once the job is paid. A cancelled job adds only the fee that is kept, and refunds lower the total.</li>
+      </ul>
+
+      <h3>Version 2.10: launch problems found in Chrome</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Person</th><th>Before</th><th>Now</th></tr></thead>
+        <tbody>
+          <tr><td>Colleague</td><td>Could still see the customer's phone on a closed booking</td><td>A run ends with its stage; the phone and booking close to the colleague</td></tr>
+          <tr><td>Colleague</td><td>Pay was shown only after the run</td><td>"You earn at least ₹50" is shown before accepting</td></tr>
+          <tr><td>Customer</td><td>The cancellation fee appeared only after confirming</td><td>The exact cost is shown beside Cancel, before confirming and on the confirm button</td></tr>
+          <tr><td>Customer</td><td>Cancelling before pickup also charged the pickup trip and tax</td><td>Exactly ₹99, and it can be paid by UPI</td></tr>
+          <tr><td>Customer</td><td>The advance could be paid only before the mechanic accepted</td><td>One advance, any time before the final bill</td></tr>
+          <tr><td>Mechanic</td><td>Stayed online for weeks with an old GPS position</td><td>Hidden after 30 minutes without the app open; an old GPS point is replaced by the workshop address</td></tr>
+          <tr><td>Everyone</td><td>Signing in after someone else on the same device first showed the last person's data</td><td>Everything loaded is cleared at sign-out</td></tr>
+          <tr><td>Mechanic</td><td>New requests were missing from the dashboard</td><td>New requests appear at the top with Accept, refreshed every 15 seconds</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Version 2.9: fixes for each person</h3>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Who</th><th>Before</th><th>Now</th></tr></thead>
+        <tbody>
+          <tr><td>Colleague</td><td>After a pickup, the return of the same booking could not be accepted</td><td>The open run is always shown first</td></tr>
+          <tr><td>Colleague</td><td>A finished run stayed on “Loading booking”</td><td>Goes back to My runs; old links explain why</td></tr>
+          <tr><td>Colleague</td><td>No customer name, phone or photos</td><td>Name, problem and photos; the phone only while the run is active</td></tr>
+          <tr><td>Colleague</td><td>No message while waiting for the return to start</td><td>Told to wait for <strong>Start return delivery</strong></td></tr>
+          <tr><td>Colleague</td><td>Empty Nearby Jobs and My Jobs in the menu</td><td>My runs and Parts nearby only</td></tr>
+          <tr><td>Colleague</td><td>Half the trip fee, so a short trip could pay ₹9</td><td>At least ₹50 for every run</td></tr>
+          <tr><td>Mechanic</td><td>First bill started at ₹499 + ₹350</td><td>Starts from the approved work; anything above it needs the customer's approval</td></tr>
+          <tr><td>Customer</td><td>Could review before getting the vehicle back</td><td>Review opens after return or closing</td></tr>
+          <tr><td>Customer</td><td>Full payment was called an advance</td><td>Shown as Total paid</td></tr>
+          <tr><td>Photos and video</td><td>Opened by link without sign-in, and failed on a live server</td><td>Loaded through a signed-in address everywhere</td></tr>
+          <tr><td>Photos and video</td><td>Camera error in the local version; iPhone <code>.MOV</code> and <code>.HEIC</code> could be refused</td><td>Camera opens; both types are accepted</td></tr>
+          <tr><td>Chat</td><td>Messages after the 200th never appeared</td><td>Newest 200 first, with Show older messages</td></tr>
+          <tr><td>Chat</td><td>No alert for a new message; did not open at the end</td><td>One alert per booking until read; opens at the newest message</td></tr>
+          <tr><td>Login</td><td>Demo passwords shown on every build</td><td>Shown only in local development</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Problems fixed in 2.8</h3>
+      <ul class="compact">
+        <li>Bill lines that were removed came back and were charged again on the next edit.</li>
+        <li>Accept, reject, cancel and timeout at the same moment could both succeed.</li>
+        <li>A refund the workshop ignored was never reported, and the admin had no refund button.</li>
+        <li>Adding a colleague without an email crashed.</li>
+        <li><code>start-dev.ps1</code> did not run timers or update an existing database.</li>
+      </ul>
+      <h3>Security rules added</h3>
+      <ul class="compact">
+        <li><strong>Payments:</strong> without Razorpay keys, online orders are refused. Pretend payments work only with <code>ALLOW_TEST_PAYMENTS=true</code>, which must never be set on a live site.</li>
+        <li><strong>Colleagues:</strong> an owner can add only a phone or email that has no account yet, and must set a first password.</li>
+        <li><strong>Privacy:</strong> customers no longer receive a mechanic's Aadhaar, licence, documents, phone, email, earnings or UPI ID in mechanic and booking data.</li>
+        <li><strong>Live chat and status:</strong> WebSockets need a signed-in user who belongs to that booking.</li>
+      </ul>
+    </section>
+
+    <section id="nine-steps">
+      <h2>1.2 The nine steps in one picture</h2>
+      <div class="mermaid">
+flowchart TD
+  REQ[requested] -->|accept| ACC[accepted]
+  REQ -->|reject| REJ[rejected]
+  REQ -->|20 min, no answer| TO[timed_out]
+  REJ --> AGAIN[Choose another mechanic]
+  TO --> AGAIN
+  ACC -->|cancel with reason| CAN[cancelled]
+  ACC --> H1[Pickup proof and OTP]
+  H1 --> INS[in_service - inspection]
+  INS -->|some repairs approved| BILL[waiting_approval]
+  INS -->|bill above approved work| REAPP
+  INS -->|all deferred| FEE[Inspection-fee bill]
+  FEE --> BILL
+  BILL -->|bill raised| REAPP[Customer accepts again]
+  REAPP --> BILL
+  BILL --> PAY[Customer: I have paid]
+  PAY -->|owner confirms| PAID[paid]
+  PAY -->|60 min, no answer| DIS[Dispute - admin decides]
+  DIS -->|confirmed| PAID
+  PAID --> H2[Return proof and OTP, or collect at workshop]
+  H2 --> CL[closed]
+      </div>
+      <h3>Money back when a job dies</h3>
+      <div class="mermaid">
+flowchart LR
+  D[Rejected, timed out or cancelled with advance paid] --> DUE[Refund due]
+  DUE -->|workshop sends UPI| SENT[Sent]
+  SENT -->|customer received it| OK[Confirmed]
+  SENT -->|customer did not receive it| DUE
+  DUE -->|24 h, not sent| ADM[Admin alerted]
+  ADM -->|admin refunds| DONE[Refunded by admin]
+      </div>
+      <p>A cancellation fee is taken from the advance before the refund is calculated. If the advance does not cover it, the customer sees a <strong>Pay cancellation charge</strong> button on the cancelled booking.</p>
+      <h3>Time limits and amounts</h3>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Setting in <code>backend/.env</code></th><th>Default</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td><code>BOOKING_REQUEST_TIMEOUT_MINUTES</code></td><td>20</td><td>Unanswered request</td></tr>
+          <tr><td><code>BOOKING_CANCELLATION_FEE</code></td><td>99</td><td>Customer cancels after accept. This is the full amount; no tax is added to it</td></tr>
+          <tr><td><code>LOGISTICS_MIN_TRIP_FEE</code></td><td>50</td><td>Least the customer pays for one pickup or return trip</td></tr>
+          <tr><td><code>MECHANIC_ONLINE_TIMEOUT_MINUTES</code></td><td>30</td><td>An online mechanic whose app has been closed this long is hidden from customers</td></tr>
+          <tr><td><code>BOOKING_INSPECTION_FEE</code></td><td>99</td><td>Every repair deferred</td></tr>
+          <tr><td><code>COLLEAGUE_MIN_PAYOUT</code></td><td>50</td><td>Least pay for one colleague run</td></tr>
+          <tr><td><code>PAYMENT_CONFIRM_TIMEOUT_MINUTES</code></td><td>60</td><td>Payment dispute</td></tr>
+          <tr><td><code>REFUND_OVERDUE_HOURS</code></td><td>24</td><td>Refund reminder and admin alert</td></tr>
+          <tr><td><code>HANDOVER_MIN_PHOTOS</code></td><td>2</td><td>Pickup and return proof</td></tr>
+          <tr><td><code>HANDOVER_OTP_EXPIRY_MINUTES</code></td><td>15</td><td>Handover OTP</td></tr>
+        </tbody>
+      </table></div>
+      <p>The handover OTP appears in the customer's app alerts. SMS is not connected yet.</p>
+    </section>
+
+    <section id="workflow-check">
+      <h2>1.3 Check each workflow</h2>
+      <p>Tick each line after you try it in the app. Ticks are saved in this browser only.</p>
+      <p><span class="progress" id="check-progress" aria-live="polite"></span> <button type="button" class="plain-button" id="check-reset">Clear all ticks</button></p>
+      <div class="table-scroll"><table class="check">
+        <thead><tr><th>Done</th><th>Who</th><th>Do this</th><th>Correct result</th></tr></thead>
+        <tbody>
+            <tr><th colspan="4" scope="colgroup">1. Reject and timeout</th></tr>
+            <tr><td><input type="checkbox" data-check="1" aria-label="1. Reject and timeout: Reject a request with a reason" /></td><td>Mechanic</td><td>Reject a request with a reason</td><td>Customer gets an alert; <strong>Choose another mechanic</strong> keeps the vehicle and issue</td></tr>
+            <tr><td><input type="checkbox" data-check="2" aria-label="1. Reject and timeout: Leave a request unanswered for 20 minutes" /></td><td>Nobody</td><td>Leave a request unanswered for 20 minutes</td><td>Booking becomes <code>timed_out</code>; accepting it is refused</td></tr>
+            <tr><th colspan="4" scope="colgroup">2. Cancel after accept</th></tr>
+            <tr><td><input type="checkbox" data-check="3" aria-label="2. Cancel after accept: Cancel after accept, without a reason" /></td><td>Customer</td><td>Cancel after accept, without a reason</td><td>Refused until a reason is entered</td></tr>
+            <tr><td><input type="checkbox" data-check="4" aria-label="2. Cancel after accept: Cancel after accept, with a reason" /></td><td>Customer</td><td>Cancel after accept, with a reason</td><td>The ₹99 cost is shown before confirming; the booking then shows exactly ₹99 due</td></tr>
+            <tr><td><input type="checkbox" data-check="5" aria-label="2. Cancel after accept: Cancel after accept" /></td><td>Mechanic</td><td>Cancel after accept</td><td>Cancelled with no fee; customer gets an alert</td></tr>
+            <tr><td><input type="checkbox" data-check="6" aria-label="2. Cancel after accept: Cancel after the vehicle was picked up" /></td><td>Customer</td><td>Cancel after the vehicle was picked up</td><td>Vehicle is returned first, then the booking is cancelled</td></tr>
+            <tr><th colspan="4" scope="colgroup">3. Price preview</th></tr>
+            <tr><td><input type="checkbox" data-check="7" aria-label="3. Price preview: Reach the confirm step for a pickup" /></td><td>Customer</td><td>Reach the confirm step for a pickup</td><td>Distance, pickup fee and advance are shown</td></tr>
+            <tr><td><input type="checkbox" data-check="8" aria-label="3. Price preview: Reach the confirm step for a workshop visit" /></td><td>Customer</td><td>Reach the confirm step for a workshop visit</td><td>Only the advance is shown</td></tr>
+            <tr><th colspan="4" scope="colgroup">4. Every repair deferred</th></tr>
+            <tr><td><input type="checkbox" data-check="9" aria-label="4. Every repair deferred: Choose Do later for every job" /></td><td>Customer</td><td>Choose Do later for every job</td><td>Inspection bill only; mechanic is told when it is paid</td></tr>
+            <tr><th colspan="4" scope="colgroup">5. Changed bill</th></tr>
+            <tr><td><input type="checkbox" data-check="10" aria-label="5. Changed bill: Raise a bill that was already sent" /></td><td>Mechanic</td><td>Raise a bill that was already sent</td><td>Payment is blocked until the customer accepts it</td></tr>
+            <tr><td><input type="checkbox" data-check="11" aria-label="5. Changed bill: Change the same bill a second time" /></td><td>Mechanic</td><td>Change the same bill a second time</td><td>Old lines do not come back; the total matches the lines on screen</td></tr>
+            <tr><td><input type="checkbox" data-check="12" aria-label="5. Changed bill: Lower the bill" /></td><td>Mechanic</td><td>Lower the bill</td><td>Customer is told; no new approval needed</td></tr>
+            <tr><th colspan="4" scope="colgroup">6. Advance refund</th></tr>
+            <tr><td><input type="checkbox" data-check="13" aria-label="6. Advance refund: Reject a job after confirming its advance, then mark the refund sent" /></td><td>Mechanic</td><td>Reject a job after confirming its advance, then mark the refund sent</td><td>Customer is asked to confirm</td></tr>
+            <tr><td><input type="checkbox" data-check="14" aria-label="6. Advance refund: Tap I did not receive it" /></td><td>Customer</td><td>Tap I did not receive it</td><td>Workshop and admin are alerted; refund is open again</td></tr>
+            <tr><td><input type="checkbox" data-check="15" aria-label="6. Advance refund: Disputes, then Refund the customer" /></td><td>Admin</td><td>Disputes, then Refund the customer</td><td>Refund closes; customer and workshop are told</td></tr>
+            <tr><th colspan="4" scope="colgroup">7. Payment dispute</th></tr>
+            <tr><td><input type="checkbox" data-check="16" aria-label="7. Payment dispute: Tap I have paid and let the mechanic do nothing for 60 minutes" /></td><td>Customer</td><td>Tap I have paid and let the mechanic do nothing for 60 minutes</td><td>Dispute opens and the admin is alerted</td></tr>
+            <tr><td><input type="checkbox" data-check="17" aria-label="7. Payment dispute: Confirm or reject the payment" /></td><td>Admin</td><td>Confirm or reject the payment</td><td>Both sides are told; a confirmed payment moves the booking on</td></tr>
+            <tr><th colspan="4" scope="colgroup">8. Handover proof</th></tr>
+            <tr><td><input type="checkbox" data-check="18" aria-label="8. Handover proof: Try to mark picked up without proof" /></td><td>Mechanic or colleague</td><td>Try to mark picked up without proof</td><td>Refused</td></tr>
+            <tr><td><input type="checkbox" data-check="19" aria-label="8. Handover proof: Add 2 photos, odometer, fuel level and the customer's OTP" /></td><td>Mechanic or colleague</td><td>Add 2 photos, odometer, fuel level and the customer's OTP</td><td>Next status is allowed; a wrong OTP is refused</td></tr>
+            <tr><td><input type="checkbox" data-check="20" aria-label="8. Handover proof: Repeat at doorstep return" /></td><td>Mechanic or colleague</td><td>Repeat at doorstep return</td><td>Same proof is required</td></tr>
+            <tr><th colspan="4" scope="colgroup">9. Alerts</th></tr>
+            <tr><td><input type="checkbox" data-check="21" aria-label="9. Alerts: Tap each alert in the bell menu" /></td><td>Everyone</td><td>Tap each alert in the bell menu</td><td>It opens the page where that person must act</td></tr>
+            <tr><th colspan="4" scope="colgroup">Security</th></tr>
+            <tr><td><input type="checkbox" data-check="22" aria-label="Security: Open a booking and send a chat message" /></td><td>Customer</td><td>Open a booking and send a chat message</td><td>Status and chat update without a reload</td></tr>
+            <tr><td><input type="checkbox" data-check="23" aria-label="Security: Add a colleague with a new phone and a first password" /></td><td>Workshop owner</td><td>Add a colleague with a new phone and a first password</td><td>Colleague is added; an already registered phone or email is refused</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Customer</th></tr>
+            <tr><td><input type="checkbox" data-check="24" aria-label="Customer: Book with photos, a video and a PDF; also use Take photo and Record video" /></td><td>Customer</td><td>Book with photos, a video and a PDF; also use Take photo and Record video</td><td>All files open for you and the mechanic; the camera opens at once</td></tr>
+            <tr><td><input type="checkbox" data-check="25" aria-label="Customer: Open your booking after paying, before the vehicle is back" /></td><td>Customer</td><td>Open your booking after paying, before the vehicle is back</td><td>No review form yet; the bill says Total paid</td></tr>
+            <tr><td><input type="checkbox" data-check="26" aria-label="Customer: Copy a photo's address and open it in a private window" /></td><td>Customer</td><td>Copy a photo's address and open it in a private window</td><td>It does not open without signing in</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Mechanic</th></tr>
+            <tr><td><input type="checkbox" data-check="27" aria-label="Mechanic: Open the first bill after Repair finished" /></td><td>Mechanic</td><td>Open the first bill after Repair finished</td><td>It lists only the approved work and amount</td></tr>
+            <tr><td><input type="checkbox" data-check="28" aria-label="Mechanic: Add extra labour or a part, then send" /></td><td>Mechanic</td><td>Add extra labour or a part, then send</td><td>Customer must accept the bill before paying</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Colleague</th></tr>
+            <tr><td><input type="checkbox" data-check="29" aria-label="Colleague: Open a run before and after accepting it" /></td><td>Colleague</td><td>Open a run before and after accepting it</td><td>Name, problem and photos at once; phone only after accepting</td></tr>
+            <tr><td><input type="checkbox" data-check="30" aria-label="Colleague: Finish a run, then open that booking again" /></td><td>Colleague</td><td>Finish a run, then open that booking again</td><td>You go to My runs; the old page says it is not open to you</td></tr>
+            <tr><td><input type="checkbox" data-check="31" aria-label="Colleague: Do the pickup, then accept the return of the same booking" /></td><td>Colleague</td><td>Do the pickup, then accept the return of the same booking</td><td>Accept run is there; it says to wait until the owner starts the return</td></tr>
+            <tr><td><input type="checkbox" data-check="34" aria-label="Colleague: Finish a short pickup, then look at the pay on My runs" /></td><td>Colleague</td><td>Finish a short pickup, then look at the pay on My runs</td><td>At least ₹50; the alert opens My runs</td></tr>
+            <tr><th colspan="4" scope="colgroup">Version 2.10</th></tr>
+            <tr><td><input type="checkbox" data-check="35" aria-label="Colleague: Open a run before accepting it" /></td><td>Colleague</td><td>Open a run before accepting it</td><td>At least ₹50 is shown; the phone is not</td></tr>
+            <tr><td><input type="checkbox" data-check="36" aria-label="Customer: Pay the advance after the mechanic accepts" /></td><td>Customer</td><td>Pay the advance after the mechanic accepts</td><td>The button is there, and disappears once the advance is confirmed</td></tr>
+            <tr><td><input type="checkbox" data-check="37" aria-label="Customer: Cancel after accept without an advance, then look at the booking" /></td><td>Customer</td><td>Cancel after accept without an advance, then look at the booking</td><td>₹99 due with a Pay cancellation charge button</td></tr>
+            <tr><td><input type="checkbox" data-check="38" aria-label="Mechanic: Keep the dashboard open while a customer sends a request" /></td><td>Mechanic</td><td>Keep the dashboard open while a customer sends a request</td><td>It appears at the top within 15 seconds; Accept opens the job</td></tr>
+            <tr><td><input type="checkbox" data-check="39" aria-label="Mechanic: Close the app for 30 minutes, then search as a customer" /></td><td>Mechanic</td><td>Close the app for 30 minutes, then search as a customer</td><td>The mechanic is not listed until the app is opened again</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Chat</th></tr>
+            <tr><td><input type="checkbox" data-check="32" aria-label="Chat: Send text, photo, video, PDF and a voice note" /></td><td>Customer and mechanic</td><td>Send text, photo, video, PDF and a voice note</td><td>They arrive live on both sides; the chat opens at the newest message</td></tr>
+            <tr><td><input type="checkbox" data-check="33" aria-label="Chat: Stay on Home while the mechanic sends a message" /></td><td>Customer</td><td>Stay on Home while the mechanic sends a message</td><td>One alert in the bell; it opens the booking</td></tr>
+        </tbody>
+      </table></div>
+      <p>Short waits for testing: set <code>BOOKING_REQUEST_TIMEOUT_MINUTES=1</code> and <code>PAYMENT_CONFIRM_TIMEOUT_MINUTES=1</code> in <code>backend/.env</code>, restart, and remove them afterwards.</p>
     </section>
 
     <section id="architecture">
@@ -212,6 +465,7 @@ flowchart TB
     M[Mechanic SPA]
     S[Shop owner SPA]
     A[Admin SPA]
+    P[Super admin SPA]
   end
   subgraph edge [Edge]
     N[Nginx optional]
@@ -230,6 +484,7 @@ flowchart TB
   M --> API
   S --> API
   A --> API
+  P --> API
   C --> WS
   M --> WS
   API --> PG
@@ -239,7 +494,7 @@ flowchart TB
       </div>
       <p>
         In local development, <code>USE_SQLITE=true</code> and <code>CHANNEL_INMEMORY=true</code> replace Postgres/Redis.
-        WebSockets for booking status and chat require Redis channel layer in multi-worker production.
+        WebSockets for booking status, chat, and mechanic location require a Redis channel layer in multi-worker production.
       </p>
     </section>
 
@@ -253,12 +508,17 @@ flowchart TB
           <tr>
             <td><strong>Customer</strong></td>
             <td><span class="badge badge-live">Live</span></td>
-            <td>Garage, book service, track booking, chat, pay, reviews, parts search, payment history PDFs</td>
+            <td>Choose bike or car console, garage, book service, cancel with a reason, track booking, chat/media, repair approval, pay, reviews, parts search, payment history PDFs</td>
           </tr>
           <tr>
             <td><strong>Mechanic</strong></td>
             <td><span class="badge badge-live">Live</span></td>
-            <td>Profile (admin-approved), go online, GPS, accept nearby jobs, status updates, estimates, parts search with B2B discounts</td>
+            <td>Profile (admin-approved), <code>serves_bike</code> / <code>serves_car</code>, go online, GPS, accept matching nearby jobs, reject, status updates, repair proposal, estimates, team legs, parts search with B2B discounts</td>
+          </tr>
+          <tr>
+            <td><strong>Workshop colleague</strong></td>
+            <td><span class="badge badge-live">Live</span></td>
+            <td>Accept/decline assigned pickup or return legs, run field steps, record handover proof, share trip, mark availability. Cannot accept customer jobs, estimate, bill, or open booking chat.</td>
           </tr>
           <tr>
             <td><strong>Shop owner</strong></td>
@@ -268,41 +528,94 @@ flowchart TB
           <tr>
             <td><strong>Admin</strong></td>
             <td><span class="badge badge-live">Live</span></td>
-            <td>KPIs, approve mechanics/shops, bookings oversight, reports, coupons, refunds</td>
+            <td>KPIs, approve mechanics/shops, bookings oversight, payment disputes, refunds, reports, coupons, banners</td>
+          </tr>
+          <tr>
+            <td><strong>Super admin</strong></td>
+            <td><span class="badge badge-live">Live</span></td>
+            <td>Platform monitor: overview, activity feed, users, shops, bookings (<code>/super-admin</code>)</td>
           </tr>
         </tbody>
       </table>
     </section>
 
+    <section id="auth">
+      <h2>3.1 Authentication &amp; session</h2>
+      <ol class="steps">
+        <li><strong>Email register</strong> — <code>POST /api/v1/auth/register/</code> creates a <code>customer</code> account. Missing last name is stored as empty. Mechanics then complete <code>POST /api/v1/mechanics/register/</code>; shop owners complete <code>POST /api/v1/parts/shop/onboard/</code>.</li>
+        <li><strong>Email login</strong> — <code>POST /api/v1/auth/login/</code> accepts email or phone and returns JWT access + refresh tokens.</li>
+        <li><strong>OTP (dev)</strong> — <code>POST /api/v1/auth/otp/request/</code> then <code>otp/verify/</code> for a 10-digit Indian mobile number. First-time OTP can create <code>customer</code>, <code>mechanic</code>, or <code>shop_owner</code>.</li>
+        <li><strong>Session</strong> — <code>GET/PATCH /api/v1/auth/me/</code> loads the profile and saves <code>preferred_vertical</code>. Refresh with <code>POST /api/v1/auth/refresh/</code>.</li>
+        <li><strong>Route guard</strong> — Unauthenticated users are sent to <code>/login</code>. Role homes: customer <code>/choose-vertical</code>, mechanic <code>/mechanic</code>, shop <code>/shop</code>, admin <code>/admin</code>, super admin <code>/super-admin</code>.</li>
+      </ol>
+    </section>
+
+    <section id="vertical">
+      <h2>4. Bike and car consoles</h2>
+      <p>
+        One login, two customer consoles. After sign-in a customer without <code>preferred_vertical</code> lands on
+        <code>/choose-vertical</code>. The header can switch <strong>Bike | Car</strong> without logging out.
+        Mechanics only see jobs that match <code>serves_bike</code> or <code>serves_car</code>.
+      </p>
+      <div class="mermaid">
+flowchart TB
+  L[Login / Register] --> C{Choose vertical}
+  C -->|Bike| BD["/bike/dashboard"]
+  C -->|Car| CD["/car/dashboard"]
+  BD --> BG["/bike/bikes"]
+  BD --> BN["/bike/bookings/new"]
+  CD --> CG["/car/cars"]
+  CD --> CN["/car/bookings/new"]
+  BN --> WS["Shared job /bookings/:id"]
+  CN --> WS
+      </div>
+      <table>
+        <thead><tr><th>Area</th><th>Bike</th><th>Car</th></tr></thead>
+        <tbody>
+          <tr><td>Garage</td><td><code>/bike/bikes</code> · <code>/api/v1/bikes/</code></td><td><code>/car/cars</code> · <code>/api/v1/cars/</code></td></tr>
+          <tr><td>Booking</td><td><code>vertical=bike</code>, bike FK</td><td><code>vertical=car</code>, car FK, optional <code>estimated_days</code></td></tr>
+          <tr><td>Nearby</td><td><code>GET /mechanics/nearby/?vertical=bike</code></td><td><code>?vertical=car</code></td></tr>
+          <tr><td>Legacy URLs</td><td colspan="2"><code>/dashboard</code>, <code>/bikes</code>, <code>/bookings/new</code>, <code>/payments</code>, <code>/parts</code> redirect into the chosen vertical</td></tr>
+        </tbody>
+      </table>
+      <p>Preference is saved with <code>PATCH /api/v1/auth/me/</code> <code>preferred_vertical</code>. Markdown: <code>docs/BIKE_CAR_VERTICAL_WORKFLOW.md</code></p>
+    </section>
+
     <section id="customer">
-      <h2>4. Customer workflow</h2>
+      <h2>5. Customer workflow</h2>
       <div class="mermaid">
 flowchart LR
   A[Landing / Register] --> B[Login]
-  B --> C[Dashboard]
-  C --> D[Add bikes]
+  B --> V[Choose bike or car]
+  V --> C[Vertical dashboard]
+  C --> D[Add bike or car]
   C --> E[New booking wizard]
-  E --> F[Pick mechanic]
+  E --> F[Pick matching mechanic]
   F --> G[Booking requested]
-  G --> H[Track and chat]
-  H --> I[Approve estimate / Pay]
+  G --> H[Track chat and media]
+  H --> R[Repair approval]
+  R --> I[Estimate / return / Pay]
   I --> J[Review]
       </div>
       <h3>Detailed steps</h3>
       <ol class="steps">
         <li><strong>Authentication</strong> — Register or sign in at <code>/login</code> or <code>/register</code> (email/password or OTP in dev).</li>
-        <li><strong>My Bikes</strong> — Add registration, brand, model; mark primary bike (<code>/bikes</code>).</li>
-        <li><strong>Book service</strong> — 5-step wizard (<code>/bookings/new</code>): bike → issue &amp; service type → GPS location on map → choose nearby mechanic (ratings/reviews) → confirm.</li>
-        <li><strong>After submit</strong> — Booking status <code>requested</code>; preferred mechanic is notified; customer sees booking on dashboard and <code>/bookings</code>.</li>
-        <li><strong>During job</strong> — Open booking detail: status timeline (WebSocket), map, chat with mechanic, optional “Buy parts nearby” if estimate includes parts.</li>
-        <li><strong>Payment</strong> — Advance (optional while requested) or final via Razorpay; dev mode uses mock order verification.</li>
-        <li><strong>Post-service</strong> — Rate &amp; review mechanic; download invoices from <code>/payments</code> (per-invoice PDF + full history report).</li>
-        <li><strong>Parts</strong> — <code>/parts</code> search by keyword, category, distance/price sort (informational pilot).</li>
+        <li><strong>Vertical</strong> — Choose bike or car; garage and booking lists stay separate.</li>
+        <li><strong>Garage</strong> — Add bikes at <code>/bike/bikes</code> or cars at <code>/car/cars</code>.</li>
+        <li><strong>Book service</strong> — Wizard at <code>/bike/bookings/new</code> or <code>/car/bookings/new</code>: vehicle → issue, service type, optional photos/video/PDF → GPS location → nearby mechanic → confirm. Pickup or workshop visit.</li>
+        <li><strong>After submit</strong> — Status <code>requested</code>. Customer may pay ~30% UPI advance, or <strong>cancel</strong> (<code>POST /bookings/{id}/cancel/</code>). With no answer in 20 minutes the request becomes <code>timed_out</code> and another mechanic can be chosen.</li>
+        <li><strong>During job</strong> — <code>/bookings/:id</code>: timeline, map, chat with attachments; pickup jobs show <strong>Who is coming</strong> and trip share.</li>
+        <li><strong>Repair approval</strong> — At inspection, open <code>/bookings/:id/work-approval</code> and mark each job Do now / Do later. Do later for every job creates an inspection-fee bill.</li>
+        <li><strong>Estimate</strong> — Review final bill at <code>waiting_approval</code>; pickup jobs must save <strong>return option</strong> before final pay.</li>
+        <li><strong>Payment</strong> — UPI to mechanic VPA → <strong>I have paid</strong>; owner confirms within 60 minutes, or the admin decides. Razorpay has API support but no screen yet. Billing: <code>/bookings/:id/billing</code>.</li>
+        <li><strong>Return</strong> — Track doorstep return through <code>return_delivered</code>, or collect at workshop.</li>
+        <li><strong>Post-service</strong> — Rate and review after the vehicle is back (<code>POST /api/v1/reviews/</code>); invoices and history PDF on vertical <code>/payments</code>.</li>
       </ol>
+      <p>Markdown: <code>docs/CUSTOMER_WORKFLOW.md</code></p>
     </section>
 
     <section id="mechanic">
-      <h2>5. Mechanic workflow</h2>
+      <h2>6. Mechanic workflow</h2>
       <div class="mermaid">
 flowchart LR
   A[Login] --> B[Complete profile]
@@ -316,18 +629,345 @@ flowchart LR
       </div>
       <h3>Detailed steps</h3>
       <ol class="steps">
-        <li><strong>Register</strong> as mechanic; complete profile on <code>/mechanic</code> if new.</li>
+        <li><strong>Register</strong> as mechanic; complete profile on <code>/mechanic</code> if new. Set <strong>UPI ID</strong> so customers can pay the workshop VPA.</li>
         <li><strong>Admin approval</strong> — Until approved, cannot go online.</li>
-        <li><strong>Field console</strong> — Toggle <strong>Go Online</strong>; update GPS for accurate nearby job list.</li>
-        <li><strong>Accept jobs</strong> — <code>/mechanic/requests</code>: list + map; Accept → Confirm (not from booking detail while still <code>requested</code>).</li>
+        <li><strong>Field console</strong> — Toggle <strong>Go Online</strong>; update GPS for accurate nearby job list. Location also streams on <code>ws/mechanics/&lt;id&gt;/location/</code>.</li>
+        <li><strong>Accept or reject</strong> — <code>/mechanic/requests</code>: list + map. Accept only if <code>serves_bike</code>/<code>serves_car</code> matches the booking. Reject with a reason: <code>POST /bookings/{id}/reject/</code>. Colleagues receive 403 on accept.</li>
         <li><strong>My Jobs</strong> — <code>/bookings</code> (mechanic view): active assignments.</li>
-        <li><strong>On site</strong> — Booking detail: advance status (On the way → Picked up → In service → Completed), chat, submit labour/parts estimate.</li>
-        <li><strong>Parts</strong> — <code>/parts</code> shows shop prices; mechanics with purchase history at a shop see <strong>discounted</strong> prices per shop rules.</li>
+        <li><strong>On site</strong> — Booking detail or billing: status steps, chat/media, repair proposal, mark <code>repair_finished</code>, then submit the final estimate. Confirm customer UPI after they report payment.</li>
+        <li><strong>Workshop team</strong> — <code>/mechanic/team</code>; assign pickup/return legs on booking (pickup mode only). Path C uses <code>POST /bookings/{id}/self-run-leg/</code>.</li>
+        <li><strong>Parts</strong> — <code>/bike/parts</code> or <code>/car/parts</code> (legacy <code>/parts</code> redirects). Mechanics with purchase history at a shop see <strong>discounted</strong> prices per shop rules.</li>
       </ol>
+      <p>Markdown: <code>docs/MECHANIC_OWNER_WORKFLOW.md</code></p>
+    </section>
+
+    <section id="workshop-run-paths">
+      <h2>6.0 Workshop run paths (solo vs team)</h2>
+      <table>
+        <thead><tr><th>Path</th><th>Condition</th><th>Owner action</th><th>Colleague payout?</th></tr></thead>
+        <tbody>
+          <tr><td><strong>A — Solo</strong></td><td>No workshop team</td><td>Actions only — pickup/return steps</td><td>No</td></tr>
+          <tr><td><strong>B — Delegate</strong></td><td>Colleague available for runs</td><td>Assign leg → accept → mark paid when done</td><td>Yes</td></tr>
+          <tr><td><strong>C — Fallback</strong></td><td>Off today / nobody assignable</td><td><strong>I'll handle pickup/return myself</strong> then Actions</td><td>No for that leg</td></tr>
+        </tbody>
+      </table>
+      <div class="mermaid">
+flowchart TD
+  START[Pickup service accepted] --> HAS{Has team?}
+  HAS -->|No| A[Path A: owner Actions]
+  HAS -->|Yes| AVAIL{Anyone available today?}
+  AVAIL -->|Yes| B[Path B: assign colleague]
+  AVAIL -->|No| C[Path C: self-run-leg]
+  B --> DONE[Handoff completed]
+  C --> A
+  A --> DONE
+      </div>
+      <p>API: <code>POST …/self-run-leg/</code> · Colleague: <code>PATCH …/my-availability/</code> · Markdown: <code>docs/WORKSHOP_RUN_PATHS.md</code></p>
+    </section>
+
+    <section id="workshop-colleague">
+      <h2>6.1 Workshop colleague architecture</h2>
+      <p>
+        Colleagues belong to an <strong>owner workshop</strong>. They run one <strong>leg task</strong> at a time
+        (pickup inbound or return outbound). They do not accept customer bookings, submit estimates, or start return delivery.
+      </p>
+      <h3>Two layers</h3>
+      <table>
+        <thead><tr><th>Layer</th><th>Terminal status</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td>Customer <strong>booking</strong></td><td><code>closed</code></td><td>Full job done (repair, pay, optional return)</td></tr>
+          <tr><td>Colleague <strong>leg task</strong></td><td><code>completed</code> (UI: task closed)</td><td>Handoff to owner or customer — colleague is done</td></tr>
+        </tbody>
+      </table>
+      <h3>Leg task state machine</h3>
+      <div class="mermaid">
+flowchart LR
+  O[Owner assign-leg] --> P[pending - leg request]
+  P -->|colleague accept| A[active]
+  P -->|decline| X[cancelled]
+  A --> F[Field booking statuses]
+  F --> C[completed - colleague closed]
+      </div>
+      <div class="mermaid">
+flowchart TB
+  O[Owner mechanic] --> T["Team page - add colleague"]
+  O --> R[Leg request on booking]
+  R --> C[Colleague accept or decline]
+  C --> D[My runs dashboard]
+  C --> E[Mark leg status + share trip]
+  O --> G[Estimate + UPI + booking closed]
+      </div>
+      <h3>What colleagues see (not full booking status)</h3>
+      <table>
+        <thead><tr><th>Inbound run</th><th>Return run</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Go to customer → Pick up bike → Bring to workshop → Hand off</td>
+            <td>Collect at workshop → Go to customer → Hand bike to customer</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="text-sm">Colleagues see the customer's name, the problem and its photos. The phone number is sent only while their run is <code>active</code>: not before they accept, and not after they finish. Hidden from colleagues: in service, estimate, paid, closed, billing, full timeline and chat.</p>
+      <table>
+        <thead><tr><th>Leg</th><th>Handoff (task completed)</th></tr></thead>
+        <tbody>
+          <tr><td>Pickup inbound</td><td>After “Hand off at workshop” (booking <code>in_service</code>)</td></tr>
+          <tr><td>Return outbound</td><td>After “Hand bike to customer” (<code>return_delivered</code>)</td></tr>
+        </tbody>
+      </table>
+      <p>API: <code>POST …/respond-leg/</code> · Markdown: <code>docs/WORKSHOP_COLLEAGUE_WORKFLOW.md</code></p>
+    </section>
+
+    <section id="colleague-earnings">
+      <h2>6.1b Colleague jobs &amp; owner payout</h2>
+      <p>
+        On run complete, <code>payout_amount</code> is calculated (50% of that trip's fee, at least ₹50 per run). The <strong>owner</strong> pays the colleague in the app
+        (<code>POST …/confirm-leg-payout/</code>). Colleague earnings count only <strong>paid</strong> legs.
+      </p>
+      <div class="mermaid">
+flowchart LR
+  C[Run completed] --> A[payout_amount set]
+  A --> O[Owner Mark paid to colleague]
+  O --> E[Colleague total_earnings]
+      </div>
+      <table>
+        <thead><tr><th>Role</th><th>UI</th></tr></thead>
+        <tbody>
+          <tr><td>Colleague</td><td>Run screen only · awaiting pay vs paid on dashboard</td></tr>
+          <tr><td>Owner</td><td>Workshop runs → completed leg → <strong>Mark paid to colleague</strong></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="pickup-inbound">
+      <h2>6.2 Pickup inbound (mechanic comes to you)</h2>
+      <p>Only when <code>service_mode=pickup</code>. Workshop visit skips vehicle pickup legs.</p>
+      <h3>End-to-end booking (customer view)</h3>
+      <div class="mermaid">
+flowchart LR
+  REQ[requested] --> ACC[accepted]
+  ACC --> OTW[on_the_way]
+  OTW --> PU[vehicle_picked_up]
+  PU --> TWS[on_the_way_to_workshop]
+  TWS --> INS[in_service]
+  INS --> DOTS[… service + pay + return …]
+  DOTS --> CL[closed]
+      </div>
+      <h3>Colleague pickup run (labels only)</h3>
+      <div class="mermaid">
+flowchart LR
+  R[Accept run] --> S1[Go to customer]
+  S1 --> S2[Pick up bike]
+  S2 --> S3[Bring to workshop]
+  S3 --> S4[Hand off]
+  S4 --> TC[Task completed + payout]
+      </div>
+      <ol class="steps">
+        <li>Pickup needs handover proof (2 photos, odometer, fuel level, customer OTP) before <code>vehicle_picked_up</code>.</li>
+        <li>Customer <code>requested</code> → owner <strong>accepts</strong> → pickup fee (workshop → customer, ₹4/km road distance via OSRM, straight-line fallback, at least ₹50).</li>
+        <li>Owner <strong>Assign pickup</strong> → colleague leg <code>pending</code> → colleague <strong>Accept task</strong> (<code>POST …/assign-leg/</code>, <code>POST …/respond-leg/</code>).</li>
+        <li>Runner marks <strong>on the way</strong> → <strong>Share trip</strong> (<code>POST …/share-trip/</code>); customer sees <code>field_runner</code> and <strong>Track on Google Maps</strong>.</li>
+        <li>At workshop <strong>in service</strong> → leg <code>completed</code> for colleague; owner continues estimate and billing.</li>
+        <li>Booking <code>closed</code> only after full job (see §6.3–6.6), not when colleague finishes pickup.</li>
+      </ol>
+      <p>Markdown: <code>docs/LOGISTICS_WORKFLOW.md</code></p>
+    </section>
+
+    <section id="return-delivery">
+      <h2>6.3 Return delivery — choose before pay, execute after pay</h2>
+      <div class="callout">
+        <strong>Before final payment (pickup jobs):</strong> customer locks return type on booking detail or
+        <code>/bookings/:id/billing</code> — collect at workshop <em>or</em> doorstep delivery (original pickup address or custom address).
+        Return journey fee is calculated and shown in the <strong>Final bill breakdown</strong>. Final UPI is blocked until saved (UI + API).
+      </div>
+      <h3>Colleague return run (labels only)</h3>
+      <div class="mermaid">
+flowchart LR
+  R[Accept run] --> S1[Collect at workshop]
+  S1 --> S2[Go to customer]
+  S2 --> S3[Hand bike to customer]
+  S3 --> TC[Task completed + payout]
+      </div>
+      <p>Customer must choose return option before final pay. Doorstep return uses the chain below.</p>
+      <div class="mermaid">
+flowchart LR
+  P[paid] --> R[return_from_workshop]
+  R --> W[return_on_the_way]
+  W --> H[return_delivered]
+  H --> C[closed]
+      </div>
+      <p>Collect at workshop: <code>paid</code> → owner <strong>Mark closed</strong> (skip return statuses).</p>
+      <ol class="steps">
+        <li>Customer saves return option → <code>drop_fee</code> updates <code>total_amount</code> / <code>amount_due</code>.</li>
+        <li>Customer pays final UPI; owner confirms → <code>paid</code> (pickup jobs stay <code>paid</code> — no auto-close).</li>
+        <li>Owner notified with return type; <strong>Return plan</strong> card on booking shows next steps.</li>
+        <li><strong>Workshop pickup:</strong> customer collects; owner <strong>Mark closed</strong>.</li>
+        <li><strong>Doorstep return:</strong> owner <strong>Start return delivery</strong> → <code>return_from_workshop</code> → assign colleague or self-run.</li>
+        <li><code>return_on_the_way</code> + share trip to drop address → handover proof and OTP → <code>return_delivered</code> → owner <code>closed</code>.</li>
+      </ol>
+      <p>Markdown: <code>docs/RETURN_DELIVERY_WORKFLOW.md</code></p>
+    </section>
+
+    <section id="repair-approval">
+      <h2>6.3b Repair approval (inspection list)</h2>
+      <p>Between <strong>In service</strong> and <strong>Bill approval</strong>. Mechanic proposes jobs; customer approves a subset. Once a repair is approved, the owner does the work and marks it finished. If every job is deferred, an inspection-fee bill is created instead.</p>
+      <div class="mermaid">
+flowchart LR
+  INS[in_service] --> PROP[repair-proposal]
+  PROP --> AR[awaiting_repair_approval]
+  AR --> DEC[decide-repairs]
+  DEC -->|some approved| INS2[in_service - do approved work]
+  DEC -->|all deferred| WA
+  INS2 --> RF[repair_finished]
+  RF --> EST[final estimate]
+  EST --> WA[waiting_approval]
+      </div>
+      <p>Page: <code>/bookings/:id/work-approval</code> · Customer <strong>notification</strong> when mechanic sends list.</p>
+      <p>API: <code>POST /bookings/{id}/repair-proposal/</code> · <code>POST /bookings/{id}/decide-repairs/</code> · then status <code>repair_finished</code>.</p>
+      <p>Logic: at least one repair must be approved before <code>repair_finished</code>; deferring all goes straight to <code>waiting_approval</code> with the inspection fee. The final estimate is allowed only from <code>repair_finished</code> (or later bill statuses). Submitting from <code>in_service</code> returns 400.</p>
+      <p>Work types include <code>oil_change</code>, <code>chain_sprocket</code>, <code>brake_shoes</code>, <code>clutch_plates</code>, filters, <code>spark_plug</code>, <code>battery</code>, <code>custom</code>.</p>
+      <p><code>docs/WORK_REPAIR_APPROVAL.md</code></p>
+    </section>
+
+    <section id="billing-estimate">
+      <h2>6.4 Billing, final breakdown, estimate &amp; UPI</h2>
+      <p>
+        <strong>One bill</strong> in the API (<code>total_amount</code>, <code>amount_due</code>). Stepper labels
+        <em>Bill approval</em> (<code>waiting_approval</code>) and <em>Payment pending</em> (<code>payment_pending</code>)
+        show the same breakdown — customer reviews first, then pays <code>amount_due</code>.
+      </p>
+      <div class="mermaid">
+flowchart TD
+  RA[Repair approval - work-approval page] --> INS[in_service - approved work]
+  INS --> EST[Owner sends bill from approved work]
+  EST -->|above approved| ASK[Customer accepts first]
+  ASK --> W
+  EST -->|within approved| W[waiting_approval / Bill approval]
+  W --> RP[Customer: return preference - pickup only]
+  RP --> BD[Final bill breakdown card]
+  BD --> ADJ[Owner optional adjust-bill]
+  ADJ --> FP[Customer final UPI]
+  FP --> R[Customer: I have paid]
+  R --> O[Owner confirm UPI]
+  O --> PAID[paid]
+  PAID --> PLAN[Return plan card + notification]
+  PLAN --> WS[Workshop pickup: Mark closed]
+  PLAN --> DR[Doorstep: Start return delivery]
+      </div>
+
+      <h3 id="final-bill-breakdown">Final bill breakdown (highlighted UI)</h3>
+      <div class="callout">
+        Shown on <code>/bookings/:id</code> and <code>/bookings/:id/billing</code> when status is
+        <code>waiting_approval</code>, <code>payment_pending</code>, or <code>paid</code>.
+      </div>
+      <table>
+        <thead><tr><th>Section</th><th>What it includes</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Logistics</strong></td><td>Pickup fee (workshop → customer, km × ₹/km); return delivery fee (0 if collect at workshop)</td></tr>
+          <tr><td><strong>Labour</strong></td><td>Estimate lines from customer-<strong>approved</strong> repair work</td></tr>
+          <tr><td><strong>Parts &amp; spares</strong></td><td>Part line items on the estimate</td></tr>
+          <tr><td><strong>Repair approval reference</strong></td><td>Deferred jobs marked “not on this bill”</td></tr>
+          <tr><td><strong>Totals</strong></td><td>Subtotal → GST % → platform fee % → discount → advance paid (or total paid) → <strong>amount due</strong></td></tr>
+          <tr><td><strong>Return type banner</strong></td><td>Locked choice: workshop pickup vs doorstep return (required before pay on pickup)</td></tr>
+        </tbody>
+      </table>
+      <p>Colleague leg payout (owner → colleague) is <strong>not</strong> on the customer bill — customer pays one pickup + one return fee; internal payout is 50% of the trip fee, at least ₹50 per run, which the ₹50 minimum trip fee covers (see colleague earnings).</p>
+
+      <h3>Return options (customer, before final pay)</h3>
+      <table>
+        <thead><tr><th>drop_mode</th><th>Meaning</th><th>Drop fee</th></tr></thead>
+        <tbody>
+          <tr><td><code>workshop_pickup</code></td><td>Customer collects at workshop</td><td>₹0</td></tr>
+          <tr><td><code>return_to_pickup</code></td><td>Runner delivers to original pickup address</td><td>Workshop → pickup pin, road km × rate</td></tr>
+          <tr><td><code>return_to_custom</code></td><td>Deliver to another address (map + contact)</td><td>Workshop → drop pin, road km × rate</td></tr>
+        </tbody>
+      </table>
+      <p>API: <code>POST /api/v1/bookings/{id}/return-preference/</code> · Final UPI blocked without <code>drop_mode</code> on pickup (<code>assert_final_payment_ready</code>).</p>
+
+      <h3>Owner edit final amounts</h3>
+      <p>While <code>in_service</code>, <code>repair_finished</code>, <code>waiting_approval</code>, or <code>payment_pending</code> (before customer has paid):</p>
+      <pre>POST /api/v1/bookings/{id}/adjust-bill/
+{
+  "items": [{ "item_type": "labour|part|other", "description": "...", "quantity": 1, "unit_price": "499.00" }],
+  "pickup_fee": "120.00",
+  "drop_fee": "80.00",
+  "discount_amount": "0"
+}</pre>
+      <p>UI: <strong>Owner — edit final bill</strong> on billing page. Totals recalculate server-side (GST + platform on subtotal including logistics).</p>
+
+      <table>
+        <thead><tr><th>UI</th><th>Route</th><th>Who</th></tr></thead>
+        <tbody>
+          <tr><td>Final bill breakdown</td><td><code>/bookings/:id</code>, <code>/bookings/:id/billing</code></td><td>Everyone (pre/post pay)</td></tr>
+          <tr><td>Return preference</td><td>Same (above breakdown for customer)</td><td>Customer, before final pay</td></tr>
+          <tr><td>Owner bill editor</td><td>Billing tab</td><td>Owner mechanic</td></tr>
+          <tr><td>Return plan after pay</td><td>Booking detail</td><td>Customer + owner</td></tr>
+          <tr><td>Pay advance</td><td>Actions</td><td>Customer, once, from <code>requested</code> until the final bill</td></tr>
+          <tr><td>Pay final</td><td>Actions / billing</td><td>Customer, after return option + breakdown</td></tr>
+          <tr><td>Confirm UPI</td><td>Actions / billing</td><td>Owner after customer reported</td></tr>
+          <tr><td>Submit estimate</td><td>Billing</td><td>Owner from <code>repair_finished</code> → <code>waiting_approval</code></td></tr>
+          <tr><td>Repair approval</td><td><code>/bookings/:id/work-approval</code></td><td>Before estimate (see §6.3b)</td></tr>
+        </tbody>
+      </table>
+      <h3>Owner edit phases (same API, no new statuses)</h3>
+      <table>
+        <thead><tr><th>Phase</th><th>Status</th><th>adjust-bill</th><th>Customer notified</th></tr></thead>
+        <tbody>
+          <tr><td>Before send</td><td><code>in_service</code>, <code>repair_finished</code></td><td>Yes</td><td>No (until estimate submitted)</td></tr>
+          <tr><td>After send, before pay</td><td><code>waiting_approval</code>, <code>payment_pending</code></td><td>Yes</td><td>Yes — “Bill updated” if lower; “Bill changed” if higher or an item is added, and payment waits for <code>POST …/approve-bill/</code></td></tr>
+          <tr><td>After pay</td><td><code>paid</code>+</td><td>No</td><td>—</td></tr>
+        </tbody>
+      </table>
+      <p>Virtual job stepper step <strong>Delivery method</strong> appears on pickup bookings between Bill approval and Payment pending.</p>
+      <p>Markdown: <code>docs/BILLING_ESTIMATE_PAYMENTS.md</code> · <code>docs/WORKFLOW_BILLING_JOURNEY.md</code></p>
+    </section>
+
+    <section id="chat-media">
+      <h2>6.5 Chat, booking media, cancel and reject</h2>
+      <h3>Booking issue media</h3>
+      <p>Customers can attach up to <strong>8</strong> files on a booking: images/PDF ≤ 10 MB, video ≤ 25 MB, total ≤ 50 MB. Upload: <code>POST /bookings/{id}/upload_media/</code>. View and download: <code>GET /bookings/{id}/media/{media_id}/download/</code> with sign-in; <code>/media/</code> does not serve booking photos, chat files, mechanic documents or invoices. iPhone <code>.MOV</code> and <code>.HEIC</code> are accepted; if a browser cannot show one, use Download.</p>
+      <h3>Chat</h3>
+      <table>
+        <thead><tr><th>Type</th><th>Limit</th><th>How</th></tr></thead>
+        <tbody>
+          <tr><td>Text</td><td>—</td><td>HTTP POST or WebSocket</td></tr>
+          <tr><td>Image</td><td>10 MB</td><td>HTTP multipart</td></tr>
+          <tr><td>Video</td><td>25 MB</td><td>HTTP multipart</td></tr>
+          <tr><td>PDF / documents</td><td>10 MB</td><td>PDF, DOC, XLS, TXT</td></tr>
+          <tr><td>Voice note</td><td>5 MB, ≤ 3 min</td><td>Record then send</td></tr>
+        </tbody>
+      </table>
+      <p>Access: customer, assigned workshop owner, admin. Colleagues cannot open booking chat. History <code>GET /api/v1/chat/{booking_id}/</code> returns the newest 200 messages; add <code>?before=&lt;message id&gt;</code> for older ones. A message alerts the other side once per booking until they open the chat. Attachments: <code>GET /api/v1/chat/{booking_id}/messages/{message_id}/download/</code>. WebSocket chat is text-only; files go over HTTP then broadcast.</p>
+      <h3>Cancel and reject</h3>
+      <ul class="compact">
+        <li>While <code>requested</code>: the customer may cancel free of charge; the mechanic may reject with a reason.</li>
+        <li>After accept: the customer or mechanic may cancel with a reason. The customer pays ₹99, shown before confirming; the mechanic's cancel is free for the customer. If the vehicle was already picked up, the trips and approved work are added. <code>GET /bookings/{id}/cancel-quote/</code> gives the same figures.</li>
+        <li>After pickup: the job stays open until the vehicle is returned with handover proof, then closes as <code>cancelled</code>.</li>
+        <li>From payment onwards, cancel is refused.</li>
+      </ul>
+      <p>Markdown: <code>docs/CHAT_MEDIA.md</code></p>
+    </section>
+
+    <section id="sample-walkthrough">
+      <h2>6.6 Sample project walkthrough (demo data)</h2>
+      <p>After <code>python manage.py seed_data</code> and <code>seed_mechanic_colleague</code>:</p>
+      <table>
+        <thead><tr><th>Step</th><th>Actor</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Customer</td><td>Login <code>customer@demo.com</code> → choose Bike → Book pickup service → pick <code>mechanic@demo.com</code></td></tr>
+          <tr><td>2</td><td>Owner</td><td>Accept on <code>/mechanic/requests</code></td></tr>
+          <tr><td>3</td><td>Owner</td><td>Assign pickup leg to <code>colleague@demo.com</code> (leg request)</td></tr>
+          <tr><td>4</td><td>Colleague</td><td>Accept task → inbound status steps + Share trip → task completed at in service</td></tr>
+          <tr><td>5</td><td>Owner</td><td>Repair approval → complete work → submit estimate (or adjust-bill)</td></tr>
+          <tr><td>6</td><td>Customer</td><td>Review <strong>final bill breakdown</strong> → return option → pay final → I have paid</td></tr>
+          <tr><td>7</td><td>Owner</td><td>Confirm UPI → follow <strong>return plan</strong> (collect at workshop or start return leg) → closed</td></tr>
+        </tbody>
+      </table>
+      <p>Index of all markdown docs: <code>docs/WORKFLOW_INDEX.md</code></p>
     </section>
 
     <section id="shop">
-      <h2>6. Shop owner workflow</h2>
+      <h2>7. Shop owner workflow</h2>
       <div class="mermaid">
 flowchart LR
   A[Register shop_owner] --> B[Onboard shop]
@@ -342,18 +982,20 @@ flowchart LR
       <h3>Portal tabs (<code>/shop</code>)</h3>
       <ul class="compact">
         <li><strong>Overview</strong> — SKU count, sales recorded.</li>
-        <li><strong>Stock &amp; CSV import</strong> — Upload CSV/Excel/PDF/image → review → submit. See <a href="#shop-inventory">§6.1 SKU import</a>.</li>
+        <li><strong>Stock &amp; CSV import</strong> — Upload CSV/Excel/PDF/image → review → submit. See <a href="#shop-inventory">§7.1 SKU import</a>.</li>
         <li><strong>Mechanic discounts</strong> — Rules: min visits, min spend, % off (all mechanics or one mechanic).</li>
         <li><strong>Record sale</strong> — Select mechanic + line items; decrements stock; builds history for discount engine.</li>
       </ul>
       <p>
-        APIs live under <code>/api/v1/parts/shop/*</code>. Admin approves via Django admin or
-        <code>POST /api/v1/parts/shop/owners/&lt;id&gt;/approve/</code>.
+        APIs live under <code>/api/v1/parts/shop/*</code> (<code>shop/me/</code>, <code>shop/onboard/</code>, stock, discounts, sales).
+        Admin approves or rejects via Django admin or
+        <code>POST /api/v1/parts/shop/owners/&lt;id&gt;/approve/</code> with <code>approve: true|false</code> and optional <code>reason</code>.
+        Unapproved shops cannot manage inventory.
       </p>
     </section>
 
     <section id="shop-inventory">
-      <h2>6.1 Shop SKU import workflow (updated)</h2>
+      <h2>7.1 Shop SKU import workflow</h2>
       <p>
         Approved shop owners manage a <strong>private SKU catalog</strong> per shop. Data is not visible to other shops.
         After submit, SKUs are synced into <strong>catalog-linked stock</strong> so mechanics can find them via parts search.
@@ -448,137 +1090,140 @@ flowchart TD
     </section>
 
     <section id="admin">
-      <h2>7. Admin workflow</h2>
+      <h2>8. Admin workflow</h2>
       <ol class="steps">
         <li>Sign in → <code>/admin</code> dashboard (KPIs, analytics).</li>
         <li><strong>Mechanics</strong> — <code>/admin/mechanics</code>: approve/reject/suspend profiles.</li>
         <li><strong>Bookings</strong> — Global list via <code>/bookings</code> (admin role).</li>
         <li><strong>Django admin</strong> — Parts catalog, shops, stock, shop owners, users, coupons.</li>
         <li><strong>Reports</strong> — KPI and analytics APIs; CSV export where configured.</li>
-        <li><strong>Payments</strong> — Refund endpoint for captured payments (admin role).</li>
+        <li><strong>Disputes and refunds</strong> — <code>/admin/disputes</code>: confirm or reject unconfirmed UPI payments, and refund a customer when the workshop did not.</li>
+        <li><strong>Shops</strong> — Approve or reject shop owners; inspect platform inventory at <code>/parts/admin/inventory/</code>.</li>
+        <li><strong>Banners / GST</strong> — Admin can create, edit, and delete banners; GST and platform fee come from <code>/api/v1/admin/config/</code>.</li>
       </ol>
+    </section>
+
+    <section id="super-admin">
+      <h2>8.1 Super admin workflow</h2>
+      <ol class="steps">
+        <li>Sign in as <code>superadmin@bikeservice.chennai</code> → <code>/super-admin</code>.</li>
+        <li><strong>Overview</strong> — users by role, bookings today/week, revenue, pending approvals.</li>
+        <li><strong>Activity</strong> — booking created and status-change feed.</li>
+        <li><strong>Users / shops / bookings</strong> — platform-wide lists with filters.</li>
+      </ol>
+      <p>APIs: <code>/api/v1/reports/super-admin/overview|activity|users|shops|bookings/</code>. Customers and mechanics receive 403.</p>
     </section>
 
     <section id="booking-states">
-      <h2>8. Booking status state machine</h2>
-      <p>Canonical flow (happy path):</p>
-      <pre>Requested → Accepted → On The Way → Vehicle Picked Up → In Service
-  → Waiting for Customer Approval → Completed → Payment Pending → Paid → Closed</pre>
-      <p>Alternate terminals: <code>rejected</code>, <code>cancelled</code>.</p>
-      <table>
-        <thead><tr><th>Status</th><th>Typical actor</th><th>Meaning</th></tr></thead>
-        <tbody>
-          <tr><td>requested</td><td>Customer</td><td>Job created; waiting for mechanic accept</td></tr>
-          <tr><td>accepted</td><td>Mechanic</td><td>Mechanic assigned and committed</td></tr>
-          <tr><td>on_the_way … in_service</td><td>Mechanic</td><td>Field progress updates</td></tr>
-          <tr><td>waiting_approval</td><td>Customer</td><td>Estimate sent; customer may approve/pay</td></tr>
-          <tr><td>payment_pending / paid / closed</td><td>Customer + system</td><td>Settlement and closure</td></tr>
-        </tbody>
-      </table>
+      <h2>9. Booking status state machine</h2>
+      <h3>Workshop visit (customer comes to shop)</h3>
+      <pre>requested → accepted → on_the_way → in_service → awaiting_repair_approval → in_service → repair_finished → waiting_approval → payment_pending → paid → closed</pre>
+      <p>Workshop visit skips vehicle pickup legs. After <code>paid</code>, owner marks <code>closed</code>.</p>
+      <h3>Pickup — inbound to workshop</h3>
+      <pre>accepted → on_the_way → vehicle_picked_up → on_the_way_to_workshop → in_service</pre>
+      <h3>Service, repair approval &amp; payment (all modes)</h3>
+      <pre>in_service → awaiting_repair_approval → in_service → repair_finished → waiting_approval → payment_pending → paid</pre>
+      <p>Customer may send the job back to <code>in_service</code> from <code>waiting_approval</code> if the bill needs revision. Status <code>completed</code> is rewritten to <code>payment_pending</code>.</p>
+      <h3>Pickup — return type chosen before pay; execution after pay</h3>
+      <pre>Doorstep return: paid → return_from_workshop → return_on_the_way → return_delivered → closed
+Collect at workshop: paid → closed (owner marks when handed over)</pre>
+      <p>Pickup bookings do not auto-close on payment. Terminals: <code>rejected</code>, <code>timed_out</code>, <code>cancelled</code>, <code>closed</code>.</p>
+      <p>Mechanic reject is allowed from <code>requested</code>. Cancel rules are in <a href="#chat-media">§6.5</a>. A raised bill moves <code>payment_pending</code> back to <code>waiting_approval</code>. Logistics fees use OSRM road km at ₹4/km (at least ₹50 per trip) when available, with straight-line fallback. Geo helpers: <code>GET /api/v1/geo/reverse/</code> and <code>GET /api/v1/geo/route/</code>.</p>
     </section>
 
     <section id="payments">
-      <h2>9. Payments &amp; invoices</h2>
+      <h2>10. Payments</h2>
       <ol class="steps">
-        <li>Customer triggers pay on booking (advance or final).</li>
-        <li>Backend creates Razorpay order (or <code>order_dev_*</code> without keys).</li>
-        <li>Frontend checkout or dev auto-verify → <code>POST /api/v1/payments/verify/</code>.</li>
-        <li>Booking amounts updated; status may transition to paid/closed.</li>
-        <li>PDF tax invoice generated (ReportLab); download via <code>GET /api/v1/payments/&lt;id&gt;/invoice/</code>.</li>
-        <li>Payment history report: <code>GET /api/v1/payments/history/report/</code>.</li>
+        <li><strong>Advance</strong> — Optional, once, from <code>requested</code> until the final bill; UPI init/report/confirm updates <code>advance_paid</code> only.</li>
+        <li><strong>Final</strong> — After estimate + return option (pickup) + breakdown review; blocked until <code>drop_mode</code> is saved on pickup jobs; moves to <code>paid</code> on owner confirm.</li>
+        <li><strong>UPI pending</strong> — <code>GET /api/v1/payments/upi/pending/</code> restores an in-progress payment.</li>
+        <li><strong>Razorpay</strong> — Optional card flow: <code>create-order</code> + <code>verify</code> when keys exist. Without keys, orders are refused unless <code>ALLOW_TEST_PAYMENTS=true</code> on a test server.</li>
+        <li><strong>Dispute</strong> — Opens when the owner does not confirm a reported UPI payment within 60 minutes: <code>/payments/disputes/</code>.</li>
+        <li><strong>Advance refund</strong> — <code>/payments/refunds/{id}/sent/</code>, <code>received/</code>, <code>not-received/</code> and <code>admin/</code>.</li>
+        <li><strong>Invoices</strong> — PDF on capture: <code>GET /api/v1/payments/&lt;id&gt;/invoice/</code>; history report <code>/payments/history/report/</code>.</li>
+        <li><strong>Admin</strong> — Refund captured payments; create coupons.</li>
       </ol>
+      <p>See <a href="#billing-estimate">§6.4 Billing &amp; estimate</a> and <code>docs/BILLING_ESTIMATE_PAYMENTS.md</code>.</p>
     </section>
 
     <section id="parts">
-      <h2>10. Parts marketplace (pilot)</h2>
+      <h2>11. Parts marketplace (pilot)</h2>
       <table>
         <thead><tr><th>Actor</th><th>Action</th><th>Endpoint / UI</th></tr></thead>
         <tbody>
-          <tr><td>Anyone authenticated</td><td>Search parts near lat/lng</td><td><code>GET /parts/search/</code>, <code>/parts</code></td></tr>
+          <tr><td>Anyone authenticated</td><td>Search parts near lat/lng</td><td><code>GET /parts/search/</code>, <code>/bike/parts</code> or <code>/car/parts</code></td></tr>
           <tr><td>Customer</td><td>Suggestions from booking estimate</td><td><code>/parts/bookings/&lt;id&gt;/suggestions/</code></td></tr>
           <tr><td>Mechanic</td><td>Search with B2B discount pricing</td><td>Same search API (role-aware)</td></tr>
-          <tr><td>Shop owner</td><td>SKU import, stock, rules, sales</td><td><code>/parts/shop/inventory/*</code>, <code>/parts/shop/stock/</code>, UI <code>/shop?tab=stock</code></td></tr>
+          <tr><td>Shop owner</td><td>SKU import, stock, rules, sales, walk-in sales</td><td><code>/parts/shop/inventory/*</code>, <code>/parts/shop/stock/</code>, <code>/parts/shop/sales/</code>, UI <code>/shop?tab=stock</code></td></tr>
         </tbody>
       </table>
       <p>Flag <code>PARTS_MARKETPLACE_ENABLED=True</code> can notify customers when estimates include parts (in-app only).</p>
     </section>
 
     <section id="realtime">
-      <h2>11. Real-time &amp; notifications</h2>
+      <h2>12. Real-time &amp; notifications</h2>
       <table>
         <thead><tr><th>Channel</th><th>URL</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td>WebSocket</td><td><code>ws://host/ws/bookings/&lt;id&gt;/</code></td><td>Booking status updates on detail page</td></tr>
-          <tr><td>WebSocket</td><td><code>ws://host/ws/chat/&lt;booking_id&gt;/</code></td><td>Per-booking chat (REST fallback for history)</td></tr>
-          <tr><td>HTTP poll</td><td><code>GET /notifications/</code></td><td>In-app notification list (60s poll in shell)</td></tr>
+          <tr><td>WebSocket</td><td><code>ws://host/ws/bookings/&lt;id&gt;/</code></td><td>Booking status and mechanic location pings on the detail page</td></tr>
+          <tr><td>WebSocket</td><td><code>ws://host/ws/chat/&lt;booking_id&gt;/</code></td><td>Per-booking chat text (REST for history and attachments). Customer, workshop owner and admin only</td></tr>
+          <tr><td>WebSocket</td><td><code>ws://host/ws/mechanics/&lt;id&gt;/location/</code></td><td>Live mechanic GPS for that mechanic, admins and customers with a running job there</td></tr>
+          <tr><td colspan="3">All WebSockets need sign-in: the browser sends the JWT as a subprotocol (<code>["jwt", token]</code>), never in the URL.</td></tr>
+          <tr><td>HTTP poll</td><td><code>GET /notifications/</code></td><td>In-app notification list (30s poll in the shell); mark read with <code>POST /notifications/&lt;id&gt;/read/</code>. Repair-approval alerts open <code>/bookings/:id/work-approval</code>.</td></tr>
+          <tr><td>HTTP</td><td><code>GET /notifications/banners/</code></td><td>Public active banners; admin can create/edit</td></tr>
         </tbody>
       </table>
     </section>
 
     <section id="api">
-      <h2>12. API surface (summary)</h2>
+      <h2>13. API surface (summary)</h2>
       <table>
         <thead><tr><th>Prefix</th><th>Module</th></tr></thead>
         <tbody>
-          <tr><td><code>/api/v1/auth/</code></td><td>Login, register, OTP, refresh, me</td></tr>
-          <tr><td><code>/api/v1/bikes/</code></td><td>Customer garage CRUD</td></tr>
-          <tr><td><code>/api/v1/bookings/</code></td><td>CRUD, accept, status, estimates, nearby-requests</td></tr>
-          <tr><td><code>/api/v1/mechanics/</code></td><td>Profile, nearby, location, availability, admin approve</td></tr>
-          <tr><td><code>/api/v1/payments/</code></td><td>Orders, verify, history, invoice PDF, refunds</td></tr>
-          <tr><td><code>/api/v1/chat/</code></td><td>Booking messages</td></tr>
-          <tr><td><code>/api/v1/reviews/</code></td><td>Post review, list by mechanic</td></tr>
-          <tr><td><code>/api/v1/parts/</code></td><td>Search, categories, shop portal, booking suggestions</td></tr>
-          <tr><td><code>/api/v1/reports/</code></td><td>Admin KPIs &amp; analytics</td></tr>
-          <tr><td><code>/api/v1/notifications/</code></td><td>List, mark read</td></tr>
+          <tr><td><code>/api/v1/health/</code></td><td>Liveness ping</td></tr>
+          <tr><td><code>/api/v1/auth/</code></td><td>Login, register, OTP, refresh, me, admin user list</td></tr>
+          <tr><td><code>/api/v1/bikes/</code></td><td>Customer bike garage CRUD</td></tr>
+          <tr><td><code>/api/v1/cars/</code></td><td>Customer car garage CRUD</td></tr>
+          <tr><td><code>/api/v1/mechanics/</code></td><td>Register, me, availability, location, nearby, categories, team, workshop context</td></tr>
+          <tr><td><code>/api/v1/bookings/</code></td><td>CRUD, price-preview, accept, reject, cancel, status, handover, media, estimate, adjust-bill, approve-bill, repair-proposal, decide-repairs, return-preference, start-return-trip, share-trip, assign/respond/self-run/payout legs, nearby-requests</td></tr>
+          <tr><td><code>/api/v1/payments/</code></td><td>UPI init/report/confirm/pending, Razorpay create-order/verify, history, invoice, refund, refunds, disputes, coupons</td></tr>
+          <tr><td><code>/api/v1/chat/</code></td><td>History, send text/file, attachment download</td></tr>
+          <tr><td><code>/api/v1/notifications/</code></td><td>List, mark read, banners</td></tr>
+          <tr><td><code>/api/v1/reviews/</code></td><td>Create review, mechanic reviews</td></tr>
+          <tr><td><code>/api/v1/reports/</code></td><td>KPIs, analytics, CSV export, super-admin lists</td></tr>
+          <tr><td><code>/api/v1/parts/</code></td><td>Categories, search, shop portal, inventory import, sales, admin inventory</td></tr>
+          <tr><td><code>/api/v1/geo/</code></td><td>Reverse geocode and driving route</td></tr>
+          <tr><td><code>/api/v1/admin/</code></td><td>Overview and GST/platform config</td></tr>
         </tbody>
       </table>
     </section>
 
     <section id="run">
-      <h2>13. How to run the project (Windows)</h2>
+      <h2>14. How to run the project (Windows)</h2>
+      <h3>One command</h3>
+      <pre>cd C:\Bike_Service_APP
+.\scripts\start-dev.ps1
+# optional local OSRM:
+.\scripts\start-dev.ps1 -WithOsrm</pre>
       <h3>Backend (PowerShell)</h3>
       <pre>cd C:\Bike_Service_APP\backend
-.\.venv\Scripts\Activate.ps1
-$env:USE_SQLITE = "true"
-$env:CHANNEL_INMEMORY = "true"
-python manage.py migrate
-python manage.py seed_data
-python manage.py seed_shop_owner
-python manage.py runserver</pre>
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py seed_data
+.\.venv\Scripts\python.exe manage.py seed_mechanic_colleague
+.\.venv\Scripts\python.exe manage.py seed_tambaram_mechanics
+.\.venv\Scripts\python.exe manage.py runserver</pre>
       <h3>Frontend</h3>
       <pre>cd C:\Bike_Service_APP\frontend
 npm install
 npm run dev</pre>
-      <p>
-        If <code>seed_shop_owner</code> errors on missing tables, run <code>python manage.py migrate</code> first.
-        For PostgreSQL production, omit <code>USE_SQLITE</code> and ensure Redis + migrate before seeding.
-      </p>
+      <p>Local flags: <code>USE_SQLITE=true</code>, <code>CHANNEL_INMEMORY=true</code>. Media can use MinIO when <code>USE_S3=true</code>. Tests: backend <code>pytest</code>, frontend <code>npm test</code>.</p>
     </section>
 
     <section id="roadmap">
-      <h2>14. Upcoming improvements (roadmap)</h2>
-      <p>Planned enhancements grouped by priority theme. Timelines are indicative for product planning.</p>
-
+      <h2>15. Upcoming improvements</h2>
       <div class="roadmap-item">
-        <strong><span class="badge badge-planned">Phase A</span> Production hardening</strong>
+        <strong><span class="badge badge-planned">Phase B</span> Ops reporting</strong>
         <ul class="compact">
-          <li>PostgreSQL + Redis in all non-dev environments; remove reliance on in-memory channels.</li>
-          <li>Production Razorpay keys, webhook handling, and reconciliation reports.</li>
-          <li>S3/MinIO for media (bike photos, issue uploads, mechanic documents).</li>
-          <li>Real SMS/OTP (Twilio/MSG91) and email (transactional notifications).</li>
-          <li>FCM push notifications for booking status, chat, and payment events.</li>
-          <li>Health checks, structured logging, error monitoring (e.g. Sentry).</li>
-        </ul>
-      </div>
-
-      <div class="roadmap-item">
-        <strong><span class="badge badge-planned">Phase B</span> UX &amp; operations</strong>
-        <ul class="compact">
-          <li>Accept job from booking detail for assigned/preferred mechanic.</li>
-          <li>Mechanic live location on customer map during “on the way”.</li>
-          <li>Admin UI for shop-owner approval (parity with mechanic approval screen).</li>
-          <li>Customer push/SMS when mechanic accepts or ETA changes.</li>
-          <li>Coupon application at checkout; improved estimate approval UX.</li>
           <li>Mechanic earnings dashboard export; TDS/GST reporting hooks for Chennai ops.</li>
         </ul>
       </div>
@@ -590,7 +1235,7 @@ npm run dev</pre>
           <li>Mechanic in-app “order from shop” flow linked to booking part lines.</li>
           <li>Stock change WebSocket or short polling for fresher search results.</li>
           <li>Shop ratings and verified-partner badges.</li>
-          <li><s>Bulk CSV/Excel/PDF/image import for shop inventory</s> — <strong>implemented</strong> (see <a href="#shop-inventory">§6.1</a>); low-stock alerts still planned.</li>
+          <li><s>Bulk CSV/Excel/PDF/image import for shop inventory</s> — <strong>implemented</strong> (see <a href="#shop-inventory">§7.1</a>); low-stock alerts still planned.</li>
           <li>Optional commission/settlement between platform and shops.</li>
         </ul>
       </div>
@@ -642,7 +1287,33 @@ gantt
   </footer>
 
   <script>
-    mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    // The page must still work when the diagram library cannot load (offline).
+    if (window.mermaid) mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+
+    (function () {
+      const key = "bikecare-workflow-checks-2.10";
+      const boxes = [...document.querySelectorAll("[data-check]")];
+      let done = [];
+      try { done = JSON.parse(localStorage.getItem(key)) || []; } catch { /* storage is off */ }
+      const show = () => {
+        document.getElementById("check-progress").textContent =
+          boxes.filter((box) => box.checked).length + " of " + boxes.length + " checked";
+      };
+      const save = () => {
+        show();
+        const ids = boxes.filter((box) => box.checked).map((box) => box.dataset.check);
+        try { localStorage.setItem(key, JSON.stringify(ids)); } catch { /* storage is off */ }
+      };
+      boxes.forEach((box) => {
+        box.checked = done.includes(box.dataset.check);
+        box.addEventListener("change", save);
+      });
+      document.getElementById("check-reset").addEventListener("click", () => {
+        boxes.forEach((box) => { box.checked = false; });
+        save();
+      });
+      show();
+    })();
   </script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useForm } from "react-hook-form";
 import { useSnackbar } from "notistack";
 import { DirectionsBike } from "@mui/icons-material";
@@ -13,7 +14,7 @@ import {
 } from "../../components/ui";
 
 export default function BikesPage() {
-  const { data: bikes = [], isLoading } = useGetBikesQuery();
+  const { data: bikes = [], isLoading, isError, refetch } = useGetBikesQuery();
   const [createBike, { isLoading: saving }] = useCreateBikeMutation();
   const [removeBike] = useDeleteBikeMutation();
   const { register, handleSubmit, reset } = useForm({
@@ -48,6 +49,8 @@ export default function BikesPage() {
         <PageHeader title="My bikes" subtitle="Your garage for doorstep service" />
         {isLoading ? (
           <LoadingState label="Loading bikes" />
+        ) : isError && bikes.length === 0 ? (
+          <LoadError onRetry={refetch} />
         ) : bikes.length === 0 ? (
           <EmptyState
             title="No bikes yet"

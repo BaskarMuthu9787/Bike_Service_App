@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from apps.accounts.serializers import UserSerializer
@@ -39,7 +40,10 @@ class MechanicProfileSerializer(serializers.ModelSerializer):
             "base_longitude",
             "current_latitude",
             "current_longitude",
+            "serves_bike",
+            "serves_car",
             "is_online",
+            "location_updated_at",
             "approval_status",
             "rejection_reason",
             "aadhaar_number",
@@ -63,8 +67,59 @@ class MechanicProfileSerializer(serializers.ModelSerializer):
             "rating_count",
             "jobs_completed",
             "total_earnings",
+            "location_updated_at",
             "created_at",
         )
+
+
+class MechanicPublicUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = get_user_model()
+        fields = ("id", "first_name", "last_name", "full_name", "avatar", "role")
+        read_only_fields = fields
+
+
+class MechanicPublicSerializer(serializers.ModelSerializer):
+    """What customers may see. Identity papers, contacts, earnings and UPI ID stay private."""
+
+    user = MechanicPublicUserSerializer(read_only=True)
+    distance_km = serializers.FloatField(read_only=True, required=False)
+
+    class Meta:
+        model = MechanicProfile
+        fields = (
+            "id",
+            "user",
+            "experience_years",
+            "bio",
+            "specialties",
+            "service_areas",
+            "service_radius_km",
+            "base_latitude",
+            "base_longitude",
+            "current_latitude",
+            "current_longitude",
+            "serves_bike",
+            "serves_car",
+            "is_online",
+            "approval_status",
+            "rating_avg",
+            "rating_count",
+            "jobs_completed",
+            "distance_km",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        # An old GPS point would show the mechanic somewhere they no longer are.
+        lat, lng = obj.position or (None, None)
+        data["current_latitude"] = None if lat is None else str(lat)
+        data["current_longitude"] = None if lng is None else str(lng)
+        return data
 
 
 class MechanicRegisterSerializer(serializers.Serializer):

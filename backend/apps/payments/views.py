@@ -1,6 +1,5 @@
-from decimal import Decimal
-
 from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status, viewsets
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -9,16 +8,29 @@ from rest_framework.views import APIView
 from apps.bookings.models import Booking
 from apps.core.permissions import IsAdminRole, IsCustomer, IsMechanic
 
-from .models import Coupon, Payment
+from .disputes import decide_dispute, open_overdue_disputes
+from .models import Coupon, Payment, PaymentDispute, RefundRequest
 from .serializers import (
+    AdminRefundSerializer,
     CouponSerializer,
     CreateOrderSerializer,
+    DisputeDecisionSerializer,
+    PaymentDisputeSerializer,
     PaymentSerializer,
+    RefundRequestSerializer,
+    RefundSentSerializer,
     UpiInitSerializer,
     UpiPaymentActionSerializer,
     VerifyPaymentSerializer,
 )
 from .pdf_reports import build_payment_history_report
+from .refunds import (
+    OPEN_STATUSES,
+    confirm_refund_received,
+    mark_refund_sent,
+    refund_by_admin,
+    report_refund_missing,
+)
 from .renderers import PDFPassthroughRenderer
 from .services import PaymentService
 
@@ -35,11 +47,14 @@ class CreateOrderView(APIView):
             booking = Booking.active.get(pk=serializer.validated_data["booking_id"], customer=request.user)
         except Booking.DoesNotExist:
             return Response({"detail": "Booking not found"}, status=status.HTTP_404_NOT_FOUND)
-        payment = PaymentService.create_order(
-            booking,
-            request.user,
-            purpose=serializer.validated_data["purpose"],
-        )
+        try:
+            payment = PaymentService.create_order(
+                booking,
+                request.user,
+                purpose=serializer.validated_data["purpose"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         from django.conf import settings
 
         return Response(
@@ -146,6 +161,7 @@ class UpiPendingView(APIView):
         ):
             return Response({"detail": "Not allowed"}, status=status.HTTP_403_FORBIDDEN)
 
+        open_overdue_disputes()
         payment = (
             Payment.active.filter(
                 booking=booking,
@@ -269,13 +285,115 @@ class RefundView(APIView):
     permission_classes = [IsAdminRole]
 
     def post(self, request, payment_id):
-        payment = Payment.objects.get(pk=payment_id)
-        amount = request.data.get("amount")
-        payment = PaymentService.refund(
-            payment,
-            Decimal(str(amount)) if amount else None,
-        )
+        payment = get_object_or_404(Payment.active, pk=payment_id)
+        serializer = AdminRefundSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            payment = PaymentService.refund(
+                payment,
+                serializer.validated_data["amount"],
+                admin=request.user,
+                reference=serializer.validated_data["reference"],
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(PaymentSerializer(payment, context={"request": request}).data)
+
+
+class RefundRequestListView(APIView):
+    """Admin overview of advance refunds that are still open."""
+
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        qs = RefundRequest.active.filter(status__in=OPEN_STATUSES).select_related("booking")[:100]
+        return Response(RefundRequestSerializer(qs, many=True).data)
+
+
+class RefundSentView(APIView):
+    permission_classes = [IsMechanic]
+
+    def post(self, request, refund_id):
+        serializer = RefundSentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return _refund_response(
+            lambda: mark_refund_sent(
+                refund_id, request.user, serializer.validated_data["reference"]
+            )
+        )
+
+
+class RefundReceivedView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, refund_id):
+        return _refund_response(lambda: confirm_refund_received(refund_id, request.user))
+
+
+class RefundNotReceivedView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, refund_id):
+        return _refund_response(lambda: report_refund_missing(refund_id, request.user))
+
+
+class RefundByAdminView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, refund_id):
+        serializer = RefundSentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return _refund_response(
+            lambda: refund_by_admin(
+                refund_id, request.user, serializer.validated_data["reference"]
+            )
+        )
+
+
+def _refund_response(action):
+    try:
+        refund = action()
+    except (RefundRequest.DoesNotExist, PermissionError):
+        # Same answer for "missing" and "not yours", so ids cannot be probed.
+        return Response({"detail": "Refund not found"}, status=status.HTTP_404_NOT_FOUND)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(RefundRequestSerializer(refund).data)
+
+
+class DisputeListView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        open_overdue_disputes()
+        qs = PaymentDispute.active.select_related(
+            "payment__booking__mechanic__user", "payment__customer"
+        )
+        if request.query_params.get("status", "open") == "open":
+            qs = qs.filter(status=PaymentDispute.Status.OPEN)
+        return Response(
+            PaymentDisputeSerializer(qs[:100], many=True, context={"request": request}).data
+        )
+
+
+class DisputeDecideView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def post(self, request, dispute_id):
+        serializer = DisputeDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            dispute = decide_dispute(
+                dispute_id,
+                request.user,
+                confirm=serializer.validated_data["decision"] == "confirm",
+                note=serializer.validated_data["note"],
+            )
+        except PaymentDispute.DoesNotExist:
+            return Response({"detail": "Dispute not found"}, status=status.HTTP_404_NOT_FOUND)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(PaymentDisputeSerializer(dispute, context={"request": request}).data)
 
 
 class CouponViewSet(viewsets.ModelViewSet):

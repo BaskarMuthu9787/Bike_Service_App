@@ -33,6 +33,17 @@ def notify_user(user, title: str, body: str, data=None, channels=None):
     return notifications
 
 
+def notify_admins(title: str, body: str, data=None):
+    from django.contrib.auth import get_user_model
+    from django.db.models import Q
+
+    admins = get_user_model().active.filter(is_active=True).filter(
+        Q(role="admin") | Q(is_staff=True)
+    )
+    for admin in admins:
+        notify_user(admin, title=title, body=body, data=data)
+
+
 @shared_task
 def send_notification_email(email, title, body):
     send_mail(title, body, settings.DEFAULT_FROM_EMAIL, [email], fail_silently=True)

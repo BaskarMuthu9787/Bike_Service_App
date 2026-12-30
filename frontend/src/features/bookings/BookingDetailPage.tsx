@@ -1,3 +1,4 @@
+import LoadError from "../../components/LoadError";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSnackbar } from "notistack";
@@ -6,16 +7,23 @@ import {
   useConfirmUpiPaymentMutation,
   usePendingUpiPaymentQuery,
   useGetBookingQuery,
-  useGetChatQuery,
-  useSendChatMutation,
-  useSubmitEstimateMutation,
   useUpdateBookingStatusMutation,
   useAcceptBookingMutation,
+  useRejectBookingMutation,
+  useCompleteCancelReturnMutation,
+  useStartReturnTripMutation,
   useGetMechanicMeQuery,
+  useGetWorkshopContextQuery,
+  useGetWorkshopTeamQuery,
+  useAssignBookingLegMutation,
+  useRespondBookingLegMutation,
+  useConfirmLegPayoutMutation,
+  useSelfRunBookingLegMutation,
   useBookingPartSuggestionsQuery,
   useDrivingRouteQuery,
 } from "../../app/api";
-import { useAppSelector } from "../../hooks/redux";
+import { api } from "../../app/api";
+import { useAppDispatch, useAppSelector } from "../../hooks/redux";
 import StatusBadge from "../../components/StatusBadge";
 import LocationMap from "../../components/LocationMap";
 import {
@@ -27,41 +35,110 @@ import {
   Button,
   ButtonLink,
   Card,
+  EmptyState,
   Field,
   LoadingState,
   PageHeader,
   Stepper,
   SummaryGrid,
 } from "../../components/ui";
-import { SERVICE_MODE_LABELS, STATUS_LABELS, type BookingStatus } from "../../types";
+import {
+  DROP_MODE_LABELS,
+  SERVICE_MODE_LABELS,
+  STATUS_LABELS,
+  type BookingStatus,
+  type DropMode,
+} from "../../types";
+import BookingJobAttachments from "../../components/BookingJobAttachments";
+import BookingReturnPreference from "../../components/BookingReturnPreference";
+import BookingFieldRunner from "../../components/BookingFieldRunner";
+import BookingTripShare from "../../components/BookingTripShare";
+import BookingChatPanel from "../../components/BookingChatPanel";
 import UpiPaymentPanel from "../../components/UpiPaymentPanel";
+import ColleagueBookingRunView from "../../components/ColleagueBookingRunView";
+import {
+  hasApprovedRepairs,
+  hasPendingRepairReview,
+  mechanicNeedsRepairProposal,
+} from "../../lib/repairApproval";
+import { payBlockReason } from "../../lib/finalBill";
+import { openLiveSocket } from "../../lib/liveSocket";
+import { handoverPending } from "../../lib/handover";
+import { canRebookBooking, rebookPath } from "../../lib/rebook";
+import {
+  canCustomerCancelBooking,
+  canMechanicCancelBooking,
+  canPayAdvance,
+  owesCancellationCharge,
+} from "../../lib/cancelBooking";
+import CancelBookingPanel from "../../components/CancelBookingPanel";
+import BillChangeCard from "../../components/BillChangeCard";
+import HandoverPanel from "../../components/HandoverPanel";
+import HandoverSummary from "../../components/HandoverSummary";
+import RefundCard from "../../components/RefundCard";
+import BookingUnavailable from "../../components/BookingUnavailable";
+import FinalBillForm from "../../components/FinalBillForm";
+import { bookingGone } from "../../lib/apiError";
+import { colleagueLeg } from "../../lib/colleagueLegSteps";
+import { paidLabel } from "../../lib/finalBill";
+import FinalBillBreakdown from "../../components/FinalBillBreakdown";
+import OwnerBillEditor from "../../components/OwnerBillEditor";
+import PostPaymentReturnPlan from "../../components/PostPaymentReturnPlan";
+import BillingJourneyBanner from "../../components/BillingJourneyBanner";
+import MechanicReturnPlanSummary from "../../components/MechanicReturnPlanSummary";
+import {
+  buildJobDisplayTimeline,
+  isDoorstepReturnBooking,
+  jobTimelineIndex,
+  JOB_STEP_LABELS,
+  type JobTimelineStep,
+} from "../../lib/jobTimeline";
 
-const TIMELINE: BookingStatus[] = [
-  "requested",
-  "accepted",
-  "on_the_way",
-  "vehicle_picked_up",
-  "in_service",
-  "waiting_approval",
-  "completed",
-  "payment_pending",
-  "paid",
-  "closed",
-];
+const DOORSTEP_RETURN_DROP_MODES = new Set(["return_to_pickup", "return_to_custom"]);
 
-const NEXT_FOR_MECHANIC: Partial<Record<BookingStatus, BookingStatus>> = {
+const NEXT_DOORSTEP_RETURN: Partial<Record<BookingStatus, BookingStatus>> = {
+  return_from_workshop: "return_on_the_way",
+  return_on_the_way: "return_delivered",
+  return_delivered: "closed",
+};
+
+const COLLEAGUE_DOORSTEP_RETURN: Partial<Record<BookingStatus, BookingStatus>> = {
+  return_from_workshop: "return_on_the_way",
+  return_on_the_way: "return_delivered",
+};
+
+const NEXT_FOR_MECHANIC_WORKSHOP_VISIT: Partial<Record<BookingStatus, BookingStatus>> = {
+  accepted: "on_the_way",
+  on_the_way: "in_service",
+  vehicle_picked_up: "in_service",
+  waiting_approval: "completed",
+  return_on_the_way: "closed",
+};
+
+const NEXT_FOR_MECHANIC_PICKUP: Partial<Record<BookingStatus, BookingStatus>> = {
   accepted: "on_the_way",
   on_the_way: "vehicle_picked_up",
-  vehicle_picked_up: "in_service",
-  in_service: "completed",
+  vehicle_picked_up: "on_the_way_to_workshop",
+  on_the_way_to_workshop: "in_service",
   waiting_approval: "completed",
 };
+
+const COLLEAGUE_PICKUP_NEXT: Partial<Record<BookingStatus, BookingStatus>> = {
+  accepted: "on_the_way",
+  on_the_way: "vehicle_picked_up",
+  vehicle_picked_up: "on_the_way_to_workshop",
+  on_the_way_to_workshop: "in_service",
+};
+
+const COLLEAGUE_RETURN_NEXT: Partial<Record<BookingStatus, BookingStatus>> = COLLEAGUE_DOORSTEP_RETURN;
 
 export default function BookingDetailPage() {
   const { id } = useParams();
   const bookingId = Number(id);
+  const dispatch = useAppDispatch();
   const user = useAppSelector((s) => s.auth.user);
-  const { data: booking, isLoading, refetch } = useGetBookingQuery(bookingId);
+  const token = useAppSelector((s) => s.auth.access);
+  const { data: booking, isLoading, error, refetch } = useGetBookingQuery(bookingId);
   const hasPartLines = Boolean(
     booking?.estimate_items?.some((i) => i.item_type === "part"),
   );
@@ -71,35 +148,46 @@ export default function BookingDetailPage() {
   );
   const [updateStatus, { isLoading: updating }] = useUpdateBookingStatusMutation();
   const [acceptBooking, { isLoading: accepting }] = useAcceptBookingMutation();
+  const [rejectBooking, { isLoading: rejecting }] = useRejectBookingMutation();
+  const [completeCancelReturn, { isLoading: completingCancelReturn }] =
+    useCompleteCancelReturnMutation();
+  const [startReturnTrip, { isLoading: startingReturn }] = useStartReturnTripMutation();
   const { data: mechanicProfile } = useGetMechanicMeQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
+  const { data: workshopCtx, isLoading: loadingWorkshop } = useGetWorkshopContextQuery(undefined, {
+    skip: user?.role !== "mechanic",
+  });
+  const isWorkshopColleague = workshopCtx?.workshop_role === "colleague";
+  const { data: workshopTeam = [] } = useGetWorkshopTeamQuery(undefined, {
+    skip: user?.role !== "mechanic" || loadingWorkshop || isWorkshopColleague,
+  });
+  const [assignLeg, { isLoading: assigningLeg }] = useAssignBookingLegMutation();
+  const [respondLeg, { isLoading: respondingLeg }] = useRespondBookingLegMutation();
+  const [confirmLegPayout, { isLoading: confirmingLegPayout }] = useConfirmLegPayoutMutation();
+  const [selfRunLeg, { isLoading: selfRunningLeg }] = useSelfRunBookingLegMutation();
+  const [pickupRunnerId, setPickupRunnerId] = useState("");
+  const [returnRunnerId, setReturnRunnerId] = useState("");
   const [acceptConfirm, setAcceptConfirm] = useState(false);
-  const [submitEstimate, { isLoading: estimating }] = useSubmitEstimateMutation();
+  const [rejectConfirm, setRejectConfirm] = useState(false);
+  const [rejectReason, setRejectReason] = useState("Not available for this job");
   const [createReview] = useCreateReviewMutation();
   const [confirmUpi, { isLoading: confirmingUpi }] = useConfirmUpiPaymentMutation();
   const { data: pendingFinal } = usePendingUpiPaymentQuery(
     { booking_id: bookingId, purpose: "final" },
-    { skip: !bookingId },
+    { skip: !bookingId || loadingWorkshop || isWorkshopColleague },
   );
-  const { data: chat = [], refetch: refetchChat } = useGetChatQuery(bookingId);
-  const [sendChat] = useSendChatMutation();
-  const [message, setMessage] = useState("");
   const [liveStatus, setLiveStatus] = useState<string | null>(null);
+  const [liveTripShareUrl, setLiveTripShareUrl] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
-  const [estLabour, setEstLabour] = useState("499");
-  const [estPart, setEstPart] = useState("350");
-  const [estPartName, setEstPartName] = useState("Engine oil");
   const { enqueueSnackbar } = useSnackbar();
 
   useEffect(() => {
-    if (!bookingId) return;
-    const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const host = import.meta.env.VITE_WS_URL || `${proto}://${window.location.hostname}:8000`;
-    const ws = new WebSocket(`${host}/ws/bookings/${bookingId}/`);
+    if (!bookingId || !token) return;
+    const ws = openLiveSocket(`/ws/bookings/${bookingId}/`, token);
     ws.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data);
@@ -107,12 +195,26 @@ export default function BookingDetailPage() {
           setLiveStatus(data.status);
           refetch();
         }
+        if (data.trip_share_url) {
+          setLiveTripShareUrl(data.trip_share_url);
+          refetch();
+          if (user?.role === "customer") {
+            dispatch(api.util.invalidateTags(["Notification"]));
+          }
+        }
+        if (data.status && user?.role === "customer") {
+          dispatch(api.util.invalidateTags(["Notification"]));
+        }
       } catch {
         /* ignore */
       }
     };
     return () => ws.close();
-  }, [bookingId, refetch]);
+  }, [bookingId, token, refetch, dispatch, user?.role]);
+
+  useEffect(() => {
+    setLiveTripShareUrl(booking?.trip_share_url || null);
+  }, [booking?.trip_share_url]);
 
   const status = ((liveStatus as BookingStatus) || booking?.status) as BookingStatus | undefined;
   const serviceMode =
@@ -142,24 +244,131 @@ export default function BookingDetailPage() {
     isFetching: routeLoading,
     isError: routeError,
   } = useDrivingRouteQuery(routeQueryArgs!, { skip: !routeQueryArgs });
+  const doorstepReturn = booking ? isDoorstepReturnBooking(booking) : false;
+
+  const displayTimeline = useMemo((): JobTimelineStep[] => {
+    return buildJobDisplayTimeline(serviceMode, doorstepReturn);
+  }, [serviceMode, doorstepReturn]);
+
   const timelineIndex = useMemo(() => {
-    if (!status) return -1;
-    if (["rejected", "cancelled"].includes(status)) return -1;
-    return TIMELINE.indexOf(status);
-  }, [status]);
+    if (!status || !booking) return -1;
+    return jobTimelineIndex(status, booking, displayTimeline);
+  }, [status, booking, displayTimeline]);
 
-  if (isLoading || !booking || !status) return <LoadingState label="Loading booking" />;
+  if (bookingGone(error)) return <BookingUnavailable />;
+  if (error && !booking) return <LoadError onRetry={refetch} />;
+  if (isLoading || loadingWorkshop || !booking || !status) {
+    return <LoadingState label="Loading booking" />;
+  }
 
-  const nextStatus = user?.role === "mechanic" ? NEXT_FOR_MECHANIC[status] : undefined;
+  const myColleagueLeg =
+    isWorkshopColleague && user?.id ? colleagueLeg(booking.leg_assignments, user.id) : undefined;
+
+  if (isWorkshopColleague) {
+    if (!myColleagueLeg) {
+      return (
+        <EmptyState
+          title="Not your run"
+          description="This booking is not assigned to you. Open a job from My runs on the dashboard."
+          action={<ButtonLink to="/mechanic">My runs</ButtonLink>}
+        />
+      );
+    }
+    return (
+      <ColleagueBookingRunView
+        booking={booking}
+        assignment={myColleagueLeg}
+        tripShareUrl={liveTripShareUrl ?? undefined}
+        onRefetch={refetch}
+        respondingLeg={respondingLeg}
+        updating={updating}
+        onRespondLeg={async (action) => {
+          await respondLeg({ id: booking.id, action }).unwrap();
+        }}
+        onUpdateStatus={async (next) => {
+          await updateStatus({ id: booking.id, status: next as BookingStatus }).unwrap();
+        }}
+      />
+    );
+  }
 
   const assignedMechanicId =
     booking.mechanic_detail?.id ??
     (typeof booking.mechanic === "number" ? booking.mechanic : null);
+  const isBookingOwner =
+    user?.role === "mechanic" &&
+    Boolean(mechanicProfile) &&
+    assignedMechanicId === mechanicProfile?.id;
+
+  const myActiveAssignment =
+    user?.id && booking.leg_assignments?.length
+      ? booking.leg_assignments.find(
+          (a) => a.assigned_user === user.id && (a.status === "active" || a.status === "pending"),
+        )
+      : undefined;
+
+  const colleagueTaskAccepted =
+    isWorkshopColleague && myActiveAssignment && myActiveAssignment.status === "active";
+
+  let nextStatus: BookingStatus | undefined;
+  if (colleagueTaskAccepted && myActiveAssignment) {
+    if (myActiveAssignment.leg === "pickup_inbound") {
+      nextStatus = COLLEAGUE_PICKUP_NEXT[status];
+    } else if (myActiveAssignment.leg === "return_outbound") {
+      nextStatus = COLLEAGUE_RETURN_NEXT[status];
+    }
+  } else if (isBookingOwner) {
+    if (serviceMode === "pickup") {
+      nextStatus =
+        (doorstepReturn ? NEXT_DOORSTEP_RETURN[status] : undefined) ??
+        NEXT_FOR_MECHANIC_PICKUP[status];
+    } else {
+      nextStatus = NEXT_FOR_MECHANIC_WORKSHOP_VISIT[status];
+    }
+  }
+
+  if (booking.bill_change_pending) nextStatus = undefined;
+
+  const payBlocked = payBlockReason(booking);
+  const handoverDue = handoverPending(booking);
+
   const mechanicCanAccept =
+    !isWorkshopColleague &&
     user?.role === "mechanic" &&
     status === "requested" &&
     mechanicProfile &&
     (!assignedMechanicId || assignedMechanicId === mechanicProfile.id);
+
+  const customerCanOpenWorkApproval =
+    user?.role === "customer" &&
+    (status === "in_service" || status === "awaiting_repair_approval");
+
+  const showRepairApprovalNav =
+    status === "awaiting_repair_approval" ||
+    customerCanOpenWorkApproval ||
+    (user?.role === "mechanic" && !isWorkshopColleague && status === "in_service");
+
+  const activeTeam = workshopTeam.filter((m) => m.is_active);
+  const assignableTeam = activeTeam.filter((m) => m.available_for_runs !== false);
+  const hasWorkshopTeam = workshopCtx?.has_workshop_team ?? activeTeam.length > 0;
+  const assignableCount =
+    workshopCtx?.assignable_colleagues_count ?? assignableTeam.length;
+  const pickupAssignee = booking.leg_assignments?.find(
+    (a) =>
+      a.leg === "pickup_inbound" && (a.status === "active" || a.status === "pending"),
+  );
+  const returnAssignee = booking.leg_assignments?.find(
+    (a) =>
+      a.leg === "return_outbound" && (a.status === "active" || a.status === "pending"),
+  );
+  const colleagueActivePickup = pickupAssignee?.status === "active";
+  const colleagueActiveReturn = returnAssignee?.status === "active";
+
+  const workshopPathLabel = !hasWorkshopTeam
+    ? "Solo workshop (Path A): you run pickup/return in Actions — no team assigned."
+    : assignableCount === 0
+      ? "Path C: colleagues exist but none available today — use I'll handle this run or update team availability."
+      : "Path B: assign an available colleague, or Path C: I'll handle this run myself.";
 
   const handleAcceptJob = async () => {
     try {
@@ -173,49 +382,194 @@ export default function BookingDetailPage() {
     }
   };
 
-  const addEstimate = async () => {
-    try {
-      await submitEstimate({
-        id: booking.id,
-        items: [
-          {
-            item_type: "labour",
-            description: "Labour charges",
-            quantity: 1,
-            unit_price: Number(estLabour) || 0,
-          },
-          {
-            item_type: "part",
-            description: estPartName || "Parts",
-            quantity: 1,
-            unit_price: Number(estPart) || 0,
-          },
-        ],
-      }).unwrap();
-      enqueueSnackbar("Estimate sent", { variant: "success" });
-      refetch();
-    } catch {
-      enqueueSnackbar("Could not submit estimate", { variant: "error" });
-    }
-  };
-
   return (
-    <div className="grid lg:grid-cols-3 gap-6 animate-fade-up">
+    <div className="grid min-w-0 max-w-full gap-6 lg:grid-cols-3 overflow-x-hidden animate-fade-up">
       <div className="lg:col-span-2 space-y-4">
         <PageHeader
           title={booking.booking_number}
           subtitle={booking.service_type.replace(/_/g, " ")}
-          actions={<StatusBadge status={status} />}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={status} />
+              {showRepairApprovalNav && (
+                <ButtonLink
+                  to={`/bookings/${booking.id}/work-approval`}
+                  variant={user?.role === "customer" && status === "awaiting_repair_approval" ? "primary" : "secondary"}
+                  className="text-xs"
+                >
+                  Work approval
+                </ButtonLink>
+              )}
+              <ButtonLink
+                to={`/bookings/${booking.id}/billing`}
+                variant="secondary"
+                className="text-xs"
+              >
+                Billing & estimate
+              </ButtonLink>
+            </div>
+          }
         />
+
+        {customerCanOpenWorkApproval && (
+          <Card
+            className={`p-4 ${
+              hasPendingRepairReview(booking)
+                ? "border-[var(--color-amber)]/50 bg-amber-50/80 dark:bg-amber-950/20"
+                : "border-[var(--color-leaf)]/40"
+            }`}
+          >
+            <p className="font-semibold m-0 text-[var(--color-forest)]">
+              {hasPendingRepairReview(booking)
+                ? "Action needed — work approval"
+                : "Work approval"}
+            </p>
+            <p className="text-sm mt-2 mb-3 opacity-85">
+              {hasPendingRepairReview(booking)
+                ? "Your mechanic sent the recommended jobs. Open work approval, choose Do now or Do later, then confirm."
+                : "Open the work approval page to see the mechanic’s job list. It appears here once they send it for you to accept."}
+            </p>
+            <ButtonLink to={`/bookings/${booking.id}/work-approval`} className="text-sm">
+              {hasPendingRepairReview(booking) ? "Open work approval" : "View work approval"}
+            </ButtonLink>
+          </Card>
+        )}
+
+        {isBookingOwner && mechanicNeedsRepairProposal(booking) && (
+          <Card className="p-4 border-[var(--color-leaf)]/40">
+            <p className="font-semibold m-0">Step 1 — Inspection list</p>
+            <p className="text-sm mt-2 mb-3 opacity-80">
+              Before the final bill, send repair options (oil, brakes, chain, etc.) for customer
+              approval on the Repair approval page.
+            </p>
+            <ButtonLink to={`/bookings/${booking.id}/work-approval`} className="text-sm">
+              Open repair approval
+            </ButtonLink>
+          </Card>
+        )}
+
+        {isBookingOwner && status === "in_service" && hasApprovedRepairs(booking) && (
+          <Card className="p-4 text-sm space-y-3">
+            <p className="m-0">
+              Customer approved the repairs. Finish that work, then mark it finished. The bill stays
+              locked until then.
+            </p>
+            <Button
+              type="button"
+              disabled={updating}
+              onClick={async () => {
+                try {
+                  await updateStatus({ id: booking.id, status: "repair_finished" }).unwrap();
+                  enqueueSnackbar("Repairs marked finished — you can send the bill", {
+                    variant: "success",
+                  });
+                  refetch();
+                } catch (e: unknown) {
+                  const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                  enqueueSnackbar(detail || "Could not mark repairs finished", { variant: "error" });
+                }
+              }}
+            >
+              {updating ? "Saving…" : "Mark repair finished"}
+            </Button>
+          </Card>
+        )}
+
+        {isBookingOwner && status === "repair_finished" && (
+          <Card className="p-4 text-sm">
+            <p className="m-0">
+              Repairs are finished. Send the{" "}
+              <a href={`/bookings/${booking.id}/billing`} className="font-semibold text-[var(--color-leaf)]">
+                final bill
+              </a>{" "}
+              for customer approval.
+            </p>
+          </Card>
+        )}
+
+        {user?.role === "customer" && status === "repair_finished" && (
+          <Card className="p-4 text-sm">
+            <p className="m-0">
+              Approved repairs are finished. You will get the bill here when the mechanic sends it.
+            </p>
+          </Card>
+        )}
+
+        {user?.role === "customer" && canRebookBooking(status) && (
+          <Card className="p-4 space-y-3">
+            <p className="text-sm m-0">
+              {status === "timed_out"
+                ? "No mechanic accepted this request in time."
+                : "The mechanic declined this request."}{" "}
+              {booking.rejection_reason ? `Reason: ${booking.rejection_reason}` : ""}
+            </p>
+            <ButtonLink to={rebookPath(booking)}>Choose another mechanic</ButtonLink>
+          </Card>
+        )}
+
+        {status === "cancelled" && (
+          <Card className="p-4 text-sm">
+            <p className="m-0">
+              This booking was cancelled.
+              {booking.cancellation_reason ? ` Reason: ${booking.cancellation_reason}` : ""}
+              {booking.cancellation_fee && Number(booking.cancellation_fee) > 0
+                ? ` Cancellation fee ₹${booking.cancellation_fee}.`
+                : ""}
+              {Number(booking.cancellation_fee) > 0 &&
+              Number(booking.advance_paid) > 0 &&
+              !booking.refund_requests?.length
+                ? ` The advance of ₹${booking.advance_paid} was used for the cancellation charges.`
+                : ""}
+            </p>
+          </Card>
+        )}
+
+        {booking.cancellation_return_pending && (
+          <Card className="p-4 text-sm">
+            <p className="m-0">
+              This booking was cancelled.
+              {booking.cancellation_reason ? ` Reason: ${booking.cancellation_reason}` : ""}
+              {booking.cancellation_fee && Number(booking.cancellation_fee) > 0
+                ? ` Cancellation fee ₹${booking.cancellation_fee}.`
+                : ""}{" "}
+              The vehicle is still with the workshop and must be returned before the job is closed
+              as cancelled.
+            </p>
+          </Card>
+        )}
+
+        {(user?.role === "customer" || isBookingOwner) && (
+          <>
+            <RefundCard
+              booking={booking}
+              role={isBookingOwner ? "mechanic" : "customer"}
+              onChanged={refetch}
+            />
+            <BillChangeCard
+              booking={booking}
+              role={isBookingOwner ? "mechanic" : "customer"}
+              onAccepted={refetch}
+            />
+          </>
+        )}
+
+        {isBookingOwner && !colleagueActivePickup && !colleagueActiveReturn && (
+          <HandoverPanel booking={booking} onChanged={refetch} />
+        )}
+        <HandoverSummary booking={booking} isCustomer={user?.role === "customer"} />
 
         {timelineIndex >= 0 && (
           <Card className="p-4">
             <Stepper
-              steps={TIMELINE.map((s) => STATUS_LABELS[s])}
+              steps={displayTimeline.map((s) => JOB_STEP_LABELS[s])}
               current={timelineIndex}
               compactLabel
             />
           </Card>
+        )}
+
+        {booking.media && booking.media.length > 0 && (
+          <BookingJobAttachments bookingId={booking.id} media={booking.media} />
         )}
 
         <Card className="p-4 space-y-3 text-sm">
@@ -243,23 +597,130 @@ export default function BookingDetailPage() {
                 value: `${booking.address_line}, ${booking.city} ${booking.pincode}`.trim(),
               },
               {
-                label: "Bike",
-                value: booking.bike_detail
-                  ? `${booking.bike_detail.brand} ${booking.bike_detail.model} (${booking.bike_detail.registration_number})`
-                  : "—",
+                label: booking.vertical === "car" ? "Car" : "Bike",
+                value: booking.car_detail
+                  ? `${booking.car_detail.brand} ${booking.car_detail.model} (${booking.car_detail.registration_number})`
+                  : booking.bike_detail
+                    ? `${booking.bike_detail.brand} ${booking.bike_detail.model} (${booking.bike_detail.registration_number})`
+                    : "—",
               },
+              ...(booking.vertical === "car" && booking.estimated_days
+                ? [{ label: "Est. turnaround", value: `${booking.estimated_days} day(s)` }]
+                : []),
               { label: "Total", value: `₹${booking.total_amount}` },
               { label: "Due", value: `₹${booking.amount_due}` },
-              { label: "Advance paid", value: `₹${booking.advance_paid}` },
+              { label: paidLabel(booking), value: `₹${booking.advance_paid}` },
             ]}
           />
         </Card>
+
+        {serviceMode === "pickup" &&
+          user?.role === "customer" &&
+          ["waiting_approval", "completed", "payment_pending"].includes(status) && (
+            <BookingReturnPreference booking={booking} onSaved={refetch} />
+          )}
+
+        <BillingJourneyBanner booking={booking} isOwner={isBookingOwner} />
+
+        {["waiting_approval", "completed", "payment_pending", "paid"].includes(status) && (
+          <FinalBillBreakdown booking={booking} />
+        )}
+
+        {isBookingOwner && <MechanicReturnPlanSummary booking={booking} />}
+
+        {isBookingOwner && status !== "repair_finished" && (
+          <OwnerBillEditor booking={booking} onSaved={refetch} />
+        )}
+
+        {(user?.role === "customer" || isBookingOwner) && (
+          <PostPaymentReturnPlan
+            booking={booking}
+            role={user?.role === "customer" ? "customer" : "mechanic"}
+          />
+        )}
+
+        {serviceMode === "pickup" && user?.role === "customer" && booking.field_runner && (
+          <BookingFieldRunner
+            runner={booking.field_runner}
+            bookingStatus={status}
+            tripShareUrl={liveTripShareUrl || booking.trip_share_url}
+          />
+        )}
+
+        {serviceMode === "pickup" &&
+          (user?.role === "customer" || user?.role === "mechanic") && (
+            <BookingTripShare
+              booking={booking}
+              role={user!.role as "customer" | "mechanic"}
+              tripShareUrl={liveTripShareUrl}
+              fieldRunnerName={booking.field_runner?.name}
+              onShared={refetch}
+            />
+          )}
+
+        {serviceMode === "pickup" &&
+          user?.role === "customer" &&
+          ["waiting_approval", "completed", "payment_pending"].includes(status) &&
+          !booking.drop_mode && (
+            <Card className="p-3 text-sm border-amber-500/40 bg-amber-500/10">
+              Choose return delivery above before paying — the mechanic will follow that plan after
+              payment.
+            </Card>
+          )}
+
+        {serviceMode === "pickup" &&
+          user?.role === "mechanic" &&
+          booking.drop_mode &&
+          ["paid", "return_from_workshop", "return_on_the_way", "return_delivered"].includes(
+            status,
+          ) &&
+          booking.drop_mode !== "workshop_pickup" && (
+            <Card className="p-4 space-y-2 text-sm">
+              <h3 className="font-semibold">Return delivery</h3>
+              <p>
+                {booking.drop_mode === "return_to_pickup"
+                  ? `Drop at pickup address: ${booking.address_line}, ${booking.city}`
+                  : `Drop at: ${booking.drop_address_line || "—"}, ${booking.drop_city || booking.city}`}
+              </p>
+              {booking.drop_mode === "return_to_custom" && (
+                <>
+                  <p>
+                    Contact: {booking.drop_contact_name || "—"} · {booking.drop_contact_phone || "—"}
+                  </p>
+                  {booking.drop_latitude != null && booking.drop_longitude != null && (
+                    <a
+                      href={googleMapsSearchUrl(
+                        Number(booking.drop_latitude),
+                        Number(booking.drop_longitude),
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-semibold text-[var(--color-leaf)]"
+                    >
+                      Open drop location in maps →
+                    </a>
+                  )}
+                </>
+              )}
+              {booking.return_trip_started_at && (
+                <p className="text-xs text-muted">
+                  Started {new Date(booking.return_trip_started_at).toLocaleString()}
+                </p>
+              )}
+            </Card>
+          )}
 
         <Card className="overflow-hidden p-0">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--color-border)]">
             <div>
               <p className="text-sm font-medium">
-                {serviceMode === "pickup" ? "Route to you" : "Route to workshop"}
+                {serviceMode === "pickup" && status === "on_the_way"
+                  ? "Route to you"
+                  : serviceMode === "pickup" && status === "on_the_way_to_workshop"
+                    ? "Route to workshop"
+                    : serviceMode === "pickup"
+                      ? "Pickup route"
+                      : "Route to workshop"}
               </p>
               {routeLoading && <p className="text-xs text-muted">Loading route…</p>}
               {!routeLoading && drivingRoute?.found && drivingRoute.distance_km != null && (
@@ -330,7 +791,9 @@ export default function BookingDetailPage() {
           </div>
         </Card>
 
-        {booking.estimate_items && booking.estimate_items.length > 0 && (
+        {booking.estimate_items &&
+          booking.estimate_items.length > 0 &&
+          !["waiting_approval", "completed", "payment_pending", "paid"].includes(status) && (
           <Card className="p-4">
             <h3 className="font-semibold mb-2">Estimate</h3>
             {user?.role === "mechanic" && hasPartLines && (
@@ -407,11 +870,288 @@ export default function BookingDetailPage() {
           </Card>
         )}
 
+        {serviceMode === "pickup" && (isBookingOwner || myActiveAssignment) && (
+          <Card className="p-4 space-y-3">
+            <h3 className="font-semibold">Workshop runs</h3>
+            {isWorkshopColleague && myActiveAssignment?.status === "pending" && (
+              <div className="flex flex-wrap gap-2 items-center">
+                <p className="text-sm m-0 flex-1 min-w-[200px]">
+                  <strong>Leg request:</strong> {myActiveAssignment.leg_label}. Accept to start your
+                  run; your task closes when you complete the handoff (not when the customer booking
+                  closes).
+                </p>
+                <Button
+                  type="button"
+                  disabled={respondingLeg}
+                  onClick={async () => {
+                    try {
+                      await respondLeg({ id: booking.id, action: "accept" }).unwrap();
+                      enqueueSnackbar("Task accepted — you can mark status steps", { variant: "success" });
+                      refetch();
+                    } catch (e: unknown) {
+                      const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                      enqueueSnackbar(detail || "Could not accept", { variant: "error" });
+                    }
+                  }}
+                >
+                  {respondingLeg ? "…" : "Accept task"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={respondingLeg}
+                  onClick={async () => {
+                    try {
+                      await respondLeg({ id: booking.id, action: "decline" }).unwrap();
+                      enqueueSnackbar("Declined — owner can assign another runner", { variant: "info" });
+                      refetch();
+                    } catch (e: unknown) {
+                      const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                      enqueueSnackbar(detail || "Could not decline", { variant: "error" });
+                    }
+                  }}
+                >
+                  Decline
+                </Button>
+              </div>
+            )}
+            {colleagueTaskAccepted && myActiveAssignment && (
+              <p className="text-sm m-0">
+                Your run: <strong>{myActiveAssignment.leg_label}</strong> (active). Complete the
+                status steps below — your task marks <strong>completed</strong> at handoff; the owner
+                continues service and billing on the booking.
+              </p>
+            )}
+            {isBookingOwner && (
+              <>
+                <p className="text-xs text-muted m-0">{workshopPathLabel}</p>
+                {colleagueActivePickup && (
+                  <p className="text-xs m-0 text-amber-800 bg-amber-50 dark:bg-amber-950/30 rounded px-2 py-1">
+                    Colleague is running pickup — use Actions only after they finish or cancel via
+                    &quot;I&apos;ll handle pickup myself&quot; (cancels their assignment).
+                  </p>
+                )}
+                <p className="text-xs text-muted m-0">
+                  Workshop service and customer payments stay with you. Colleague payout only when a
+                  colleague completes a leg.
+                </p>
+                {["accepted", "on_the_way", "vehicle_picked_up", "on_the_way_to_workshop"].includes(
+                  status,
+                ) && (
+                  <div className="space-y-2">
+                    {hasWorkshopTeam && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={selfRunningLeg}
+                      onClick={async () => {
+                        try {
+                          await selfRunLeg({ id: booking.id, leg: "pickup_inbound" }).unwrap();
+                          enqueueSnackbar(
+                            "You are running pickup — use Actions to mark field steps",
+                            { variant: "success" },
+                          );
+                          refetch();
+                        } catch (e: unknown) {
+                          const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                          enqueueSnackbar(detail || "Could not switch to self-run", {
+                            variant: "error",
+                          });
+                        }
+                      }}
+                    >
+                      {selfRunningLeg ? "…" : "I'll handle pickup myself"}
+                    </Button>
+                    )}
+                    {hasWorkshopTeam && assignableTeam.length > 0 && !colleagueActivePickup && (
+                  <div className="flex flex-wrap gap-2 items-end">
+                    <label className="text-sm flex flex-col gap-1 flex-1 min-w-[140px]">
+                      Pickup runner
+                      <select
+                        className="ui-field"
+                        value={pickupRunnerId}
+                        onChange={(e) => setPickupRunnerId(e.target.value)}
+                      >
+                        <option value="">Select colleague</option>
+                        {assignableTeam.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={!pickupRunnerId || assigningLeg}
+                      onClick={async () => {
+                        try {
+                          await assignLeg({
+                            id: booking.id,
+                            leg: "pickup_inbound",
+                            member_id: Number(pickupRunnerId),
+                          }).unwrap();
+                          enqueueSnackbar("Pickup leg request sent — colleague must accept", {
+                            variant: "success",
+                          });
+                          refetch();
+                        } catch (e: unknown) {
+                          const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                          enqueueSnackbar(detail || "Could not assign", { variant: "error" });
+                        }
+                      }}
+                    >
+                      {assigningLeg ? "…" : "Assign pickup"}
+                    </Button>
+                  </div>
+                    )}
+                  </div>
+                )}
+                {pickupAssignee && (
+                  <p className="text-xs m-0">
+                    Pickup: <strong>{pickupAssignee.assigned_user_name}</strong> (
+                    {pickupAssignee.status === "pending" ? "awaiting accept" : pickupAssignee.status})
+                    {pickupAssignee.expected_payout ? ` · you pay ₹${pickupAssignee.expected_payout}` : ""}
+                  </p>
+                )}
+                {colleagueActiveReturn && (
+                  <p className="text-xs m-0 text-amber-800 bg-amber-50 dark:bg-amber-950/30 rounded px-2 py-1">
+                    Colleague is running return delivery — or cancel with &quot;I&apos;ll handle return
+                    myself&quot;.
+                  </p>
+                )}
+                {["paid", "return_from_workshop", "return_on_the_way"].includes(status) &&
+                  booking.drop_mode &&
+                  booking.drop_mode !== "workshop_pickup" && (
+                    <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
+                      {hasWorkshopTeam && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={selfRunningLeg}
+                        onClick={async () => {
+                          try {
+                            await selfRunLeg({ id: booking.id, leg: "return_outbound" }).unwrap();
+                            enqueueSnackbar(
+                              "You are running return — use Actions for delivery steps",
+                              { variant: "success" },
+                            );
+                            refetch();
+                          } catch (e: unknown) {
+                            const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                            enqueueSnackbar(detail || "Could not switch to self-run", {
+                              variant: "error",
+                            });
+                          }
+                        }}
+                      >
+                        {selfRunningLeg ? "…" : "I'll handle return myself"}
+                      </Button>
+                      )}
+                    {hasWorkshopTeam && assignableTeam.length > 0 && !colleagueActiveReturn && (
+                    <div className="flex flex-wrap gap-2 items-end">
+                      <label className="text-sm flex flex-col gap-1 flex-1 min-w-[140px]">
+                        Return runner
+                        <select
+                          className="ui-field"
+                          value={returnRunnerId}
+                          onChange={(e) => setReturnRunnerId(e.target.value)}
+                        >
+                          <option value="">Select colleague</option>
+                          {assignableTeam.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.display_name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!returnRunnerId || assigningLeg}
+                        onClick={async () => {
+                          try {
+                            await assignLeg({
+                              id: booking.id,
+                              leg: "return_outbound",
+                              member_id: Number(returnRunnerId),
+                            }).unwrap();
+                            enqueueSnackbar("Return leg request sent — colleague must accept", {
+                              variant: "success",
+                            });
+                            refetch();
+                          } catch (e: unknown) {
+                            const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                            enqueueSnackbar(detail || "Could not assign", { variant: "error" });
+                          }
+                        }}
+                      >
+                        {assigningLeg ? "…" : "Assign return"}
+                      </Button>
+                    </div>
+                    )}
+                    </div>
+                  )}
+                {returnAssignee && (
+                  <p className="text-xs m-0">
+                    Return: <strong>{returnAssignee.assigned_user_name}</strong> (
+                    {returnAssignee.status === "pending" ? "awaiting accept" : returnAssignee.status})
+                    {returnAssignee.expected_payout ? ` · you pay ₹${returnAssignee.expected_payout}` : ""}
+                  </p>
+                )}
+                {booking.leg_assignments
+                  ?.filter((a) => a.status === "completed")
+                  .map((a) => (
+                    <div
+                      key={a.id}
+                      className="text-sm pt-2 mt-2 border-t border-[var(--color-border)] flex flex-wrap gap-2 items-center justify-between"
+                    >
+                      <span>
+                        <strong>{a.assigned_user_name}</strong> — {a.leg_label} done ·{" "}
+                        {a.payout_paid_at ? "paid" : "owe"} ₹
+                        {a.payout_amount ?? "0"}
+                      </span>
+                      {a.payout_paid_at ? (
+                        <span className="text-xs text-[var(--color-forest)] font-semibold">
+                          Paid {new Date(a.payout_paid_at).toLocaleDateString("en-IN")}
+                        </span>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={confirmingLegPayout}
+                          onClick={async () => {
+                            try {
+                              await confirmLegPayout({
+                                id: booking.id,
+                                assignment_id: a.id,
+                              }).unwrap();
+                              enqueueSnackbar(`Marked ₹${a.payout_amount} paid to colleague`, {
+                                variant: "success",
+                              });
+                              refetch();
+                            } catch (e: unknown) {
+                              const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                              enqueueSnackbar(detail || "Could not confirm payout", { variant: "error" });
+                            }
+                          }}
+                        >
+                          {confirmingLegPayout ? "…" : "Mark paid to colleague"}
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+              </>
+            )}
+          </Card>
+        )}
+
         <Card className="p-4 space-y-3">
           <h3 className="font-semibold">Actions</h3>
           <div className="flex flex-wrap gap-2">
             {user?.role === "customer" &&
-              ["payment_pending", "completed", "waiting_approval"].includes(status) && (
+              ["payment_pending", "completed", "waiting_approval"].includes(status) &&
+              !payBlocked && (
                 <UpiPaymentPanel
                   bookingId={booking.id}
                   purpose="final"
@@ -419,7 +1159,20 @@ export default function BookingDetailPage() {
                   onPaid={refetch}
                 />
               )}
-            {user?.role === "customer" && status === "requested" && (
+            {user?.role === "customer" &&
+              ["payment_pending", "completed", "waiting_approval"].includes(status) &&
+              payBlocked && (
+                <p className="text-sm text-amber-800 dark:text-amber-200 w-full">{payBlocked}</p>
+              )}
+            {user?.role === "customer" && owesCancellationCharge(booking) && (
+              <UpiPaymentPanel
+                bookingId={booking.id}
+                purpose="final"
+                amountLabel={`cancellation charge ₹${booking.amount_due}`}
+                onPaid={refetch}
+              />
+            )}
+            {user?.role === "customer" && canPayAdvance(booking, status) && (
               <UpiPaymentPanel
                 bookingId={booking.id}
                 purpose="advance"
@@ -427,6 +1180,37 @@ export default function BookingDetailPage() {
                 onPaid={refetch}
               />
             )}
+            {((user?.role === "customer" && canCustomerCancelBooking(status)) ||
+              (isBookingOwner && canMechanicCancelBooking(status))) &&
+              !booking.cancellation_return_pending && (
+                <CancelBookingPanel
+                  booking={booking}
+                  isCustomer={user?.role === "customer"}
+                  onCancelled={refetch}
+                />
+              )}
+            {isBookingOwner &&
+              booking.cancellation_return_pending &&
+              !doorstepReturn && (
+                <Button
+                  type="button"
+                  disabled={completingCancelReturn}
+                  onClick={async () => {
+                    try {
+                      await completeCancelReturn(booking.id).unwrap();
+                      enqueueSnackbar("Vehicle returned — booking cancelled", {
+                        variant: "success",
+                      });
+                      refetch();
+                    } catch (e: unknown) {
+                      const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                      enqueueSnackbar(detail || "Could not complete return", { variant: "error" });
+                    }
+                  }}
+                >
+                  {completingCancelReturn ? "Saving…" : "Vehicle handed back"}
+                </Button>
+              )}
             {mechanicCanAccept && (
               <>
                 {acceptConfirm ? (
@@ -438,14 +1222,48 @@ export default function BookingDetailPage() {
                       Cancel
                     </Button>
                   </>
+                ) : rejectConfirm ? (
+                  <>
+                    <input
+                      className="ui-field text-sm"
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="Reject reason"
+                    />
+                    <Button
+                      type="button"
+                      disabled={rejecting}
+                      onClick={async () => {
+                        try {
+                          await rejectBooking({ id: booking.id, reason: rejectReason }).unwrap();
+                          enqueueSnackbar("Request rejected", { variant: "success" });
+                          setRejectConfirm(false);
+                          refetch();
+                        } catch (e: unknown) {
+                          const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                          enqueueSnackbar(detail || "Reject failed", { variant: "error" });
+                        }
+                      }}
+                    >
+                      {rejecting ? "Rejecting…" : "Confirm reject"}
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={() => setRejectConfirm(false)}>
+                      Cancel
+                    </Button>
+                  </>
                 ) : (
-                  <Button type="button" onClick={() => setAcceptConfirm(true)}>
-                    Accept job
-                  </Button>
+                  <>
+                    <Button type="button" onClick={() => setAcceptConfirm(true)}>
+                      Accept job
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={() => setRejectConfirm(true)}>
+                      Reject job
+                    </Button>
+                  </>
                 )}
               </>
             )}
-            {user?.role === "mechanic" &&
+            {isBookingOwner &&
               pendingFinal?.payment?.customer_reported_at &&
               pendingFinal.payment.status === "pending" && (
                 <Button
@@ -467,7 +1285,55 @@ export default function BookingDetailPage() {
                     : `Confirm UPI received (₹${pendingFinal.payment.amount})`}
                 </Button>
               )}
-            {user?.role === "mechanic" && nextStatus && (
+            {isBookingOwner &&
+              serviceMode === "pickup" &&
+              status === "paid" &&
+              (booking.drop_mode === "return_to_pickup" || booking.drop_mode === "return_to_custom") && (
+                <Button
+                  type="button"
+                  disabled={startingReturn}
+                  onClick={async () => {
+                    try {
+                      await startReturnTrip(booking.id).unwrap();
+                      enqueueSnackbar("Return started — assign a colleague to collect from workshop", {
+                        variant: "success",
+                      });
+                      enqueueSnackbar(
+                        "Runner flow: collect at workshop → on the way to customer → handover → close",
+                        { variant: "info" },
+                      );
+                      refetch();
+                    } catch (e: unknown) {
+                      const detail = (e as { data?: { detail?: string } })?.data?.detail;
+                      enqueueSnackbar(detail || "Could not start return", { variant: "error" });
+                    }
+                  }}
+                >
+                  {startingReturn ? "Starting…" : "Start return delivery"}
+                </Button>
+              )}
+            {isBookingOwner &&
+              status === "paid" &&
+              (serviceMode !== "pickup" ||
+                !booking.drop_mode ||
+                booking.drop_mode === "workshop_pickup") && (
+                <Button
+                  type="button"
+                  disabled={updating}
+                  onClick={async () => {
+                    try {
+                      await updateStatus({ id: booking.id, status: "closed" }).unwrap();
+                      refetch();
+                      enqueueSnackbar("Booking closed", { variant: "success" });
+                    } catch {
+                      enqueueSnackbar("Could not close booking", { variant: "error" });
+                    }
+                  }}
+                >
+                  {updating ? "Closing…" : "Mark closed"}
+                </Button>
+              )}
+            {user?.role === "mechanic" && nextStatus && !handoverDue && (isBookingOwner || colleagueTaskAccepted) && (
               <Button
                 type="button"
                 disabled={updating}
@@ -476,6 +1342,31 @@ export default function BookingDetailPage() {
                     await updateStatus({ id: booking.id, status: nextStatus }).unwrap();
                     refetch();
                     enqueueSnackbar(`Marked ${STATUS_LABELS[nextStatus]}`, { variant: "success" });
+                    if (serviceMode === "pickup" && nextStatus === "on_the_way") {
+                      enqueueSnackbar("Use Share trip so the customer can track you in Google Maps", {
+                        variant: "info",
+                      });
+                    }
+                    if (serviceMode === "pickup" && nextStatus === "return_on_the_way") {
+                      enqueueSnackbar("Share trip when driving to the customer so they can track you", {
+                        variant: "info",
+                      });
+                    }
+                    if (serviceMode === "pickup" && nextStatus === "return_delivered") {
+                      enqueueSnackbar("Mark this only after the customer receives the bike", {
+                        variant: "info",
+                      });
+                    }
+                    if (serviceMode === "pickup" && nextStatus === "on_the_way_to_workshop") {
+                      enqueueSnackbar("Bike collected — mark this when you leave for the workshop", {
+                        variant: "info",
+                      });
+                    }
+                    if (serviceMode === "pickup" && nextStatus === "in_service") {
+                      enqueueSnackbar("Mark this only after the bike reaches the workshop", {
+                        variant: "info",
+                      });
+                    }
                   } catch {
                     enqueueSnackbar("Invalid transition", { variant: "error" });
                   }
@@ -486,36 +1377,14 @@ export default function BookingDetailPage() {
             )}
           </div>
 
-          {user?.role === "mechanic" &&
-            ["in_service", "accepted", "on_the_way", "waiting_approval"].includes(status) && (
-              <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-[var(--color-border)]">
-                <Field
-                  label="Labour ₹"
-                  type="number"
-                  value={estLabour}
-                  onChange={(e) => setEstLabour(e.target.value)}
-                />
-                <Field
-                  label="Part name"
-                  value={estPartName}
-                  onChange={(e) => setEstPartName(e.target.value)}
-                />
-                <Field
-                  label="Part ₹"
-                  type="number"
-                  value={estPart}
-                  onChange={(e) => setEstPart(e.target.value)}
-                />
-                <div className="sm:col-span-3">
-                  <Button type="button" disabled={estimating} onClick={addEstimate}>
-                    {estimating ? "Sending…" : "Submit estimate"}
-                  </Button>
-                </div>
-              </div>
-            )}
+          {isBookingOwner && status === "repair_finished" && (
+            <div className="pt-2 border-t border-[var(--color-border)]">
+              <FinalBillForm booking={booking} onSent={refetch} />
+            </div>
+          )}
         </Card>
 
-        {user?.role === "customer" && ["paid", "closed", "completed"].includes(status) && (
+        {user?.role === "customer" && ["return_delivered", "closed"].includes(status) && (
           <Card className="p-4 space-y-3">
             <h3 className="font-semibold">Rate & review</h3>
             {reviewSubmitted ? (
@@ -588,57 +1457,7 @@ export default function BookingDetailPage() {
       </div>
 
       <aside className="ui-card p-4 flex flex-col min-h-[360px] lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:h-[520px]">
-        <h3 className="font-semibold mb-3">Chat</h3>
-        <div className="flex-1 overflow-y-auto space-y-2 text-sm mb-3 pr-1">
-          {chat.length === 0 && (
-            <p className="text-sm text-muted py-8 text-center">No messages yet. Say hello!</p>
-          )}
-          {chat.map((m: { id: number; sender_name: string; body: string }) => {
-            const mine =
-              m.sender_name === user?.full_name ||
-              m.sender_name === user?.email ||
-              m.sender_name === `${user?.first_name} ${user?.last_name}`.trim();
-            return (
-              <div
-                key={m.id}
-                className={`flex ${mine ? "justify-end" : "justify-start"}`}
-              >
-                <div
-                  className={`max-w-[85%] rounded-2xl px-3 py-2 ${
-                    mine
-                      ? "bg-[var(--color-forest)] text-white rounded-br-md"
-                      : "bg-[var(--color-border)]/40 rounded-bl-md"
-                  }`}
-                >
-                  {!mine && <p className="text-[10px] opacity-70 mb-0.5">{m.sender_name}</p>}
-                  <p className="m-0">{m.body}</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <form
-          className="flex gap-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!message.trim()) return;
-            await sendChat({ bookingId, body: message });
-            setMessage("");
-            refetchChat();
-          }}
-        >
-          <label className="sr-only" htmlFor="chat-message">
-            Message
-          </label>
-          <input
-            id="chat-message"
-            className="ui-field flex-1"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="Message…"
-          />
-          <Button type="submit">Send</Button>
-        </form>
+        <BookingChatPanel bookingId={bookingId} />
       </aside>
     </div>
   );

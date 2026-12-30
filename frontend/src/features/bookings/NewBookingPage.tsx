@@ -1,28 +1,43 @@
+import LoadError from "../../components/LoadError";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useSnackbar } from "notistack";
 import {
   useCreateBookingMutation,
+  useGetBookingQuery,
   useGetBikesQuery,
+  useGetCarsQuery,
   useLazyReverseGeocodeQuery,
   useMechanicReviewsQuery,
   useNearbyMechanicsQuery,
   useDrivingRouteQuery,
+  useBookingPricePreviewQuery,
 } from "../../app/api";
 import {
+  CAR_SERVICE_TYPES,
   SERVICE_MODE_LABELS,
   SERVICE_TYPES,
   type BookingServiceMode,
   type MechanicProfile,
 } from "../../types";
+import { useServiceVertical } from "../../hooks/useServiceVertical";
+import { verticalPaths } from "../../lib/verticalPaths";
 import { googleMapsDirectionsUrl, googleMapsSearchUrl } from "../../lib/maps";
+import { formatRupees, pickupFeeNote } from "../../lib/pricePreview";
+import { TRIP_PRICE_TEXT } from "../../lib/tripFee";
 import LocationMap from "../../components/LocationMap";
+import BookingMediaUpload, {
+  getBookingMediaFiles,
+  validateBookingMediaItems,
+  type BookingMediaItem,
+} from "../../components/BookingMediaUpload";
 import {
   Button,
   ButtonLink,
   Card,
   EmptyState,
+  LoadingState,
   Field,
   PageHeader,
   SelectField,
@@ -49,17 +64,29 @@ function mechanicInitials(name: string) {
     .toUpperCase();
 }
 
-const STEPS = ["Bike", "Issue", "Location", "Mechanic", "Confirm"];
+const BIKE_STEPS = ["Bike", "Issue", "Location", "Mechanic", "Confirm"];
+const CAR_STEPS = ["Car", "Issue", "Location", "Garage", "Confirm"];
 
 export default function NewBookingPage() {
-  const { data: bikes = [] } = useGetBikesQuery();
+  const vertical = useServiceVertical();
+  const isCar = vertical === "car";
+  const STEPS = isCar ? CAR_STEPS : BIKE_STEPS;
+  const serviceTypeOptions = isCar ? CAR_SERVICE_TYPES : SERVICE_TYPES;
+  const bikesQuery = useGetBikesQuery(undefined, { skip: isCar });
+  const carsQuery = useGetCarsQuery(undefined, { skip: !isCar });
+  const { data: bikes = [] } = bikesQuery;
+  const { data: cars = [] } = carsQuery;
+  const garage = isCar ? carsQuery : bikesQuery;
   const [createBooking, { isLoading }] = useCreateBookingMutation();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState(0);
   const { register, handleSubmit, setValue, watch, getValues } = useForm({
     defaultValues: {
       bike: "",
-      service_type: "general_service",
+      car: "",
+      vertical,
+      service_type: isCar ? "periodic_service" : "general_service",
+      estimated_days: isCar ? 2 : undefined,
       issue_description: "",
       address_line: "",
       city: "Chennai",
@@ -75,9 +102,21 @@ export default function NewBookingPage() {
   const lat = Number(watch("latitude"));
   const lng = Number(watch("longitude"));
   const serviceMode = watch("service_mode") as BookingServiceMode;
-  const { data: nearby = [] } = useNearbyMechanicsQuery({ lat, lng, service_mode: serviceMode });
+  // Mechanics come online and leave while the customer is filling this in.
+  const { data: nearby = [] } = useNearbyMechanicsQuery(
+    { lat, lng, service_mode: serviceMode, vertical },
+    { pollingInterval: 15000, refetchOnMountOrArgChange: true },
+  );
+  const fromBookingId = Number(searchParams.get("from_booking"));
+  const { data: previousBooking } = useGetBookingQuery(fromBookingId, {
+    skip: !Number.isFinite(fromBookingId) || fromBookingId <= 0,
+  });
+  const excludedMechanicId =
+    previousBooking?.mechanic_detail?.id ??
+    (typeof previousBooking?.mechanic === "number" ? previousBooking.mechanic : null);
+  const visibleNearby = nearby.filter((m) => m.id !== excludedMechanicId);
   const [selectedMechanicId, setSelectedMechanicId] = useState<number | null>(null);
-  const [files, setFiles] = useState<FileList | null>(null);
+  const [mediaItems, setMediaItems] = useState<BookingMediaItem[]>([]);
   const [geocodeLoading, setGeocodeLoading] = useState(false);
   const [triggerReverseGeocode] = useLazyReverseGeocodeQuery();
   const navigate = useNavigate();
@@ -115,7 +154,7 @@ export default function NewBookingPage() {
     }
   };
 
-  const selectedMechanic = nearby.find((m) => m.id === selectedMechanicId);
+  const selectedMechanic = visibleNearby.find((m) => m.id === selectedMechanicId);
   const mechanicPoint = selectedMechanic ? mechanicEndpoint(selectedMechanic, serviceMode) : null;
   const routeQueryArgs = useMemo(() => {
     if (!mechanicPoint) return null;
@@ -143,6 +182,19 @@ export default function NewBookingPage() {
     skip: !routeQueryArgs,
     refetchOnMountOrArgChange: true,
   });
+  const {
+    data: pricePreview,
+    isFetching: previewLoading,
+    isError: previewError,
+  } = useBookingPricePreviewQuery(
+    {
+      mechanic_id: selectedMechanicId!,
+      lat,
+      lng,
+      service_mode: serviceMode,
+    },
+    { skip: !selectedMechanicId || step < 3 },
+  );
   const routeHttpStatus =
     routeFetchError && typeof routeFetchError === "object" && "status" in routeFetchError
       ? Number(routeFetchError.status)
@@ -154,15 +206,34 @@ export default function NewBookingPage() {
 
   useEffect(() => {
     const fromUrl = Number(searchParams.get("mechanic"));
-    if (fromUrl && nearby.some((m) => m.id === fromUrl)) {
+    if (fromUrl && visibleNearby.some((m) => m.id === fromUrl)) {
       setSelectedMechanicId(fromUrl);
       setStep(3);
     }
-  }, [searchParams, nearby]);
+  }, [searchParams, visibleNearby]);
 
   useEffect(() => {
     setSelectedMechanicId(null);
   }, [serviceMode]);
+
+  useEffect(() => {
+    if (!previousBooking) return;
+    if (previousBooking.bike) setValue("bike", String(previousBooking.bike));
+    if (previousBooking.car) setValue("car", String(previousBooking.car));
+    setValue("service_type", previousBooking.service_type);
+    setValue("issue_description", previousBooking.issue_description);
+    setValue("address_line", previousBooking.address_line);
+    setValue("city", previousBooking.city || "Chennai");
+    setValue("pincode", previousBooking.pincode || "");
+    setValue("landmark", previousBooking.landmark || "");
+    setValue("latitude", Number(previousBooking.latitude));
+    setValue("longitude", Number(previousBooking.longitude));
+    if (previousBooking.service_mode) setValue("service_mode", previousBooking.service_mode);
+    setValue("is_immediate", previousBooking.is_immediate);
+    if (previousBooking.estimated_days) setValue("estimated_days", previousBooking.estimated_days);
+    setSelectedMechanicId(null);
+    setStep(3);
+  }, [previousBooking, setValue]);
 
   const useMyLocation = () => {
     navigator.geolocation.getCurrentPosition(
@@ -175,7 +246,7 @@ export default function NewBookingPage() {
 
   const canNext = () => {
     const v = getValues();
-    if (step === 0) return Boolean(v.bike);
+    if (step === 0) return Boolean(isCar ? v.car : v.bike);
     if (step === 1) {
       const scheduledOk = v.is_immediate || Boolean(String(v.scheduled_at).trim());
       return Boolean(v.service_type && v.issue_description.trim() && scheduledOk);
@@ -199,6 +270,12 @@ export default function NewBookingPage() {
       setStep(3);
       return;
     }
+    const mediaErr = validateBookingMediaItems(mediaItems);
+    if (mediaErr) {
+      enqueueSnackbar(mediaErr, { variant: "error" });
+      setStep(1);
+      return;
+    }
     const form = new FormData();
     const roundCoord = (n: number) => Math.round(n * 1e6) / 1e6;
     Object.entries(data).forEach(([k, v]) => {
@@ -210,8 +287,12 @@ export default function NewBookingPage() {
       if (typeof v === "boolean") form.append(k, v ? "true" : "false");
       else form.append(k, String(v));
     });
+    form.append("vertical", vertical);
     form.append("preferred_mechanic", String(selectedMechanicId));
-    if (files) Array.from(files).forEach((f) => form.append("media", f));
+    if (isCar && data.estimated_days) {
+      form.append("estimated_days", String(data.estimated_days));
+    }
+    getBookingMediaFiles(mediaItems).forEach((f) => form.append("media", f));
 
     try {
       const booking = await createBooking(form).unwrap();
@@ -232,20 +313,35 @@ export default function NewBookingPage() {
     }
   });
 
-  if (bikes.length === 0) {
+  const vehicles = isCar ? cars : bikes;
+  if (garage.isLoading) return <LoadingState label="Loading your garage" />;
+  if (garage.isError && !garage.data) return <LoadError onRetry={garage.refetch} />;
+  if (vehicles.length === 0) {
     return (
       <div className="max-w-xl animate-fade-up">
-        <PageHeader title="Raise service request" subtitle="Add a bike before booking" />
+        <PageHeader
+          title="Raise service request"
+          subtitle={isCar ? "Add a car before booking" : "Add a bike before booking"}
+        />
         <EmptyState
-          title="No bikes in your garage"
-          description="Add at least one bike to raise a service request."
-          action={<ButtonLink to="/bikes">Add a bike</ButtonLink>}
+          title={isCar ? "No cars in your garage" : "No bikes in your garage"}
+          description={
+            isCar
+              ? "Add at least one car to book workshop or pickup service."
+              : "Add at least one bike to raise a service request."
+          }
+          action={
+            <ButtonLink to={verticalPaths.vehicles(vertical)}>
+              {isCar ? "Add a car" : "Add a bike"}
+            </ButtonLink>
+          }
         />
       </div>
     );
   }
 
   const selectedBike = bikes.find((b) => String(b.id) === String(watch("bike")));
+  const selectedCar = cars.find((c) => String(c.id) === String(watch("car")));
 
   const footer = (
     <>
@@ -276,12 +372,16 @@ export default function NewBookingPage() {
   return (
     <WizardShell
       title="Raise service request"
-      subtitle="Guided booking · pick a mechanic after viewing ratings"
+      subtitle={
+        isCar
+          ? "Car booking · choose a specialist garage (often multi-day)"
+          : "Guided booking · pick a mechanic after viewing ratings"
+      }
       stepper={<Stepper steps={STEPS} current={step} compactLabel />}
       footer={footer}
     >
       <div className="space-y-4">
-        {step === 0 && (
+        {step === 0 && !isCar && (
           <SelectField label="Select bike" {...register("bike", { required: true })}>
             <option value="">Choose bike</option>
             {bikes.map((b) => (
@@ -292,10 +392,21 @@ export default function NewBookingPage() {
           </SelectField>
         )}
 
+        {step === 0 && isCar && (
+          <SelectField label="Select car" {...register("car", { required: true })}>
+            <option value="">Choose car</option>
+            {cars.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.brand} {c.model} {c.variant ? `· ${c.variant}` : ""} ({c.registration_number})
+              </option>
+            ))}
+          </SelectField>
+        )}
+
         {step === 1 && (
           <>
             <SelectField label="Service type" {...register("service_type")}>
-              {SERVICE_TYPES.map((s) => (
+              {serviceTypeOptions.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
                 </option>
@@ -303,9 +414,18 @@ export default function NewBookingPage() {
             </SelectField>
             <TextAreaField
               label="Describe the issue"
-              placeholder="What's wrong with the bike?"
+              placeholder={isCar ? "Describe symptoms, noises, or service package needed" : "What's wrong with the bike?"}
               {...register("issue_description", { required: true })}
             />
+            {isCar && (
+              <Field
+                label="Expected turnaround (days)"
+                type="number"
+                min={1}
+                max={14}
+                {...register("estimated_days", { valueAsNumber: true })}
+              />
+            )}
             <fieldset className="space-y-2 text-sm">
               <legend className="font-medium">How should service happen?</legend>
               {(["pickup", "workshop_visit"] as BookingServiceMode[]).map((mode) => (
@@ -321,6 +441,12 @@ export default function NewBookingPage() {
                       {mode === "pickup" ? "Pickup from my location" : "Visit mechanic workshop"}
                     </span>
                     <span className="text-muted text-xs">{SERVICE_MODE_LABELS[mode]}</span>
+                    {mode === "pickup" && (
+                      <span className="text-muted text-xs block mt-0.5">
+                        Pickup costs {TRIP_PRICE_TEXT}, measured from the workshop. Return
+                        delivery costs the same way.
+                      </span>
+                    )}
                   </span>
                 </label>
               ))}
@@ -343,10 +469,11 @@ export default function NewBookingPage() {
             {!watch("is_immediate") && (
               <Field label="Schedule" type="datetime-local" {...register("scheduled_at", { required: true })} />
             )}
-            <label className="block space-y-1.5 text-sm">
-              <span className="font-medium">Photos / video (optional)</span>
-              <input type="file" multiple accept="image/*,video/*" onChange={(e) => setFiles(e.target.files)} />
-            </label>
+            <BookingMediaUpload
+              items={mediaItems}
+              onItemsChange={setMediaItems}
+              onNotify={(message, variant = "warning") => enqueueSnackbar(message, { variant })}
+            />
           </>
         )}
 
@@ -383,7 +510,7 @@ export default function NewBookingPage() {
               onChange={(a, b) => {
                 fillAddressFromCoordinates(a, b);
               }}
-              markers={nearby
+              markers={visibleNearby
                 .slice(0, 8)
                 .map((m) => {
                   const isWorkshop = serviceMode === "workshop_visit";
@@ -403,20 +530,27 @@ export default function NewBookingPage() {
 
         {step === 3 && (
           <div className="space-y-3">
+            {previousBooking && (
+              <p className="text-sm m-0">
+                Previous request {previousBooking.booking_number} was{" "}
+                {previousBooking.status === "timed_out" ? "timed out" : "rejected"}. Choose another
+                mechanic for the same vehicle and issue.
+              </p>
+            )}
             <p className="text-sm opacity-70">
               {serviceMode === "workshop_visit"
                 ? "Sorted by distance to each mechanic's workshop."
                 : "Sorted by distance to each mechanic's live location."}{" "}
-              {nearby.length} online nearby.
+              {visibleNearby.length} online nearby.
             </p>
-            {nearby.length === 0 && (
+            {visibleNearby.length === 0 && (
               <EmptyState
                 title="No mechanics online nearby"
                 description="Adjust your location or try again shortly."
               />
             )}
             <ul className="space-y-2">
-              {nearby.map((m: MechanicProfile) => {
+              {visibleNearby.map((m: MechanicProfile) => {
                 const active = selectedMechanicId === m.id;
                 return (
                   <li key={m.id}>
@@ -558,13 +692,27 @@ export default function NewBookingPage() {
             <SummaryGrid
               items={[
                 {
-                  label: "Bike",
-                  value: selectedBike ? `${selectedBike.brand} ${selectedBike.model}` : "—",
+                  label: isCar ? "Car" : "Bike",
+                  value: isCar
+                    ? selectedCar
+                      ? `${selectedCar.brand} ${selectedCar.model}`
+                      : "—"
+                    : selectedBike
+                      ? `${selectedBike.brand} ${selectedBike.model}`
+                      : "—",
                 },
                 {
                   label: "Service",
-                  value: SERVICE_TYPES.find((s) => s.value === watch("service_type"))?.label || "—",
+                  value: serviceTypeOptions.find((s) => s.value === watch("service_type"))?.label || "—",
                 },
+                ...(isCar
+                  ? [
+                      {
+                        label: "Turnaround",
+                        value: `${watch("estimated_days") || 1} day(s) est.`,
+                      },
+                    ]
+                  : []),
                 { label: "Issue", value: watch("issue_description") || "—" },
                 {
                   label: "Service mode",
@@ -581,8 +729,43 @@ export default function NewBookingPage() {
                   value: `${watch("address_line")}, ${watch("city")}`,
                 },
                 { label: "Mechanic", value: selectedMechanic?.user.full_name || "—" },
+                {
+                  label: "Attachments",
+                  value:
+                    mediaItems.length === 0
+                      ? "None"
+                      : `${mediaItems.length} file${mediaItems.length === 1 ? "" : "s"}`,
+                },
               ]}
             />
+            <Card className="p-4 space-y-2">
+              <h4 className="font-semibold text-sm m-0">Price preview</h4>
+              {previewLoading && <p className="text-sm text-muted m-0">Calculating pickup fee and advance…</p>}
+              {previewError && (
+                <p className="text-sm text-muted m-0">Could not load the price preview. You can still submit.</p>
+              )}
+              {pricePreview && (
+                <>
+                  {serviceMode === "pickup" && (
+                    <>
+                      <p className="text-sm m-0">
+                        Pickup distance: {pricePreview.pickup_distance_km} km
+                        {pricePreview.fee_estimated ? " (estimated)" : " by road"}
+                      </p>
+                      <p className="text-sm m-0">Pickup fee: {formatRupees(pricePreview.pickup_fee)}</p>
+                    </>
+                  )}
+                  <p className="text-sm m-0">Advance due after booking: {formatRupees(pricePreview.advance_amount)}</p>
+                  {Number(pricePreview.cancellation_fee) > 0 && (
+                    <p className="text-sm m-0">
+                      Cancelling is free until a mechanic accepts. After that it costs at least{" "}
+                      {formatRupees(pricePreview.cancellation_fee)}.
+                    </p>
+                  )}
+                  <p className="text-xs text-muted m-0">{pickupFeeNote(pricePreview)}</p>
+                </>
+              )}
+            </Card>
           </div>
         )}
       </div>

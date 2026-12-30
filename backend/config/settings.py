@@ -195,6 +195,14 @@ CELERY_TASK_ALWAYS_EAGER = config(
     cast=bool,
 )
 
+# Closes unanswered requests, opens payment disputes and chases refunds on time (celery -A config beat).
+CELERY_BEAT_SCHEDULE = {
+    "booking-timers": {
+        "task": "apps.bookings.tasks.run_booking_timers",
+        "schedule": 60.0,
+    },
+}
+
 # Shop inventory uploads (CSV/Excel/PDF/image) — stored via FileField → local media or MinIO when USE_S3=true
 INVENTORY_MAX_UPLOAD_BYTES = config("INVENTORY_MAX_UPLOAD_BYTES", default=12 * 1024 * 1024, cast=int)
 
@@ -210,21 +218,45 @@ EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="noreply@bikeservice.chennai")
 
-# Storage (S3 / MinIO)
+# Storage (S3 / MinIO) — can share one MinIO server (e.g. datalakehouse on :9000) with a dedicated bucket
 USE_S3 = config("USE_S3", default=False, cast=bool)
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "OPTIONS": {"location": MEDIA_ROOT, "base_url": MEDIA_URL},
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
+S3_FALLBACK_TO_LOCAL = config("S3_FALLBACK_TO_LOCAL", default=True, cast=bool)
+
 if USE_S3:
     AWS_ACCESS_KEY_ID = config("AWS_ACCESS_KEY_ID")
     AWS_SECRET_ACCESS_KEY = config("AWS_SECRET_ACCESS_KEY")
-    AWS_STORAGE_BUCKET_NAME = config("AWS_STORAGE_BUCKET_NAME", default="bike-service")
-    AWS_S3_ENDPOINT_URL = config("AWS_S3_ENDPOINT_URL", default=None)
+    AWS_STORAGE_BUCKET_NAME = config("AWS_STORAGE_BUCKET_NAME", default="bike-service-media")
+    AWS_S3_ENDPOINT_URL = config("AWS_S3_ENDPOINT_URL", default="http://localhost:9000")
     AWS_S3_REGION_NAME = config("AWS_S3_REGION_NAME", default="ap-south-1")
     AWS_DEFAULT_ACL = None
     AWS_QUERYSTRING_AUTH = True
-    DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
+    AWS_S3_ADDRESSING_STYLE = "path"
+    AWS_S3_SIGNATURE_VERSION = "s3v4"
+    STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
+    if S3_FALLBACK_TO_LOCAL:
+        from apps.core.storage_utils import is_minio_reachable
+
+        if not is_minio_reachable(AWS_S3_ENDPOINT_URL):
+            STORAGES["default"] = {
+                "BACKEND": "django.core.files.storage.FileSystemStorage",
+                "OPTIONS": {"location": MEDIA_ROOT, "base_url": MEDIA_URL},
+            }
+            USE_S3 = False  # introspection / health messages
 
 # Razorpay
 RAZORPAY_KEY_ID = config("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = config("RAZORPAY_KEY_SECRET", default="")
+# Accepts pretend Razorpay payments when no keys are set. Never turn on for a live site.
+ALLOW_TEST_PAYMENTS = config("ALLOW_TEST_PAYMENTS", default=False, cast=bool)
 RAZORPAY_WEBHOOK_SECRET = config("RAZORPAY_WEBHOOK_SECRET", default="")
 
 # OTP / SMS (stubbed for local; wire MSG91/Twilio in production)
@@ -241,6 +273,22 @@ PLATFORM_FEE_PERCENT = config("PLATFORM_FEE_PERCENT", default=5, cast=float)
 CHENNAI_CENTER_LAT = 13.0827
 CHENNAI_CENTER_LNG = 80.2707
 DEFAULT_SEARCH_RADIUS_KM = config("DEFAULT_SEARCH_RADIUS_KM", default=10, cast=float)
+# A mechanic whose app has been silent this long is not offered to customers.
+MECHANIC_ONLINE_TIMEOUT_MINUTES = config("MECHANIC_ONLINE_TIMEOUT_MINUTES", default=30, cast=int)
+BOOKING_REQUEST_TIMEOUT_MINUTES = config("BOOKING_REQUEST_TIMEOUT_MINUTES", default=20, cast=int)
+BOOKING_CANCELLATION_FEE = config("BOOKING_CANCELLATION_FEE", default=99, cast=float)
+COLLEAGUE_MIN_PAYOUT = config("COLLEAGUE_MIN_PAYOUT", default=50, cast=float)
+BOOKING_INSPECTION_FEE = config("BOOKING_INSPECTION_FEE", default=99, cast=float)
+PAYMENT_CONFIRM_TIMEOUT_MINUTES = config("PAYMENT_CONFIRM_TIMEOUT_MINUTES", default=60, cast=int)
+REFUND_OVERDUE_HOURS = config("REFUND_OVERDUE_HOURS", default=24, cast=int)
+HANDOVER_OTP_EXPIRY_MINUTES = config("HANDOVER_OTP_EXPIRY_MINUTES", default=15, cast=int)
+HANDOVER_MIN_PHOTOS = config("HANDOVER_MIN_PHOTOS", default=2, cast=int)
+LOGISTICS_RATE_PER_KM = config("LOGISTICS_RATE_PER_KM", default=4, cast=float)
+# Least the customer pays for one doorstep pickup or return trip.
+LOGISTICS_MIN_TRIP_FEE = config("LOGISTICS_MIN_TRIP_FEE", default=50, cast=float)
+LOGISTICS_USE_ROAD_DISTANCE = config("LOGISTICS_USE_ROAD_DISTANCE", default=True, cast=bool)
+OSRM_ROUTING_URL = config("OSRM_ROUTING_URL", default="http://localhost:5000").rstrip("/")
+OSRM_REQUEST_TIMEOUT_SECONDS = config("OSRM_REQUEST_TIMEOUT_SECONDS", default=10, cast=int)
 PARTS_MARKETPLACE_ENABLED = config("PARTS_MARKETPLACE_ENABLED", default=False, cast=bool)
 
 # Logging

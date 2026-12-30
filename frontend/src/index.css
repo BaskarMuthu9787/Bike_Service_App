@@ -18,6 +18,8 @@
   --radius-lg: 16px;
   --shadow-sm: 0 1px 2px rgba(15, 28, 24, 0.06);
   --shadow-md: 0 8px 24px rgba(15, 28, 24, 0.08);
+  --shadow-dash-lift: 0 20px 48px rgba(15, 28, 24, 0.14);
+  --shadow-dash-hero: 0 24px 56px rgba(27, 67, 50, 0.35);
 }
 
 html.dark {
@@ -28,15 +30,22 @@ html.dark {
   --color-border: rgba(232, 240, 235, 0.12);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-dash-lift: 0 20px 48px rgba(0, 0, 0, 0.45);
+  --shadow-dash-hero: 0 24px 56px rgba(0, 0, 0, 0.5);
 }
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+  overflow-x: hidden;
   font-family: var(--font-body);
   color: var(--color-ink);
   background:
@@ -94,6 +103,182 @@ textarea:focus-visible {
 .ui-field:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.chat-composer-icon {
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  color: var(--color-forest);
+}
+
+.chat-composer-icon .MuiSvgIcon-root {
+  color: currentColor;
+  font-size: 1.35rem;
+}
+
+.chat-composer-icon--send {
+  border-color: var(--color-forest);
+  border-width: 2px;
+  color: var(--color-forest);
+  background: var(--color-surface);
+}
+
+.chat-composer-icon--send:not(:disabled):hover {
+  background: rgba(27, 67, 50, 0.1);
+  border-color: var(--color-leaf);
+}
+
+.chat-composer-icon:not(:disabled):hover {
+  border-color: var(--color-leaf);
+  background: rgba(45, 106, 79, 0.08);
+}
+
+.chat-composer-icon:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.chat-camera-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 11.5rem;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-camera-menu__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--color-ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.chat-camera-menu__item:hover {
+  background: rgba(45, 106, 79, 0.1);
+  color: var(--color-forest);
+}
+
+html.chat-camera-open,
+html.chat-camera-open body {
+  overflow: hidden !important;
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+.chat-camera-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  box-sizing: border-box;
+  height: 100dvh;
+  width: 100%;
+  max-height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(15, 28, 24, 0.95);
+}
+
+.chat-camera-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(100%, 420px);
+  max-height: 100%;
+  min-height: 0;
+  gap: 14px;
+}
+
+.chat-camera-title {
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.chat-camera-stage {
+  flex-shrink: 0;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: min(50dvh, 380px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 2px solid rgba(149, 213, 178, 0.65);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+  background: #000;
+}
+
+.chat-camera-preview {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.chat-camera-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  padding: 0;
+}
+
+.chat-camera-toolbar-alt {
+  background: var(--color-surface) !important;
+  color: var(--color-ink) !important;
+  border: 1px solid var(--color-border) !important;
+}
+
+.chat-message-input {
+  min-height: 2.65rem;
+  max-height: 7.5rem;
+  line-height: 1.35;
+  overflow-y: auto;
+  field-sizing: content;
+}
+
+@supports not (field-sizing: content) {
+  .chat-message-input {
+    overflow-y: auto;
+  }
+}
+
+.chat-bubble-text {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.chat-action-link {
+  cursor: pointer;
+}
+
+.chat-action-link:hover {
+  opacity: 0.88;
 }
 
 .ui-btn {
@@ -226,9 +411,194 @@ html.dark .skeleton {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+.dash-hero {
+  box-shadow: var(--shadow-dash-hero);
+  transform-style: preserve-3d;
+}
+
+.dash-hero-glow {
+  pointer-events: none;
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(48px);
+  opacity: 0.45;
+}
+
+.dash-tilt-surface {
+  transform-style: preserve-3d;
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+  will-change: transform;
+}
+
+.dash-active-booking {
+  border-color: color-mix(in srgb, var(--color-leaf) 45%, var(--color-border));
+  box-shadow: var(--shadow-md);
+}
+
+.dash-live-strip {
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (min-width: 640px) {
+  .dash-live-strip {
+    grid-template-columns: 1.15fr 1fr;
+  }
+}
+
+.dash-live-strip-map {
+  min-height: 140px;
+  height: 100%;
+}
+
+.dash-live-strip-map .leaflet-container {
+  border-radius: 0;
+  min-height: 140px;
+}
+
+.dash-live-strip-meta {
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.booking-pipeline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.booking-pipeline-step {
+  text-align: center;
+  padding: 0.45rem 0.25rem;
+  border-radius: 10px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.2;
+  border: 1px dashed var(--color-border);
+  opacity: 0.45;
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease, opacity 0.25s ease;
+}
+
+.booking-pipeline-step.is-done {
+  background: color-mix(in srgb, var(--color-forest) 12%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--color-leaf) 35%, var(--color-border));
+  color: var(--color-forest);
+  opacity: 1;
+}
+
+.booking-pipeline-step.is-active {
+  background: var(--color-amber);
+  border: 1px solid var(--color-amber);
+  color: #0f1c18;
+  opacity: 1;
+  animation: pipeline-pulse 2.4s ease-in-out infinite;
+}
+
+.booking-pipeline-step.is-pending {
+  border-style: dashed;
+}
+
+@keyframes pipeline-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(233, 168, 37, 0.35); }
+  50% { box-shadow: 0 0 0 4px rgba(233, 168, 37, 0.12); }
+}
+
+.dash-kpi-tilt {
+  display: block;
+  height: 100%;
+}
+
+.dash-kpi-tilt > a,
+.dash-kpi-tilt > div {
+  height: 100%;
+}
+
+.dash-quick-tilt .ui-card {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.dash-quick-tilt:hover .ui-card,
+.dash-quick-tilt:focus-within .ui-card {
+  border-color: color-mix(in srgb, var(--color-leaf) 50%, var(--color-border));
+}
+
+.dash-stagger > * {
+  animation: fade-up 0.55s ease-out both;
+}
+
+.dash-stagger > *:nth-child(1) { animation-delay: 0.02s; }
+.dash-stagger > *:nth-child(2) { animation-delay: 0.06s; }
+.dash-stagger > *:nth-child(3) { animation-delay: 0.1s; }
+.dash-stagger > *:nth-child(4) { animation-delay: 0.14s; }
+.dash-stagger > *:nth-child(5) { animation-delay: 0.18s; }
+.dash-stagger > *:nth-child(6) { animation-delay: 0.22s; }
+
+.auth-showroom-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background:
+    radial-gradient(ellipse 70% 60% at 30% 70%, transparent 0%, rgba(0, 0, 0, 0.55) 100%),
+    radial-gradient(ellipse 90% 80% at 100% 50%, rgba(27, 67, 50, 0.25), transparent 55%);
+}
+
+.auth-glass-panel {
+  border: 2px solid var(--color-amber);
+  background: rgba(8, 12, 10, 0.55);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(233, 168, 37, 0.15) inset;
+  backdrop-filter: blur(14px);
+  transform-style: preserve-3d;
+  transition: transform 0.12s ease-out;
+}
+
+.auth-glass-panel-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(233, 168, 37, 0.45) transparent;
+}
+
+.auth-glass-panel-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.auth-glass-panel-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(233, 168, 37, 0.45);
+}
+
+.auth-hero-copy {
+  text-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  transform-style: preserve-3d;
+}
+
+.auth-page-grid {
+  perspective: 1400px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-glass-panel {
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
-  .skeleton {
+  .skeleton,
+  .dash-stagger > *,
+  .booking-pipeline-step.is-active {
     animation: none !important;
+  }
+
+  .dash-tilt-surface {
+    transition: none;
   }
 }

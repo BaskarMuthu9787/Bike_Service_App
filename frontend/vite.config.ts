@@ -34,6 +34,8 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: "./src/test/setup.ts",
+    // Node's fetch needs absolute URLs; without this the page tests pass only with a local .env.
+    env: { VITE_API_URL: "http://localhost:8000/api/v1" },
     exclude: ["**/node_modules/**", "**/e2e/**", "**/dist/**"],
   },
 });

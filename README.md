@@ -2,7 +2,7 @@
 
 Production-ready two-wheeler service booking platform for Chennai, inspired by Urban Company workflows.
 
-**Full workflow & roadmap (HTML):** open [`docs/Chennai_BikeCare_Application_Workflow.html`](docs/Chennai_BikeCare_Application_Workflow.html) in your browser (diagrams, role flows, API map, upcoming improvements).
+**Workflow docs:** Markdown index [`docs/WORKFLOW_INDEX.md`](docs/WORKFLOW_INDEX.md) · Visual guide [`docs/Chennai_BikeCare_Application_Workflow.html`](docs/Chennai_BikeCare_Application_Workflow.html) (Mermaid diagrams, colleague/return/billing sections, sample walkthrough).
 
 ## Stack
 
@@ -26,7 +26,32 @@ Production-ready two-wheeler service booking platform for Chennai, inspired by U
 
 ## Quick start (local, SQLite)
 
-### Backend
+### One command (Windows) — backend + frontend + optional OSRM
+
+**Step-by-step (read first):** [`docs/OSRM_STEP_BY_STEP.md`](docs/OSRM_STEP_BY_STEP.md)
+
+**Quick path — app first, local OSRM later:** in `backend/.env` set `OSRM_ROUTING_URL=https://router.project-osrm.org`, then `.\scripts\start-dev.ps1` (no `-WithOsrm`).
+
+**Local OSRM on :5000** (one-time map build, then start):
+
+```powershell
+cd C:\Bike_Service_APP
+.\scripts\prepare-osrm.ps1          # Southern Zone PBF + Docker build
+docker compose --profile osrm up -d osrm
+.\scripts\verify-osrm.ps1
+# backend/.env → OSRM_ROUTING_URL=http://localhost:5000
+.\scripts\start-dev.ps1 -WithOsrm
+```
+
+```env
+OSRM_ROUTING_URL=http://localhost:5000
+LOGISTICS_USE_ROAD_DISTANCE=true
+LOGISTICS_RATE_PER_KM=4
+```
+
+Also: [`docs/OSRM_SETUP.md`](docs/OSRM_SETUP.md) · [`docs/LOGISTICS_WORKFLOW.md`](docs/LOGISTICS_WORKFLOW.md)
+
+### Backend (manual)
 
 **Windows (PowerShell) — recommended for local dev**
 
