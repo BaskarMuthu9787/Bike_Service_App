@@ -317,6 +317,16 @@ export interface RefundRequest {
   created_at: string;
 }
 
+export interface BookingMediaRow {
+  id: number;
+  /** Signed-in download address. */
+  file: string;
+  filename?: string;
+  media_type: string;
+  caption?: string;
+  created_at?: string;
+}
+
 export interface Booking {
   id: number;
   booking_number: string;
@@ -358,12 +368,15 @@ export interface Booking {
   inspection_only?: boolean;
   inspection_fee?: string;
   bill_change_pending?: boolean;
+  paid_at?: string | null;
   handovers?: HandoverRecord[];
   refund_requests?: RefundRequest[];
   rejection_reason?: string;
   request_expires_at?: string | null;
   estimate_items?: EstimateItem[];
-  media?: { id: number; file: string; media_type: string }[];
+  media?: BookingMediaRow[];
+  /** Sent only to the colleague on a run; the phone is empty until they accept. */
+  customer_contact?: { name: string; phone: string } | null;
   repair_options?: BookingRepairOption[];
   distance_km?: number;
   pickup_distance_km?: string | number;

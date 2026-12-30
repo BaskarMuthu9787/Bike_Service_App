@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import mimetypes
 
+from apps.core.file_kinds import media_kind_from_name
+
 MAX_FILES = 8
 MAX_TOTAL_BYTES = 50 * 1024 * 1024
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -24,6 +26,9 @@ def _classify(uploaded_file) -> str | None:
         return "video"
     if content_type in ALLOWED_PDF_TYPES or name.endswith(".pdf"):
         return "pdf"
+    by_name = media_kind_from_name(name)
+    if by_name:
+        return by_name
     guessed, _ = mimetypes.guess_type(name)
     if guessed:
         if guessed.startswith(ALLOWED_IMAGE_PREFIX):

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import mimetypes
 
+from apps.core.file_kinds import media_kind_from_name
+
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_VIDEO_BYTES = 25 * 1024 * 1024
 MAX_PDF_BYTES = 10 * 1024 * 1024
@@ -42,6 +44,9 @@ def classify_chat_file(uploaded_file) -> str | None:
         return "document"
     if content_type in ALLOWED_DOC_TYPES or name.endswith((".doc", ".docx", ".xls", ".xlsx", ".txt")):
         return "document"
+    by_name = media_kind_from_name(name)
+    if by_name:
+        return by_name
     guessed, _ = mimetypes.guess_type(name)
     if guessed:
         if guessed.startswith(ALLOWED_IMAGE_PREFIX):

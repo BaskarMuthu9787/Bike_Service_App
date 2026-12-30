@@ -1,5 +1,7 @@
 /** Keep in sync with backend/apps/chat/media_limits.py */
 
+import { mediaKindFromName } from "./fileKind";
+
 export const CHAT_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const CHAT_MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 export const CHAT_MAX_PDF_BYTES = 10 * 1024 * 1024;
@@ -28,7 +30,7 @@ export function classifyChatFile(file: File): ChatMessageType | null {
   ) {
     return "document";
   }
-  return null;
+  return mediaKindFromName(file.name);
 }
 
 export function maxBytesForChatKind(kind: ChatMessageType): number {

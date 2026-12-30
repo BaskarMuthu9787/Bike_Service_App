@@ -30,6 +30,7 @@ export default function BookingMediaCaptureModal({ mode, onClose, onCaptured }: 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const previewUrlRef = useRef<string | null>(null);
+  const startIdRef = useRef(0);
 
   const [error, setError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
@@ -48,6 +49,7 @@ export default function BookingMediaCaptureModal({ mode, onClose, onCaptured }: 
   }, []);
 
   const stopStream = useCallback(() => {
+    startIdRef.current += 1; // a camera that is still opening is no longer wanted
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -57,6 +59,7 @@ export default function BookingMediaCaptureModal({ mode, onClose, onCaptured }: 
     setError(null);
     stopStream();
     revokePreview();
+    const startId = startIdRef.current;
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("Camera is not supported in this browser. Use Choose files instead.");
       return;
@@ -66,6 +69,10 @@ export default function BookingMediaCaptureModal({ mode, onClose, onCaptured }: 
         video: { facingMode },
         audio: mode === "video",
       });
+      if (startId !== startIdRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       const el = videoRef.current;
       if (el) {
@@ -73,6 +80,7 @@ export default function BookingMediaCaptureModal({ mode, onClose, onCaptured }: 
         await el.play();
       }
     } catch {
+      if (startId !== startIdRef.current) return;
       setError("Could not access camera or microphone. Allow permission or use Choose files.");
     }
   }, [facingMode, mode, revokePreview, stopStream]);

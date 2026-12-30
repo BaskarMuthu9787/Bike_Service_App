@@ -237,7 +237,7 @@ export default function BookingMediaUpload({
           id={inputId}
           type="file"
           multiple
-          accept="image/*,video/*,application/pdf,.pdf"
+          accept="image/*,video/*,application/pdf,.pdf,.heic,.heif,.mov"
           className="sr-only"
           disabled={atLimit || usedBytes >= BOOKING_MEDIA_MAX_TOTAL_BYTES}
           onChange={onInputChange}

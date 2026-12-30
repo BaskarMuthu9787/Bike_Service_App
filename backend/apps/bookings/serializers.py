@@ -30,10 +30,21 @@ class GpsCoordField(serializers.DecimalField):
 
 
 class BookingMediaSerializer(serializers.ModelSerializer):
+    """`file` is the signed-in download address, never a public storage link."""
+
+    file = serializers.SerializerMethodField()
+    filename = serializers.SerializerMethodField()
+
     class Meta:
         model = BookingMedia
-        fields = ("id", "file", "media_type", "caption", "created_at")
+        fields = ("id", "file", "filename", "media_type", "caption", "created_at")
         read_only_fields = ("id", "created_at")
+
+    def get_file(self, obj):
+        return f"/api/v1/bookings/{obj.booking_id}/media/{obj.id}/download/"
+
+    def get_filename(self, obj):
+        return obj.file.name.rsplit("/", 1)[-1]
 
 
 class EstimateLineItemSerializer(serializers.ModelSerializer):
@@ -210,6 +221,7 @@ class BookingSerializer(serializers.ModelSerializer):
     distance_km = serializers.FloatField(read_only=True, required=False)
     leg_assignments = BookingLegAssignmentSerializer(many=True, read_only=True)
     field_runner = serializers.SerializerMethodField()
+    customer_contact = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -285,6 +297,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "trip_share_updated_at",
             "leg_assignments",
             "field_runner",
+            "customer_contact",
             "created_at",
             "updated_at",
         )
@@ -344,6 +357,41 @@ class BookingSerializer(serializers.ModelSerializer):
     def get_repair_options(self, obj):
         options = [o for o in obj.repair_options.all() if not o.is_deleted]
         return BookingRepairOptionSerializer(options, many=True).data
+
+    def _colleague_leg_status(self, obj) -> str | None:
+        """This viewer's open run on the booking, when they are a colleague and not the owner."""
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not user or user.is_anonymous or user.role != "mechanic":
+            return None
+        if obj.mechanic_id and obj.mechanic.user_id == user.id:
+            return None
+        statuses = {
+            leg.status
+            for leg in obj.leg_assignments.all()
+            if leg.assigned_user_id == user.id and not leg.is_deleted
+        }
+        for status in (BookingLegAssignment.Status.ACTIVE, BookingLegAssignment.Status.PENDING):
+            if status in statuses:
+                return status
+        return None
+
+    def get_customer_contact(self, obj):
+        """For the colleague on a run: the name at once, the phone only while the run is active."""
+        status = self._colleague_leg_status(obj)
+        if status is None:
+            return None
+        active = status == BookingLegAssignment.Status.ACTIVE
+        return {
+            "name": obj.customer.full_name,
+            "phone": (obj.customer.phone or "") if active else "",
+        }
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if self._colleague_leg_status(obj) == BookingLegAssignment.Status.PENDING:
+            data["drop_contact_phone"] = ""
+        return data
 
     def get_field_runner(self, obj):
         from .field_runner import field_runner_payload_for_customer

@@ -1,41 +1,17 @@
 import { useState } from "react";
 import { useSnackbar } from "notistack";
+import { useAuthMediaUrl } from "../hooks/useAuthMediaUrl";
 import { useAppSelector } from "../hooks/redux";
-import {
-  bookingMediaDownloadPath,
-  downloadAuthenticatedFile,
-  resolveMediaUrl,
-} from "../lib/mediaUrl";
+import { mediaKindFromName } from "../lib/fileKind";
+import { bookingMediaDownloadPath, downloadAuthenticatedFile } from "../lib/mediaUrl";
+import type { BookingMediaRow } from "../types";
 import MediaPreviewOverlay from "./MediaPreviewOverlay";
 import { Button, Card } from "./ui";
 
-export type BookingMediaRow = {
-  id: number;
-  file: string;
-  media_type: string;
-  caption?: string;
-  created_at?: string;
-};
+type Kind = "image" | "video" | "pdf" | "file";
 
-function fileNameFromUrl(file: string) {
-  const part = file.split("/").pop() || "attachment";
-  try {
-    return decodeURIComponent(part.split("?")[0]);
-  } catch {
-    return part;
-  }
-}
-
-function guessKind(file: string, mediaType: string): "image" | "video" | "pdf" | "file" {
-  const lower = file.toLowerCase();
-  if (lower.includes(".pdf") || mediaType === "pdf") return "pdf";
-  if (/\.(mp4|webm|mov|mkv)(\?|$)/.test(lower)) return "video";
-  if (/\.(jpg|jpeg|png|gif|webp|bmp)(\?|$)/.test(lower) || mediaType === "issue") {
-    if (/\.(mp4|webm|mov)/.test(lower)) return "video";
-    if (lower.includes(".pdf")) return "pdf";
-    if (/\.(jpg|jpeg|png|gif|webp)/.test(lower)) return "image";
-  }
-  return "file";
+function kindOf(name: string): Kind {
+  return name.toLowerCase().endsWith(".pdf") ? "pdf" : (mediaKindFromName(name) ?? "file");
 }
 
 type BookingJobAttachmentsProps = {
@@ -44,22 +20,7 @@ type BookingJobAttachmentsProps = {
 };
 
 export default function BookingJobAttachments({ bookingId, media }: BookingJobAttachmentsProps) {
-  const token = useAppSelector((s) => s.auth.access);
-  const { enqueueSnackbar } = useSnackbar();
-  const [preview, setPreview] = useState<{ url: string; kind: string; name: string } | null>(null);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
-
-  const issueMedia = media.filter((m) => m.media_type === "issue" || !m.media_type);
-  const handoverMedia = media.filter((m) => m.media_type === "handover");
-  const otherMedia = media.filter(
-    (m) => m.media_type && m.media_type !== "issue" && m.media_type !== "handover",
-  );
-
-  const sections = [
-    { title: "Photos & files from request", items: issueMedia },
-    { title: "Service photos", items: otherMedia },
-    { title: "Handover photos", items: handoverMedia },
-  ].filter((s) => s.items.length > 0);
+  const [preview, setPreview] = useState<BookingMediaRow | null>(null);
 
   if (media.length === 0) {
     return (
@@ -67,29 +28,14 @@ export default function BookingJobAttachments({ bookingId, media }: BookingJobAt
     );
   }
 
-  const onDownload = async (m: BookingMediaRow) => {
-    const name = fileNameFromUrl(m.file);
-    setDownloadingId(m.id);
-    try {
-      await downloadAuthenticatedFile(bookingMediaDownloadPath(bookingId, m.id), token, name);
-    } catch (e) {
-      enqueueSnackbar(e instanceof Error ? e.message : "Download failed", { variant: "error" });
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
-  const onView = (m: BookingMediaRow) => {
-    const url = resolveMediaUrl(m.file);
-    if (!url) return;
-    const kind = guessKind(m.file, m.media_type);
-    const name = fileNameFromUrl(m.file);
-    if (kind === "pdf") {
-      window.open(url, "_blank", "noopener,noreferrer");
-      return;
-    }
-    setPreview({ url, kind, name });
-  };
+  const issue = media.filter((m) => m.media_type === "issue" || !m.media_type);
+  const handover = media.filter((m) => m.media_type === "handover");
+  const other = media.filter((m) => !issue.includes(m) && !handover.includes(m));
+  const sections = [
+    { title: "Photos & files from request", items: issue },
+    { title: "Service photos", items: other },
+    { title: "Handover photos", items: handover },
+  ].filter((s) => s.items.length > 0);
 
   return (
     <>
@@ -97,77 +43,145 @@ export default function BookingJobAttachments({ bookingId, media }: BookingJobAt
         <Card key={section.title} className="overflow-hidden p-4 space-y-3 max-w-full">
           <p className="text-sm font-semibold">{section.title}</p>
           <ul className="grid gap-3 sm:grid-cols-2">
-            {section.items.map((m) => {
-              const url = resolveMediaUrl(m.file);
-              const kind = guessKind(m.file, m.media_type);
-              const name = fileNameFromUrl(m.file);
-              return (
-                <li
-                  key={m.id}
-                  className="flex gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5"
-                >
-                  <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-black/5">
-                    {kind === "image" && url ? (
-                      <img src={url} alt="" className="h-full w-full object-cover" />
-                    ) : kind === "video" && url ? (
-                      <>
-                        <video src={url} className="h-full w-full object-cover" muted playsInline preload="metadata" />
-                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30 text-white text-lg">
-                          ▶
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-2xl" aria-hidden>
-                        {kind === "pdf" ? "📄" : "📎"}
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 flex flex-col justify-center gap-1.5">
-                    <p className="truncate text-sm font-medium" title={name}>
-                      {name}
-                    </p>
-                    <p className="text-xs text-muted capitalize">{m.media_type.replace(/_/g, " ")}</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button type="button" variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => onView(m)}>
-                        View
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="!px-2.5 !py-1 text-xs"
-                        disabled={downloadingId === m.id}
-                        onClick={() => onDownload(m)}
-                      >
-                        {downloadingId === m.id ? "…" : "Download"}
-                      </Button>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
+            {section.items.map((m) => (
+              <AttachmentRow key={m.id} bookingId={bookingId} item={m} onPreview={setPreview} />
+            ))}
           </ul>
         </Card>
       ))}
-
-      {preview && preview.kind !== "pdf" && (
-        <MediaPreviewOverlay title={preview.name} onClose={() => setPreview(null)}>
-          {preview.kind === "image" ? (
-            <img
-              src={preview.url}
-              alt={preview.name}
-              className="max-h-[min(78dvh,720px)] w-auto max-w-full object-contain"
-            />
-          ) : (
-            <video
-              src={preview.url}
-              className="max-h-[min(78dvh,720px)] max-w-full"
-              controls
-              autoPlay
-              playsInline
-            />
-          )}
-        </MediaPreviewOverlay>
+      {preview && (
+        <AttachmentPreview bookingId={bookingId} item={preview} onClose={() => setPreview(null)} />
       )}
     </>
+  );
+}
+
+function AttachmentRow({
+  bookingId,
+  item,
+  onPreview,
+}: {
+  bookingId: number;
+  item: BookingMediaRow;
+  onPreview: (item: BookingMediaRow) => void;
+}) {
+  const token = useAppSelector((s) => s.auth.access);
+  const { enqueueSnackbar } = useSnackbar();
+  const [downloading, setDownloading] = useState(false);
+  const [unreadable, setUnreadable] = useState(false);
+  const name = item.filename || "attachment";
+  const kind = kindOf(name);
+  const path = bookingMediaDownloadPath(bookingId, item.id);
+  // Videos load only when opened: they can be 25 MB each.
+  const { url } = useAuthMediaUrl(kind === "image" ? path : null);
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      await downloadAuthenticatedFile(path, token, name);
+    } catch (e) {
+      enqueueSnackbar(e instanceof Error ? e.message : "Download failed", { variant: "error" });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const icon = { image: "🖼", video: "▶", pdf: "📄", file: "📎" }[kind];
+
+  return (
+    <li className="flex gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5">
+      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-black/5">
+        {url && !unreadable ? (
+          <img
+            src={url}
+            alt={name}
+            className="h-full w-full object-cover"
+            onError={() => setUnreadable(true)}
+          />
+        ) : (
+          <span className="text-2xl" aria-hidden>
+            {icon}
+          </span>
+        )}
+      </div>
+      <div className="min-w-0 flex-1 flex flex-col justify-center gap-1.5">
+        <p className="truncate text-sm font-medium" title={name}>
+          {name}
+        </p>
+        <p className="text-xs text-muted capitalize">{item.media_type.replace(/_/g, " ")}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {kind !== "file" && !unreadable && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="!px-2.5 !py-1 text-xs"
+              onClick={() => onPreview(item)}
+            >
+              View
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            className="!px-2.5 !py-1 text-xs"
+            disabled={downloading}
+            onClick={download}
+          >
+            {downloading ? "…" : "Download"}
+          </Button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function AttachmentPreview({
+  bookingId,
+  item,
+  onClose,
+}: {
+  bookingId: number;
+  item: BookingMediaRow;
+  onClose: () => void;
+}) {
+  const [unreadable, setUnreadable] = useState(false);
+  const { url, failed } = useAuthMediaUrl(bookingMediaDownloadPath(bookingId, item.id));
+  const name = item.filename || "attachment";
+  const kind = kindOf(name);
+  const size = "max-h-[min(78dvh,720px)] max-w-full";
+
+  let body;
+  if (failed || unreadable) {
+    body = <p className="p-6 text-sm">This file cannot be shown here. Use Download instead.</p>;
+  } else if (!url) {
+    body = <p className="p-6 text-sm">Loading…</p>;
+  } else if (kind === "pdf") {
+    body = <iframe src={url} title={name} className="h-[70dvh] w-[min(90vw,900px)] bg-white" />;
+  } else if (kind === "video") {
+    body = (
+      <video
+        src={url}
+        className={size}
+        controls
+        autoPlay
+        playsInline
+        onError={() => setUnreadable(true)}
+      />
+    );
+  } else {
+    body = (
+      <img
+        src={url}
+        alt={name}
+        className={`${size} w-auto object-contain`}
+        onError={() => setUnreadable(true)}
+      />
+    );
+  }
+
+  return (
+    <MediaPreviewOverlay title={name} onClose={onClose}>
+      {body}
+    </MediaPreviewOverlay>
   );
 }

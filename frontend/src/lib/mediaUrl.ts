@@ -8,6 +8,11 @@ export function resolveMediaUrl(file: string | null | undefined): string | null 
   return `${origin}${path}`;
 }
 
+/** Browsers refuse "video/quicktime", but usually play the same iPhone file as MP4. */
+export function playableBlob(blob: Blob): Blob {
+  return blob.type === "video/quicktime" ? new Blob([blob], { type: "video/mp4" }) : blob;
+}
+
 export function bookingMediaDownloadPath(bookingId: number, mediaId: number): string {
   const base = (import.meta.env.VITE_API_URL || "/api/v1").replace(/\/$/, "");
   return `${base}/bookings/${bookingId}/media/${mediaId}/download/`;
