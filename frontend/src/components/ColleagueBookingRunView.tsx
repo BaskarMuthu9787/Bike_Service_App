@@ -1,4 +1,6 @@
+import { useNavigate } from "react-router-dom";
 import { useSnackbar } from "notistack";
+import { apiErrorDetail } from "../lib/apiError";
 import type { Booking, BookingLegAssignment } from "../types";
 import {
   colleagueNextAction,
@@ -10,6 +12,7 @@ import {
 import { googleMapsSearchUrl } from "../lib/maps";
 import BookingTripShare from "./BookingTripShare";
 import { handoverPending } from "../lib/handover";
+import BookingJobAttachments from "./BookingJobAttachments";
 import HandoverPanel from "./HandoverPanel";
 import { Button, Card, PageHeader, Stepper } from "./ui";
 
@@ -35,7 +38,22 @@ export default function ColleagueBookingRunView({
   updating,
 }: Props) {
   const { enqueueSnackbar } = useSnackbar();
+  const navigate = useNavigate();
   const status = booking.status;
+  const contact = booking.customer_contact;
+  const photos = (booking.media ?? []).filter((m) => m.media_type === "issue");
+
+  const respond = async (answer: "accept" | "decline") => {
+    try {
+      await onRespondLeg(answer);
+      if (answer === "decline") {
+        enqueueSnackbar("Run declined — the workshop was told", { variant: "info" });
+        navigate("/mechanic");
+      }
+    } catch (e) {
+      enqueueSnackbar(apiErrorDetail(e, "Could not save your answer"), { variant: "error" });
+    }
+  };
   const labels = colleagueStepLabels(assignment.leg);
   const stepIdx = colleagueStepIndex(assignment.leg, status);
   const runDone = assignment.status === "completed";
@@ -76,7 +94,7 @@ export default function ColleagueBookingRunView({
               <Button
                 type="button"
                 disabled={respondingLeg}
-                onClick={() => onRespondLeg("accept")}
+                onClick={() => respond("accept")}
               >
                 {respondingLeg ? "…" : "Accept run"}
               </Button>
@@ -84,7 +102,7 @@ export default function ColleagueBookingRunView({
                 type="button"
                 variant="secondary"
                 disabled={respondingLeg}
-                onClick={() => onRespondLeg("decline")}
+                onClick={() => respond("decline")}
               >
                 Decline
               </Button>
@@ -114,6 +132,28 @@ export default function ColleagueBookingRunView({
           <p className="m-0">
             <strong>Vehicle:</strong> {bikeLine}
           </p>
+          {contact && (
+            <p className="m-0">
+              <strong>Customer:</strong> {contact.name}
+              {contact.phone ? (
+                <>
+                  {" · "}
+                  <a href={`tel:${contact.phone}`} className="font-semibold text-[var(--color-leaf)]">
+                    Call {contact.phone}
+                  </a>
+                </>
+              ) : (
+                assignment.status === "pending" && (
+                  <span className="text-muted"> · phone shows after you accept</span>
+                )
+              )}
+            </p>
+          )}
+          {booking.issue_description && (
+            <p className="m-0">
+              <strong>Problem:</strong> {booking.issue_description}
+            </p>
+          )}
           {assignment.leg === "pickup_inbound" && (
             <>
               <p className="m-0">
@@ -139,6 +179,22 @@ export default function ColleagueBookingRunView({
                   ? `${booking.drop_address_line || "—"}, ${booking.drop_city || booking.city}`
                   : `${booking.address_line}, ${booking.city}`}
               </p>
+              {booking.drop_mode === "return_to_custom" && booking.drop_contact_name && (
+                <p className="m-0">
+                  <strong>Hand over to:</strong> {booking.drop_contact_name}
+                  {booking.drop_contact_phone && (
+                    <>
+                      {" · "}
+                      <a
+                        href={`tel:${booking.drop_contact_phone}`}
+                        className="font-semibold text-[var(--color-leaf)]"
+                      >
+                        Call {booking.drop_contact_phone}
+                      </a>
+                    </>
+                  )}
+                </p>
+              )}
               {(dropPin || customerPin) && (
                 <a
                   href={googleMapsSearchUrl(
@@ -155,6 +211,19 @@ export default function ColleagueBookingRunView({
             </>
           )}
         </Card>
+
+        {!runDone && photos.length > 0 && (
+          <BookingJobAttachments bookingId={booking.id} media={photos} />
+        )}
+
+        {assignment.status === "active" && !action && (
+          <Card className="p-4 text-sm">
+            <p className="m-0">
+              You accepted this run. Your first step appears here when the workshop owner taps{" "}
+              <strong>Start return delivery</strong>.
+            </p>
+          </Card>
+        )}
 
         {assignment.status === "active" &&
           (status === "on_the_way" || status === "return_on_the_way") && (
@@ -184,6 +253,11 @@ export default function ColleagueBookingRunView({
                     enqueueSnackbar("Share your trip so the customer can track you", {
                       variant: "info",
                     });
+                  }
+                  if (action.next === "in_service" || action.next === "return_delivered") {
+                    enqueueSnackbar("Run finished — thank you", { variant: "success" });
+                    navigate("/mechanic");
+                    return;
                   }
                   onRefetch();
                 } catch (e: unknown) {

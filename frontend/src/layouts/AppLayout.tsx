@@ -15,7 +15,11 @@ import { IconButton, Tooltip } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector } from "../hooks/redux";
 import { logout } from "../features/auth/authSlice";
-import { useGetNotificationsQuery, useMarkNotificationReadMutation } from "../app/api";
+import {
+  useGetNotificationsQuery,
+  useGetWorkshopContextQuery,
+  useMarkNotificationReadMutation,
+} from "../app/api";
 import { notificationPath } from "../lib/notificationLink";
 import { customerHome, verticalPaths } from "../lib/verticalPaths";
 import type { ServiceVertical } from "../types";
@@ -37,6 +41,12 @@ const mechanicLinks = [
   { to: "/mechanic", label: "Dashboard" },
   { to: "/mechanic/requests", label: "Nearby Jobs" },
   { to: "/bookings", label: "My Jobs" },
+  { to: "/parts", label: "Parts nearby" },
+];
+
+/** Colleagues only run pickups and returns: they have no jobs of their own. */
+const colleagueLinks = [
+  { to: "/mechanic", label: "My runs" },
   { to: "/parts", label: "Parts nearby" },
 ];
 
@@ -75,6 +85,9 @@ export default function AppLayout() {
   const { data: notifications = [] } = useGetNotificationsQuery(undefined, {
     skip: !user,
     pollingInterval: 30000,
+  });
+  const { data: workshopCtx } = useGetWorkshopContextQuery(undefined, {
+    skip: user?.role !== "mechanic",
   });
   const [markRead] = useMarkNotificationReadMutation();
   const [dark, setDark] = useState(() => localStorage.getItem("theme") === "dark");
@@ -116,7 +129,9 @@ export default function AppLayout() {
       : user?.role === "admin"
         ? adminLinks
         : user?.role === "mechanic"
-          ? mechanicLinks
+          ? workshopCtx?.workshop_role === "colleague"
+            ? colleagueLinks
+            : mechanicLinks
           : user?.role === "shop_owner"
             ? shopOwnerLinks
             : customerLinksFor(vertical);

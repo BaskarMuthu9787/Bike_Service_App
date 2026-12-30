@@ -7,6 +7,8 @@ import {
   useSubmitRepairProposalMutation,
 } from "../../app/api";
 import { useAppSelector } from "../../hooks/redux";
+import BookingUnavailable from "../../components/BookingUnavailable";
+import { bookingGone } from "../../lib/apiError";
 import StatusBadge from "../../components/StatusBadge";
 import { Button, Card, LoadingState, PageHeader } from "../../components/ui";
 import { REPAIR_WORK_TYPES, repairWorkLabel } from "../../lib/repairWorkTypes";
@@ -31,7 +33,7 @@ export default function BookingWorkApprovalPage() {
   const bookingId = Number(id);
   const user = useAppSelector((s) => s.auth.user);
   const { enqueueSnackbar } = useSnackbar();
-  const { data: booking, isLoading, refetch } = useGetBookingQuery(bookingId, {
+  const { data: booking, isLoading, error, refetch } = useGetBookingQuery(bookingId, {
     skip: !Number.isFinite(bookingId),
   });
   const [submitProposal, { isLoading: submitting }] = useSubmitRepairProposalMutation();
@@ -55,6 +57,7 @@ export default function BookingWorkApprovalPage() {
   if (!Number.isFinite(bookingId)) {
     return <p className="p-4 text-sm">Invalid booking id</p>;
   }
+  if (bookingGone(error)) return <BookingUnavailable />;
   if (isLoading || !booking) return <LoadingState label="Loading repair approval" />;
 
   const status = booking.status;

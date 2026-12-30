@@ -544,7 +544,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         visible = self.get_queryset().filter(pk=pk).first()
         payload = visible or booking
         payload.refresh_from_db()
-        return Response(BookingSerializer(payload).data)
+        return Response(BookingSerializer(payload, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="confirm-leg-payout", permission_classes=[IsMechanic])
     def confirm_leg_payout_action(self, request, pk=None):

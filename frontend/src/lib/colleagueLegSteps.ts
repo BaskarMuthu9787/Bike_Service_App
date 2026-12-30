@@ -26,6 +26,19 @@ export const COLLEAGUE_RETURN_ACTIONS: Partial<Record<BookingStatus, { next: Boo
   return_on_the_way: { next: "return_delivered", label: "Handed bike to customer" },
 };
 
+/** The run to show: an open one first, so a finished pickup never hides a new return. */
+export function colleagueLeg(
+  legs: BookingLegAssignment[] | undefined,
+  userId: number,
+): BookingLegAssignment | undefined {
+  const mine = (legs ?? []).filter((a) => a.assigned_user === userId);
+  return (
+    mine.find((a) => a.status === "active") ??
+    mine.find((a) => a.status === "pending") ??
+    mine.filter((a) => a.status === "completed").sort((a, b) => b.id - a.id)[0]
+  );
+}
+
 export function colleagueStepLabels(leg: BookingLeg): readonly string[] {
   return leg === "pickup_inbound" ? COLLEAGUE_INBOUND_STEPS : COLLEAGUE_RETURN_STEPS;
 }
