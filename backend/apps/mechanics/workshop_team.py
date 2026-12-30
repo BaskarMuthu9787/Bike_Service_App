@@ -60,7 +60,9 @@ def owner_profile_for_user(user):
 
 
 @transaction.atomic
-def create_workshop_member(owner_user, *, display_name: str, phone: str, email: str, password: str):
+def create_workshop_member(
+    owner_user, *, display_name: str, phone: str, email: str = "", password: str = ""
+):
     owner = owner_profile_for_user(owner_user)
     if not owner:
         raise ValueError("Mechanic profile required")
@@ -75,14 +77,18 @@ def create_workshop_member(owner_user, *, display_name: str, phone: str, email: 
     if not member_user and phone:
         member_user = User.objects.filter(phone=phone).first()
     if member_user:
-        if member_user.role != User.Role.MECHANIC:
-            raise ValueError("User exists with a non-mechanic role")
-        if MechanicWorkshopMember.active.filter(member_user=member_user).exclude(owner_profile=owner).exists():
-            raise ValueError("User already belongs to another workshop")
-        if password:
-            member_user.set_password(password)
-            member_user.save(update_fields=["password", "updated_at"])
+        # Only someone this workshop already added may be added again. Anyone else's account
+        # (its password, profile and location) is theirs, not the workshop owner's.
+        if not MechanicWorkshopMember.active.filter(
+            member_user=member_user, owner_profile=owner
+        ).exists():
+            raise ValueError(
+                "This phone or email already has an account. "
+                "Use a phone and email that are not registered yet."
+            )
     else:
+        if not password:
+            raise ValueError("Set a first password for this colleague")
         member_user = User(
             email=email_norm,
             phone=phone or None,
@@ -92,7 +98,7 @@ def create_workshop_member(owner_user, *, display_name: str, phone: str, email: 
             last_name=" ".join(display_name.split()[1:]) if display_name and len(display_name.split()) > 1 else "",
             city=owner_user.city or "Chennai",
         )
-        member_user.set_password(password or "Colleague@123")
+        member_user.set_password(password)
         member_user.save()
     MechanicProfile.objects.update_or_create(
         user=member_user,

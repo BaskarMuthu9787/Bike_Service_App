@@ -24,6 +24,7 @@ export default function MechanicTeamPage() {
   const [displayName, setDisplayName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   if (user?.role !== "mechanic") {
     return <EmptyState title="Mechanics only" />;
@@ -43,17 +44,22 @@ export default function MechanicTeamPage() {
       enqueueSnackbar("Name and phone required", { variant: "warning" });
       return;
     }
+    if (password.length < 8) {
+      enqueueSnackbar("Set a first password of at least 8 characters", { variant: "warning" });
+      return;
+    }
     try {
       await createMember({
         display_name: displayName.trim(),
         phone: phone.trim(),
         email: email.trim() || undefined,
-        password: "Colleague@123",
+        password,
       }).unwrap();
       enqueueSnackbar("Colleague added", { variant: "success" });
       setDisplayName("");
       setPhone("");
       setEmail("");
+      setPassword("");
     } catch (e: unknown) {
       const detail = (e as { data?: { detail?: string } })?.data?.detail;
       enqueueSnackbar(detail || "Could not add colleague", { variant: "error" });
@@ -77,8 +83,16 @@ export default function MechanicTeamPage() {
           onChange={(e) => setEmail(e.target.value)}
           placeholder="colleague@example.com"
         />
-        <p className="text-[10px] text-muted m-0">
-          Default password Colleague@123 — ask them to change after first login.
+        <Field
+          label="First password"
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="At least 8 characters"
+        />
+        <p className="text-xs text-muted m-0">
+          Give this password only to your colleague. They sign in with their phone or email.
         </p>
         <Button type="button" disabled={creating} onClick={addMember}>
           {creating ? "Adding…" : "Add colleague"}
