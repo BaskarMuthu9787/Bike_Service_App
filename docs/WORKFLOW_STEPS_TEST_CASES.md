@@ -49,6 +49,11 @@ Run `python manage.py migrate`, `seed_data` and `seed_mechanic_colleague` first.
 | 10.3 | Colleague | Open a run before and after accepting | Phone shows only after accepting; the booking closes to them after the run |
 | 10.4 | Customer | Open a photo's address without signing in | Refused |
 | 10.5 | Customer, mechanic | Chat with text, photo, video, PDF, voice | Arrives live; an alert if the other person is elsewhere |
+| 11.1 | Colleague | Open a run before accepting it | At least ₹50 is shown; the phone is not |
+| 11.2 | Customer | Pay the advance after the mechanic accepts | The button is there, and disappears once the advance is confirmed |
+| 11.3 | Customer | Cancel after accept without an advance, then look at the booking | ₹99 due with a Pay cancellation charge button |
+| 11.4 | Mechanic | Keep the dashboard open while a customer sends a request | It appears at the top within 15 seconds; Accept opens the job |
+| 11.5 | Mechanic | Close the app for 30 minutes, then search as a customer | The mechanic is not listed until the app is opened again |
 
 `scripts/start-dev.ps1` opens a **booking timers** window that checks every 60 seconds, so 1.2, 6.4
 and 7.1 happen without anyone opening a page. To see 1.2 and 7.1 quickly, set

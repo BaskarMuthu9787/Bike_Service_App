@@ -178,7 +178,7 @@
       Bike and car service platform for Chennai: customers book workshops,
       mechanics fulfil jobs, admins govern the network, and spare-part shops supply B2B pricing to mechanics.
     </p>
-    <p class="meta">Document version: 2.9 (30 December 2026) · Adds the customer, mechanic and colleague fixes, private photos and chat alerts, the nine booking steps, refunds, disputes, handover proof and security rules · Full bike/car, auth, workshop, repair, billing, logistics, chat/media, shop, admin, and API workflows</p>
+    <p class="meta">Document version: 2.10 (30 December 2026) · Adds the six launch problems found in Chrome, the customer, mechanic and colleague fixes, private photos and chat alerts, the nine booking steps, refunds, disputes, handover proof and security rules · Full bike/car, auth, workshop, repair, billing, logistics, chat/media, shop, admin, and API workflows</p>
   </header>
 
   <nav class="toc" aria-label="Table of contents">
@@ -254,7 +254,7 @@
     </section>
 
     <section id="whats-new">
-      <h2>1.1 What changed in versions 2.8 and 2.9</h2>
+      <h2>1.1 What changed in versions 2.8 to 2.10</h2>
       <h3>New workflow steps</h3>
       <div class="table-scroll"><table>
         <thead><tr><th>Step</th><th>Before</th><th>Now</th></tr></thead>
@@ -270,6 +270,20 @@
           <tr><td>9. Alerts</td><td>Few alerts opened the right page</td><td>Every new step alerts the person who must act</td></tr>
         </tbody>
       </table></div>
+      <h3>Version 2.10: launch problems found in Chrome</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Person</th><th>Before</th><th>Now</th></tr></thead>
+        <tbody>
+          <tr><td>Colleague</td><td>Could still see the customer's phone on a closed booking</td><td>A run ends with its stage; the phone and booking close to the colleague</td></tr>
+          <tr><td>Colleague</td><td>Pay was shown only after the run</td><td>"You earn at least ₹50" is shown before accepting</td></tr>
+          <tr><td>Customer</td><td>The cancellation fee appeared only after confirming</td><td>The exact cost is shown beside Cancel, before confirming and on the confirm button</td></tr>
+          <tr><td>Customer</td><td>Cancelling before pickup also charged the pickup trip and tax</td><td>Exactly ₹99, and it can be paid by UPI</td></tr>
+          <tr><td>Customer</td><td>The advance could be paid only before the mechanic accepted</td><td>One advance, any time before the final bill</td></tr>
+          <tr><td>Mechanic</td><td>Stayed online for weeks with an old GPS position</td><td>Hidden after 30 minutes without the app open; an old GPS point is replaced by the workshop address</td></tr>
+          <tr><td>Mechanic</td><td>New requests were missing from the dashboard</td><td>New requests appear at the top with Accept, refreshed every 15 seconds</td></tr>
+        </tbody>
+      </table></div>
+
       <h3>Version 2.9: fixes for each person</h3>
       <div class="table-scroll"><table>
         <thead><tr><th>Who</th><th>Before</th><th>Now</th></tr></thead>
@@ -342,13 +356,14 @@ flowchart LR
   DUE -->|24 h, not sent| ADM[Admin alerted]
   ADM -->|admin refunds| DONE[Refunded by admin]
       </div>
-      <p>A cancellation fee is taken from the advance before the refund is calculated. If no advance was paid, the fee is recorded on the bill but the app does not collect it.</p>
+      <p>A cancellation fee is taken from the advance before the refund is calculated. If the advance does not cover it, the customer sees a <strong>Pay cancellation charge</strong> button on the cancelled booking.</p>
       <h3>Time limits and amounts</h3>
       <div class="table-scroll"><table>
         <thead><tr><th>Setting in <code>backend/.env</code></th><th>Default</th><th>Used for</th></tr></thead>
         <tbody>
           <tr><td><code>BOOKING_REQUEST_TIMEOUT_MINUTES</code></td><td>20</td><td>Unanswered request</td></tr>
-          <tr><td><code>BOOKING_CANCELLATION_FEE</code></td><td>99</td><td>Customer cancels after accept</td></tr>
+          <tr><td><code>BOOKING_CANCELLATION_FEE</code></td><td>99</td><td>Customer cancels after accept. This is the full amount; no tax is added to it</td></tr>
+          <tr><td><code>MECHANIC_ONLINE_TIMEOUT_MINUTES</code></td><td>30</td><td>An online mechanic whose app has been closed this long is hidden from customers</td></tr>
           <tr><td><code>BOOKING_INSPECTION_FEE</code></td><td>99</td><td>Every repair deferred</td></tr>
           <tr><td><code>COLLEAGUE_MIN_PAYOUT</code></td><td>50</td><td>Least pay for one colleague run</td></tr>
           <tr><td><code>PAYMENT_CONFIRM_TIMEOUT_MINUTES</code></td><td>60</td><td>Payment dispute</td></tr>
@@ -372,7 +387,7 @@ flowchart LR
             <tr><td><input type="checkbox" data-check="2" aria-label="1. Reject and timeout: Leave a request unanswered for 20 minutes" /></td><td>Nobody</td><td>Leave a request unanswered for 20 minutes</td><td>Booking becomes <code>timed_out</code>; accepting it is refused</td></tr>
             <tr><th colspan="4" scope="colgroup">2. Cancel after accept</th></tr>
             <tr><td><input type="checkbox" data-check="3" aria-label="2. Cancel after accept: Cancel after accept, without a reason" /></td><td>Customer</td><td>Cancel after accept, without a reason</td><td>Refused until a reason is entered</td></tr>
-            <tr><td><input type="checkbox" data-check="4" aria-label="2. Cancel after accept: Cancel after accept, with a reason" /></td><td>Customer</td><td>Cancel after accept, with a reason</td><td>Cancelled with a ₹99 fee plus taxes</td></tr>
+            <tr><td><input type="checkbox" data-check="4" aria-label="2. Cancel after accept: Cancel after accept, with a reason" /></td><td>Customer</td><td>Cancel after accept, with a reason</td><td>The ₹99 cost is shown before confirming; the booking then shows exactly ₹99 due</td></tr>
             <tr><td><input type="checkbox" data-check="5" aria-label="2. Cancel after accept: Cancel after accept" /></td><td>Mechanic</td><td>Cancel after accept</td><td>Cancelled with no fee; customer gets an alert</td></tr>
             <tr><td><input type="checkbox" data-check="6" aria-label="2. Cancel after accept: Cancel after the vehicle was picked up" /></td><td>Customer</td><td>Cancel after the vehicle was picked up</td><td>Vehicle is returned first, then the booking is cancelled</td></tr>
             <tr><th colspan="4" scope="colgroup">3. Price preview</th></tr>
@@ -412,6 +427,12 @@ flowchart LR
             <tr><td><input type="checkbox" data-check="30" aria-label="Colleague: Finish a run, then open that booking again" /></td><td>Colleague</td><td>Finish a run, then open that booking again</td><td>You go to My runs; the old page says it is not open to you</td></tr>
             <tr><td><input type="checkbox" data-check="31" aria-label="Colleague: Do the pickup, then accept the return of the same booking" /></td><td>Colleague</td><td>Do the pickup, then accept the return of the same booking</td><td>Accept run is there; it says to wait until the owner starts the return</td></tr>
             <tr><td><input type="checkbox" data-check="34" aria-label="Colleague: Finish a short pickup, then look at the pay on My runs" /></td><td>Colleague</td><td>Finish a short pickup, then look at the pay on My runs</td><td>At least ₹50; the alert opens My runs</td></tr>
+            <tr><th colspan="4" scope="colgroup">Version 2.10</th></tr>
+            <tr><td><input type="checkbox" data-check="35" aria-label="Colleague: Open a run before accepting it" /></td><td>Colleague</td><td>Open a run before accepting it</td><td>At least ₹50 is shown; the phone is not</td></tr>
+            <tr><td><input type="checkbox" data-check="36" aria-label="Customer: Pay the advance after the mechanic accepts" /></td><td>Customer</td><td>Pay the advance after the mechanic accepts</td><td>The button is there, and disappears once the advance is confirmed</td></tr>
+            <tr><td><input type="checkbox" data-check="37" aria-label="Customer: Cancel after accept without an advance, then look at the booking" /></td><td>Customer</td><td>Cancel after accept without an advance, then look at the booking</td><td>₹99 due with a Pay cancellation charge button</td></tr>
+            <tr><td><input type="checkbox" data-check="38" aria-label="Mechanic: Keep the dashboard open while a customer sends a request" /></td><td>Mechanic</td><td>Keep the dashboard open while a customer sends a request</td><td>It appears at the top within 15 seconds; Accept opens the job</td></tr>
+            <tr><td><input type="checkbox" data-check="39" aria-label="Mechanic: Close the app for 30 minutes, then search as a customer" /></td><td>Mechanic</td><td>Close the app for 30 minutes, then search as a customer</td><td>The mechanic is not listed until the app is opened again</td></tr>
             <tr><th colspan="4" scope="colgroup">By person: Chat</th></tr>
             <tr><td><input type="checkbox" data-check="32" aria-label="Chat: Send text, photo, video, PDF and a voice note" /></td><td>Customer and mechanic</td><td>Send text, photo, video, PDF and a voice note</td><td>They arrive live on both sides; the chat opens at the newest message</td></tr>
             <tr><td><input type="checkbox" data-check="33" aria-label="Chat: Stay on Home while the mechanic sends a message" /></td><td>Customer</td><td>Stay on Home while the mechanic sends a message</td><td>One alert in the bell; it opens the booking</td></tr>
@@ -866,7 +887,7 @@ flowchart TD
           <tr><td>Return preference</td><td>Same (above breakdown for customer)</td><td>Customer, before final pay</td></tr>
           <tr><td>Owner bill editor</td><td>Billing tab</td><td>Owner mechanic</td></tr>
           <tr><td>Return plan after pay</td><td>Booking detail</td><td>Customer + owner</td></tr>
-          <tr><td>Pay advance</td><td>Actions</td><td>Customer, <code>requested</code></td></tr>
+          <tr><td>Pay advance</td><td>Actions</td><td>Customer, once, from <code>requested</code> until the final bill</td></tr>
           <tr><td>Pay final</td><td>Actions / billing</td><td>Customer, after return option + breakdown</td></tr>
           <tr><td>Confirm UPI</td><td>Actions / billing</td><td>Owner after customer reported</td></tr>
           <tr><td>Submit estimate</td><td>Billing</td><td>Owner from <code>repair_finished</code> → <code>waiting_approval</code></td></tr>
@@ -905,7 +926,7 @@ flowchart TD
       <h3>Cancel and reject</h3>
       <ul class="compact">
         <li>While <code>requested</code>: the customer may cancel free of charge; the mechanic may reject with a reason.</li>
-        <li>After accept: the customer or mechanic may cancel with a reason. The customer pays ₹99 plus taxes; the mechanic's cancel is free for the customer.</li>
+        <li>After accept: the customer or mechanic may cancel with a reason. The customer pays ₹99, shown before confirming; the mechanic's cancel is free for the customer. If the vehicle was already picked up, the trips and approved work are added. <code>GET /bookings/{id}/cancel-quote/</code> gives the same figures.</li>
         <li>After pickup: the job stays open until the vehicle is returned with handover proof, then closes as <code>cancelled</code>.</li>
         <li>From payment onwards, cancel is refused.</li>
       </ul>
@@ -1098,7 +1119,7 @@ Collect at workshop: paid → closed (owner marks when handed over)</pre>
     <section id="payments">
       <h2>10. Payments</h2>
       <ol class="steps">
-        <li><strong>Advance</strong> — Optional at <code>requested</code>; UPI init/report/confirm updates <code>advance_paid</code> only.</li>
+        <li><strong>Advance</strong> — Optional, once, from <code>requested</code> until the final bill; UPI init/report/confirm updates <code>advance_paid</code> only.</li>
         <li><strong>Final</strong> — After estimate + return option (pickup) + breakdown review; blocked until <code>drop_mode</code> is saved on pickup jobs; moves to <code>paid</code> on owner confirm.</li>
         <li><strong>UPI pending</strong> — <code>GET /api/v1/payments/upi/pending/</code> restores an in-progress payment.</li>
         <li><strong>Razorpay</strong> — Optional card flow: <code>create-order</code> + <code>verify</code> when keys exist. Without keys, orders are refused unless <code>ALLOW_TEST_PAYMENTS=true</code> on a test server.</li>
@@ -1255,7 +1276,7 @@ gantt
     if (window.mermaid) mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
 
     (function () {
-      const key = "bikecare-workflow-checks-2.9";
+      const key = "bikecare-workflow-checks-2.10";
       const boxes = [...document.querySelectorAll("[data-check]")];
       let done = [];
       try { done = JSON.parse(localStorage.getItem(key)) || []; } catch { /* storage is off */ }
