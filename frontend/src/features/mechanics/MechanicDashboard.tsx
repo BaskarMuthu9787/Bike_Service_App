@@ -36,13 +36,23 @@ import {
   PageHeader,
 } from "../../components/ui";
 import type { BookingStatus } from "../../types";
+import NewRequestsCard from "./NewRequestsCard";
+
+const GPS_FRESH_MS = 30 * 60_000;
+
+function gpsIsFresh(updatedAt?: string | null): boolean {
+  return Boolean(updatedAt) && Date.now() - new Date(updatedAt!).getTime() < GPS_FRESH_MS;
+}
 
 export default function MechanicDashboard() {
   const user = useAppSelector((s) => s.auth.user);
   const { data: profile, isLoading, error, refetch } = useGetMechanicMeQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
-  const { data: jobs = [] } = useGetBookingsQuery(undefined, { skip: user?.role !== "mechanic" });
+  const { data: jobs = [] } = useGetBookingsQuery(undefined, {
+    skip: user?.role !== "mechanic",
+    pollingInterval: 30000,
+  });
   const { data: workshopCtx } = useGetWorkshopContextQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
@@ -50,14 +60,13 @@ export default function MechanicDashboard() {
   const legSummary = workshopCtx?.leg_summary;
   const { data: myLegs = [] } = useGetWorkshopMyLegsQuery(undefined, {
     skip: user?.role !== "mechanic" || !isWorkshopColleague,
+    pollingInterval: 30000,
   });
   const [updateRunAvailability, { isLoading: togglingAvailability }] =
     useUpdateColleagueRunAvailabilityMutation();
   const availableForRuns = workshopCtx?.available_for_runs !== false;
   const completedLegRows = myLegs.filter((l) => l.status === "completed");
   const openLegRows = myLegs.filter((l) => l.status === "pending" || l.status === "active");
-  const [acceptBooking, { isLoading: acceptingJob }] = useAcceptBookingMutation();
-  const [acceptNextJobConfirm, setAcceptNextJobConfirm] = useState(false);
   const [dashPanel, setDashPanel] = useState<"active" | "history" | null>(null);
   const [registerMechanic, { isLoading: registering }] = useRegisterMechanicMutation();
   const [setAvailability, { isLoading: toggling }] = useSetAvailabilityMutation();
@@ -115,7 +124,7 @@ export default function MechanicDashboard() {
   if (isLoading || !profile) return <LoadingState label="Loading mechanic dashboard" />;
 
   const activeJobs = jobs.filter(
-    (b) => !["closed", "cancelled", "rejected", "timed_out", "paid"].includes(b.status),
+    (b) => !["requested", "closed", "cancelled", "rejected", "timed_out", "paid"].includes(b.status),
   );
   const historyJobs = jobs.filter((b) => ["paid", "closed"].includes(b.status));
   const nextJob = activeJobs[0];
@@ -198,6 +207,8 @@ export default function MechanicDashboard() {
           )
         }
       />
+
+      {workshopCtx && !isWorkshopColleague && <NewRequestsCard />}
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {isWorkshopColleague ? (
@@ -296,7 +307,7 @@ export default function MechanicDashboard() {
                       title={leg.leg_label}
                       subtitle={
                         leg.status === "pending"
-                          ? "Accept the task to start"
+                          ? `Accept the task to start · earn at least ₹${leg.expected_payout ?? "0"}`
                           : "Mark status steps on the booking"
                       }
                       status={leg.status === "pending" ? "requested" : "on_the_way"}
@@ -408,6 +419,11 @@ export default function MechanicDashboard() {
               <div>
                 <p className="font-display text-xl font-semibold">{openLegRows[0].booking_number}</p>
                 <p className="text-sm opacity-70 mt-0.5">{openLegRows[0].leg_label}</p>
+                {openLegRows[0].expected_payout && (
+                  <p className="text-sm font-semibold text-[var(--color-forest)] mt-1">
+                    You earn at least ₹{openLegRows[0].expected_payout}
+                  </p>
+                )}
               </div>
               <StatusBadge
                 status={openLegRows[0].status === "pending" ? "requested" : "on_the_way"}
@@ -439,41 +455,17 @@ export default function MechanicDashboard() {
           </div>
           <p className="text-sm mt-2 opacity-75 line-clamp-2">{nextJob.issue_description}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {nextJob.status === "requested" && (
-              <>
-                {acceptNextJobConfirm ? (
-                  <>
-                    <Button
-                      disabled={acceptingJob}
-                      onClick={async () => {
-                        try {
-                          await acceptBooking(nextJob.id).unwrap();
-                          enqueueSnackbar("Job accepted", { variant: "success" });
-                          setAcceptNextJobConfirm(false);
-                        } catch (e: unknown) {
-                          const detail = (e as { data?: { detail?: string } })?.data?.detail;
-                          enqueueSnackbar(detail || "Accept failed", { variant: "error" });
-                        }
-                      }}
-                    >
-                      {acceptingJob ? "Accepting…" : "Confirm accept"}
-                    </Button>
-                    <Button variant="secondary" onClick={() => setAcceptNextJobConfirm(false)}>
-                      Cancel
-                    </Button>
-                  </>
-                ) : (
-                  <Button onClick={() => setAcceptNextJobConfirm(true)}>Accept job</Button>
-                )}
-              </>
-            )}
             <ButtonLink to={`/bookings/${nextJob.id}`}>Open job workspace</ButtonLink>
           </div>
         </Card>
       ) : (
         <EmptyState
           title="No active jobs"
-          description="Go online and check nearby requests to pick up work."
+          description={
+            profile.is_online
+              ? "You are online. New requests appear here on their own."
+              : "Go online to receive requests."
+          }
           action={<ButtonLink to="/mechanic/requests">Nearby jobs</ButtonLink>}
         />
       )}
@@ -525,7 +517,10 @@ export default function MechanicDashboard() {
         <div>
           <p className="font-semibold text-sm">Service location</p>
           <p className="text-xs opacity-60">
-            Radius {profile.service_radius_km} km · keep GPS fresh for nearby matching
+            Radius {profile.service_radius_km} km ·{" "}
+            {gpsIsFresh(profile.location_updated_at)
+              ? "customers see your current GPS position"
+              : "no recent GPS, so distance is measured from your workshop. Tap Update GPS."}
           </p>
         </div>
         <Button
