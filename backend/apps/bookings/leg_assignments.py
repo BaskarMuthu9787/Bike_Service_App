@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
@@ -73,15 +74,13 @@ def assign_booking_leg(booking: Booking, owner_user, *, leg: str, member_id: int
 
 
 def _runner_payout_for_leg(booking: Booking, leg: str) -> Decimal:
-    """50% of the relevant logistics fee for the leg (minimum ₹50 when fee is zero)."""
+    """Half of the trip's fee, but never less than the minimum for one run."""
     if leg == BookingLegAssignment.Leg.PICKUP_INBOUND:
         base = Decimal(booking.pickup_fee or 0)
     else:
         base = Decimal(booking.drop_fee or 0)
-    share = (base * Decimal("0.5")).quantize(Decimal("0.01"))
-    if share <= 0:
-        return Decimal("50.00")
-    return share
+    minimum = Decimal(str(settings.COLLEAGUE_MIN_PAYOUT))
+    return max(base * Decimal("0.5"), minimum).quantize(Decimal("0.01"))
 
 
 def active_colleague_leg(booking: Booking, leg: str):
@@ -228,7 +227,7 @@ def maybe_complete_leg_assignment(booking: Booking, new_status: str, user) -> No
                     f"{assignment.get_leg_display()} finished for {booking.booking_number}. "
                     f"Owner owes ₹{amt} — they will confirm payment in the app."
                 ),
-                data={"booking_id": booking.id, "leg": assignment.leg},
+                data={"booking_id": booking.id, "leg": assignment.leg, "screen": "runs"},
             )
 
 
@@ -257,6 +256,11 @@ def confirm_leg_payout(booking: Booking, owner_user, *, assignment_id: int) -> B
         assignment.assigned_user,
         title="Run payment received",
         body=f"₹{assignment.payout_amount} for {assignment.get_leg_display()} — {booking.booking_number}.",
-        data={"booking_id": booking.id, "leg": assignment.leg, "assignment_id": assignment.id},
+        data={
+            "booking_id": booking.id,
+            "leg": assignment.leg,
+            "assignment_id": assignment.id,
+            "screen": "runs",
+        },
     )
     return assignment

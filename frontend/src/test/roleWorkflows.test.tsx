@@ -10,6 +10,7 @@ import { classifyChatFile } from "../lib/chatMediaLimits";
 import { mergeMessages } from "../lib/chatHistory";
 import { colleagueLeg } from "../lib/colleagueLegSteps";
 import { paidLabel } from "../lib/finalBill";
+import { notificationPath } from "../lib/notificationLink";
 import { playableBlob } from "../lib/mediaUrl";
 import type { Booking, BookingLegAssignment, BookingRepairOption, ChatMessage } from "../types";
 import { renderPage } from "./renderPage";
@@ -117,6 +118,12 @@ describe("colleague", () => {
     expect(bookingGone({ status: "FETCH_ERROR" })).toBe(false);
     renderPage(<BookingUnavailable />, { role: "mechanic" });
     expect(screen.getByText("Back to dashboard")).toBeInTheDocument();
+  });
+});
+
+describe("alerts", () => {
+  it("opens My runs for a finished run", () => {
+    expect(notificationPath({ data: { booking_id: 7, screen: "runs" } })).toBe("/mechanic");
   });
 });
 

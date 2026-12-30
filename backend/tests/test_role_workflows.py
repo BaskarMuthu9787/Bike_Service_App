@@ -201,3 +201,20 @@ def test_review_only_after_the_vehicle_is_back(booking, customer, status, code):
         "/api/v1/reviews/", {"booking": booking.id, "rating": 5}, format="json"
     )
     assert made.status_code == code
+
+
+@pytest.mark.parametrize(
+    "fee,pay", [("0", "50.00"), ("18.36", "50.00"), ("100", "50.00"), ("240", "120.00")]
+)
+def test_colleague_earns_half_the_fee_but_at_least_50(run, mechanic_user, colleague_user, fee, pay):
+    from apps.bookings.leg_assignments import maybe_complete_leg_assignment
+
+    respond(colleague_user, run, "accept")
+    Booking.objects.filter(pk=run.pk).update(pickup_fee=fee)
+    run.refresh_from_db()
+    maybe_complete_leg_assignment(run, "in_service", colleague_user)
+    done = BookingLegAssignment.objects.get(booking=run)
+    assert (done.status, str(done.payout_amount)) == ("completed", pay)
+    assert pay in Notification.objects.get(user=mechanic_user, title__startswith="Pay colleague").body
+    told = Notification.objects.get(user=colleague_user, title="Run completed")
+    assert pay in told.body and told.data["screen"] == "runs"
