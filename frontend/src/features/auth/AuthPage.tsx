@@ -349,10 +349,10 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
                 </div>
               )}
 
-              <p className="mt-6 text-xs text-white/50 leading-relaxed">
+              {import.meta.env.DEV && <p className="mt-6 text-xs text-white/50 leading-relaxed">
                 Demo: customer@demo.com / Customer@123 · mechanic@demo.com / Mechanic@123 · shop@demo.com / Shop@123 ·
                 admin@bikeservice.chennai / Admin@12345
-              </p>
+              </p>}
               <button
                 type="button"
                 onClick={() => setShowAuth(false)}
