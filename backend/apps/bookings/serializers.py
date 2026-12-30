@@ -5,7 +5,7 @@ from rest_framework import serializers
 from apps.bikes.car_serializers import CarSerializer
 from apps.bikes.models import Bike, Car
 from apps.bikes.serializers import BikeSerializer
-from apps.mechanics.serializers import MechanicProfileSerializer
+from apps.mechanics.serializers import MechanicPublicSerializer
 
 from .models import (
     Booking,
@@ -205,7 +205,7 @@ class BookingSerializer(serializers.ModelSerializer):
     status_history = StatusHistorySerializer(many=True, read_only=True)
     bike_detail = BikeSerializer(source="bike", read_only=True)
     car_detail = CarSerializer(source="car", read_only=True)
-    mechanic_detail = MechanicProfileSerializer(source="mechanic", read_only=True)
+    mechanic_detail = MechanicPublicSerializer(source="mechanic", read_only=True)
     amount_due = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     distance_km = serializers.FloatField(read_only=True, required=False)
     leg_assignments = BookingLegAssignmentSerializer(many=True, read_only=True)

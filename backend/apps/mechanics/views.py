@@ -11,6 +11,7 @@ from .serializers import (
     AvailabilitySerializer,
     LocationUpdateSerializer,
     MechanicProfileSerializer,
+    MechanicPublicSerializer,
     MechanicRegisterSerializer,
     ServiceCategorySerializer,
 )
@@ -101,7 +102,7 @@ class NearbyMechanicsView(APIView):
         )
         data = []
         for profile, dist in results:
-            payload = MechanicProfileSerializer(profile).data
+            payload = MechanicPublicSerializer(profile).data
             payload["distance_km"] = round(dist, 2)
             data.append(payload)
         return Response(data)
