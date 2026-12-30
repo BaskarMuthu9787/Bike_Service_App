@@ -1,12 +1,16 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { configureStore } from "@reduxjs/toolkit";
+import { api } from "../app/api";
+import { clearOnSignOut } from "../app/clearOnSignOut";
+import authReducer, { logout, setCredentials } from "../features/auth/authSlice";
 import CancelBookingPanel from "../components/CancelBookingPanel";
 import ColleagueBookingRunView from "../components/ColleagueBookingRunView";
 import NewRequestsCard from "../features/mechanics/NewRequestsCard";
 import { canPayAdvance, cancelCostLines, owesCancellationCharge } from "../lib/cancelBooking";
 import type { Booking, BookingLegAssignment, CancelQuote } from "../types";
-import { renderPage } from "./renderPage";
+import { makeUser, renderPage } from "./renderPage";
 
 const booking = (partial: Partial<Booking> = {}) =>
   ({
@@ -128,4 +132,16 @@ it("tells the colleague the pay before they accept", () => {
     { role: "mechanic" },
   );
   expect(screen.getByText("You earn at least ₹50.00")).toBeTruthy();
+});
+
+it("forgets everything the last person loaded when they sign out", async () => {
+  const store = configureStore({
+    reducer: { auth: authReducer, [api.reducerPath]: api.reducer },
+    middleware: (getDefault) => getDefault().concat(clearOnSignOut, api.middleware),
+  });
+  store.dispatch(setCredentials({ user: makeUser("mechanic"), access: "a", refresh: "r" }));
+  store.dispatch(api.util.upsertQueryData("getMechanicMe", undefined, { id: 1 } as never));
+  await waitFor(() => expect(Object.keys(store.getState().api.queries)).toHaveLength(1));
+  store.dispatch(logout());
+  expect(store.getState().api.queries).toEqual({});
 });
