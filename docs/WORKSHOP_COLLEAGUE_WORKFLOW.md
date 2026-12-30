@@ -33,7 +33,7 @@ flowchart LR
 
 When the run reaches handoff (`in_service` inbound or `return_delivered` outbound):
 
-1. Leg → **`completed`**, system sets **`payout_amount`** (50% of pickup/drop fee, min ₹50).  
+1. Leg → **`completed`**, system sets **`payout_amount`** (50% of pickup/drop fee, or ₹50 when there is no fee).  
 2. Colleague sees: *Run complete — owner will pay ₹…*  
 3. Owner on booking **Workshop runs** → **Mark paid to colleague** (`POST …/confirm-leg-payout/`).  
 4. Colleague **`leg_summary.total_earnings`** increases; **`pending_payout`** clears.

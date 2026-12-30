@@ -1,6 +1,7 @@
 # Workflow steps 1–9: test cases
 
-Automated tests: `backend/tests/test_workflow_steps.py` and `frontend/src/test/workflowSteps.test.tsx`.
+Automated tests: `test_workflow_steps.py`, `test_launch_blockers.py` and `test_role_workflows.py` in
+`backend/tests`, and `workflowSteps.test.tsx` and `roleWorkflows.test.tsx` in `frontend/src/test`.
 
 ```powershell
 cd backend
@@ -28,7 +29,7 @@ Run `python manage.py migrate`, `seed_data` and `seed_mechanic_colleague` first.
 | 4.1 | Customer | Choose **Do later** for every job | Inspection bill appears; repairs do not start |
 | 4.2 | Customer | Pay that bill | Visit closes; pickup job continues to return |
 | 4.3 | Customer | Mix Do now and Do later | Normal repair path |
-| 5.1 | Mechanic | Raise a sent bill or add an item | Customer cannot pay until **Accept new bill** |
+| 5.1 | Mechanic | Raise a sent bill or add an item | Customer cannot pay until **Accept bill** |
 | 5.2 | Mechanic | Lower a sent bill | Customer is told; payment stays open |
 | 6.1 | Mechanic | Reject a job whose advance was confirmed | **Advance refund** card on both sides |
 | 6.2 | Mechanic, customer | **I have sent**, then **I received** | Refund shows as confirmed |
@@ -43,6 +44,11 @@ Run `python manage.py migrate`, `seed_data` and `seed_mechanic_colleague` first.
 | 8.3 | Runner | Enter 5 wrong OTPs | Locked until a new OTP is sent |
 | 8.4 | Runner | Return the vehicle | The same proof is needed again |
 | 9.1 | Everyone | Tap each alert in the bell menu | It opens the page where that person must act |
+| 10.1 | Mechanic | Send the first bill with extra labour | Customer must accept it before paying |
+| 10.2 | Colleague | Do the pickup, then the return of the same booking | Both runs can be accepted |
+| 10.3 | Colleague | Open a run before and after accepting | Phone shows only after accepting; the booking closes to them after the run |
+| 10.4 | Customer | Open a photo's address without signing in | Refused |
+| 10.5 | Customer, mechanic | Chat with text, photo, video, PDF, voice | Arrives live; an alert if the other person is elsewhere |
 
 `scripts/start-dev.ps1` opens a **booking timers** window that checks every 60 seconds, so 1.2, 6.4
 and 7.1 happen without anyone opening a page. To see 1.2 and 7.1 quickly, set

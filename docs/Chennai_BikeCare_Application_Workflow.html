@@ -178,7 +178,7 @@
       Bike and car service platform for Chennai: customers book workshops,
       mechanics fulfil jobs, admins govern the network, and spare-part shops supply B2B pricing to mechanics.
     </p>
-    <p class="meta">Document version: 2.8 (30 December 2026) · Adds the nine booking steps, refunds, disputes, handover proof and security rules · Full bike/car, auth, workshop, repair, billing, logistics, chat/media, shop, admin, and API workflows</p>
+    <p class="meta">Document version: 2.9 (30 December 2026) · Adds the customer, mechanic and colleague fixes, private photos and chat alerts, the nine booking steps, refunds, disputes, handover proof and security rules · Full bike/car, auth, workshop, repair, billing, logistics, chat/media, shop, admin, and API workflows</p>
   </header>
 
   <nav class="toc" aria-label="Table of contents">
@@ -254,7 +254,7 @@
     </section>
 
     <section id="whats-new">
-      <h2>1.1 What changed in version 2.8</h2>
+      <h2>1.1 What changed in versions 2.8 and 2.9</h2>
       <h3>New workflow steps</h3>
       <div class="table-scroll"><table>
         <thead><tr><th>Step</th><th>Before</th><th>Now</th></tr></thead>
@@ -270,7 +270,26 @@
           <tr><td>9. Alerts</td><td>Few alerts opened the right page</td><td>Every new step alerts the person who must act</td></tr>
         </tbody>
       </table></div>
-      <h3>Problems fixed</h3>
+      <h3>Version 2.9: fixes for each person</h3>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Who</th><th>Before</th><th>Now</th></tr></thead>
+        <tbody>
+          <tr><td>Colleague</td><td>After a pickup, the return of the same booking could not be accepted</td><td>The open run is always shown first</td></tr>
+          <tr><td>Colleague</td><td>A finished run stayed on “Loading booking”</td><td>Goes back to My runs; old links explain why</td></tr>
+          <tr><td>Colleague</td><td>No customer name, phone or photos</td><td>Name, problem and photos; the phone only while the run is active</td></tr>
+          <tr><td>Colleague</td><td>No message while waiting for the return to start</td><td>Told to wait for <strong>Start return delivery</strong></td></tr>
+          <tr><td>Colleague</td><td>Empty Nearby Jobs and My Jobs in the menu</td><td>My runs and Parts nearby only</td></tr>
+          <tr><td>Mechanic</td><td>First bill started at ₹499 + ₹350</td><td>Starts from the approved work; anything above it needs the customer's approval</td></tr>
+          <tr><td>Customer</td><td>Could review before getting the vehicle back</td><td>Review opens after return or closing</td></tr>
+          <tr><td>Customer</td><td>Full payment was called an advance</td><td>Shown as Total paid</td></tr>
+          <tr><td>Photos and video</td><td>Opened by link without sign-in, and failed on a live server</td><td>Loaded through a signed-in address everywhere</td></tr>
+          <tr><td>Photos and video</td><td>Camera error in the local version; iPhone <code>.MOV</code> and <code>.HEIC</code> could be refused</td><td>Camera opens; both types are accepted</td></tr>
+          <tr><td>Chat</td><td>Messages after the 200th never appeared</td><td>Newest 200 first, with Show older messages</td></tr>
+          <tr><td>Chat</td><td>No alert for a new message; did not open at the end</td><td>One alert per booking until read; opens at the newest message</td></tr>
+          <tr><td>Login</td><td>Demo passwords shown on every build</td><td>Shown only in local development</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Problems fixed in 2.8</h3>
       <ul class="compact">
         <li>Bill lines that were removed came back and were charged again on the next edit.</li>
         <li>Accept, reject, cancel and timeout at the same moment could both succeed.</li>
@@ -300,6 +319,7 @@ flowchart TD
   ACC --> H1[Pickup proof and OTP]
   H1 --> INS[in_service - inspection]
   INS -->|some repairs approved| BILL[waiting_approval]
+  INS -->|bill above approved work| REAPP
   INS -->|all deferred| FEE[Inspection-fee bill]
   FEE --> BILL
   BILL -->|bill raised| REAPP[Customer accepts again]
@@ -378,6 +398,20 @@ flowchart LR
             <tr><th colspan="4" scope="colgroup">Security</th></tr>
             <tr><td><input type="checkbox" data-check="22" aria-label="Security: Open a booking and send a chat message" /></td><td>Customer</td><td>Open a booking and send a chat message</td><td>Status and chat update without a reload</td></tr>
             <tr><td><input type="checkbox" data-check="23" aria-label="Security: Add a colleague with a new phone and a first password" /></td><td>Workshop owner</td><td>Add a colleague with a new phone and a first password</td><td>Colleague is added; an already registered phone or email is refused</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Customer</th></tr>
+            <tr><td><input type="checkbox" data-check="24" aria-label="Customer: Book with photos, a video and a PDF; also use Take photo and Record video" /></td><td>Customer</td><td>Book with photos, a video and a PDF; also use Take photo and Record video</td><td>All files open for you and the mechanic; the camera opens at once</td></tr>
+            <tr><td><input type="checkbox" data-check="25" aria-label="Customer: Open your booking after paying, before the vehicle is back" /></td><td>Customer</td><td>Open your booking after paying, before the vehicle is back</td><td>No review form yet; the bill says Total paid</td></tr>
+            <tr><td><input type="checkbox" data-check="26" aria-label="Customer: Copy a photo's address and open it in a private window" /></td><td>Customer</td><td>Copy a photo's address and open it in a private window</td><td>It does not open without signing in</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Mechanic</th></tr>
+            <tr><td><input type="checkbox" data-check="27" aria-label="Mechanic: Open the first bill after Repair finished" /></td><td>Mechanic</td><td>Open the first bill after Repair finished</td><td>It lists only the approved work and amount</td></tr>
+            <tr><td><input type="checkbox" data-check="28" aria-label="Mechanic: Add extra labour or a part, then send" /></td><td>Mechanic</td><td>Add extra labour or a part, then send</td><td>Customer must accept the bill before paying</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Colleague</th></tr>
+            <tr><td><input type="checkbox" data-check="29" aria-label="Colleague: Open a run before and after accepting it" /></td><td>Colleague</td><td>Open a run before and after accepting it</td><td>Name, problem and photos at once; phone only after accepting</td></tr>
+            <tr><td><input type="checkbox" data-check="30" aria-label="Colleague: Finish a run, then open that booking again" /></td><td>Colleague</td><td>Finish a run, then open that booking again</td><td>You go to My runs; the old page says it is not open to you</td></tr>
+            <tr><td><input type="checkbox" data-check="31" aria-label="Colleague: Do the pickup, then accept the return of the same booking" /></td><td>Colleague</td><td>Do the pickup, then accept the return of the same booking</td><td>Accept run is there; it says to wait until the owner starts the return</td></tr>
+            <tr><th colspan="4" scope="colgroup">By person: Chat</th></tr>
+            <tr><td><input type="checkbox" data-check="32" aria-label="Chat: Send text, photo, video, PDF and a voice note" /></td><td>Customer and mechanic</td><td>Send text, photo, video, PDF and a voice note</td><td>They arrive live on both sides; the chat opens at the newest message</td></tr>
+            <tr><td><input type="checkbox" data-check="33" aria-label="Chat: Stay on Home while the mechanic sends a message" /></td><td>Customer</td><td>Stay on Home while the mechanic sends a message</td><td>One alert in the bell; it opens the booking</td></tr>
         </tbody>
       </table></div>
       <p>Short waits for testing: set <code>BOOKING_REQUEST_TIMEOUT_MINUTES=1</code> and <code>PAYMENT_CONFIRM_TIMEOUT_MINUTES=1</code> in <code>backend/.env</code>, restart, and remove them afterwards.</p>
@@ -536,7 +570,7 @@ flowchart LR
         <li><strong>Estimate</strong> — Review final bill at <code>waiting_approval</code>; pickup jobs must save <strong>return option</strong> before final pay.</li>
         <li><strong>Payment</strong> — UPI to mechanic VPA → <strong>I have paid</strong>; owner confirms within 60 minutes, or the admin decides. Razorpay has API support but no screen yet. Billing: <code>/bookings/:id/billing</code>.</li>
         <li><strong>Return</strong> — Track doorstep return through <code>return_delivered</code>, or collect at workshop.</li>
-        <li><strong>Post-service</strong> — Rate and review (<code>POST /api/v1/reviews/</code>); invoices and history PDF on vertical <code>/payments</code>.</li>
+        <li><strong>Post-service</strong> — Rate and review after the vehicle is back (<code>POST /api/v1/reviews/</code>); invoices and history PDF on vertical <code>/payments</code>.</li>
       </ol>
       <p>Markdown: <code>docs/CUSTOMER_WORKFLOW.md</code></p>
     </section>
@@ -634,7 +668,7 @@ flowchart TB
           </tr>
         </tbody>
       </table>
-      <p class="text-sm">Hidden from colleagues: in service, estimate, paid, closed, billing, full timeline.</p>
+      <p class="text-sm">Colleagues see the customer's name, the problem and its photos. The phone number is sent only while their run is <code>active</code>: not before they accept, and not after they finish. Hidden from colleagues: in service, estimate, paid, closed, billing, full timeline and chat.</p>
       <table>
         <thead><tr><th>Leg</th><th>Handoff (task completed)</th></tr></thead>
         <tbody>
@@ -648,7 +682,7 @@ flowchart TB
     <section id="colleague-earnings">
       <h2>6.1b Colleague jobs &amp; owner payout</h2>
       <p>
-        On run complete, <code>payout_amount</code> is calculated (50% logistics fee, min ₹50). The <strong>owner</strong> pays the colleague in the app
+        On run complete, <code>payout_amount</code> is calculated (50% of that trip's fee, or ₹50 when the trip has no fee). The <strong>owner</strong> pays the colleague in the app
         (<code>POST …/confirm-leg-payout/</code>). Colleague earnings count only <strong>paid</strong> legs.
       </p>
       <div class="mermaid">
@@ -766,8 +800,10 @@ flowchart LR
       <div class="mermaid">
 flowchart TD
   RA[Repair approval - work-approval page] --> INS[in_service - approved work]
-  INS --> EST[Owner submit estimate]
-  EST --> W[waiting_approval / Bill approval]
+  INS --> EST[Owner sends bill from approved work]
+  EST -->|above approved| ASK[Customer accepts first]
+  ASK --> W
+  EST -->|within approved| W[waiting_approval / Bill approval]
   W --> RP[Customer: return preference - pickup only]
   RP --> BD[Final bill breakdown card]
   BD --> ADJ[Owner optional adjust-bill]
@@ -792,7 +828,7 @@ flowchart TD
           <tr><td><strong>Labour</strong></td><td>Estimate lines from customer-<strong>approved</strong> repair work</td></tr>
           <tr><td><strong>Parts &amp; spares</strong></td><td>Part line items on the estimate</td></tr>
           <tr><td><strong>Repair approval reference</strong></td><td>Deferred jobs marked “not on this bill”</td></tr>
-          <tr><td><strong>Totals</strong></td><td>Subtotal → GST % → platform fee % → discount → advance paid → <strong>amount due</strong></td></tr>
+          <tr><td><strong>Totals</strong></td><td>Subtotal → GST % → platform fee % → discount → advance paid (or total paid) → <strong>amount due</strong></td></tr>
           <tr><td><strong>Return type banner</strong></td><td>Locked choice: workshop pickup vs doorstep return (required before pay on pickup)</td></tr>
         </tbody>
       </table>
@@ -850,7 +886,7 @@ flowchart TD
     <section id="chat-media">
       <h2>6.5 Chat, booking media, cancel and reject</h2>
       <h3>Booking issue media</h3>
-      <p>Customers can attach up to <strong>8</strong> files on a booking: images/PDF ≤ 10 MB, video ≤ 25 MB, total ≤ 50 MB. Upload: <code>POST /bookings/{id}/upload_media/</code>. Download: <code>GET /bookings/{id}/media/{media_id}/download/</code>.</p>
+      <p>Customers can attach up to <strong>8</strong> files on a booking: images/PDF ≤ 10 MB, video ≤ 25 MB, total ≤ 50 MB. Upload: <code>POST /bookings/{id}/upload_media/</code>. View and download: <code>GET /bookings/{id}/media/{media_id}/download/</code> with sign-in; <code>/media/</code> does not serve booking photos, chat files, mechanic documents or invoices. iPhone <code>.MOV</code> and <code>.HEIC</code> are accepted; if a browser cannot show one, use Download.</p>
       <h3>Chat</h3>
       <table>
         <thead><tr><th>Type</th><th>Limit</th><th>How</th></tr></thead>
@@ -862,7 +898,7 @@ flowchart TD
           <tr><td>Voice note</td><td>5 MB, ≤ 3 min</td><td>Record then send</td></tr>
         </tbody>
       </table>
-      <p>Access: customer, assigned workshop owner, admin. Colleagues cannot open booking chat. History <code>GET /api/v1/chat/{booking_id}/</code>. Attachments: <code>GET /api/v1/chat/{booking_id}/messages/{message_id}/download/</code>. WebSocket chat is text-only; files go over HTTP then broadcast.</p>
+      <p>Access: customer, assigned workshop owner, admin. Colleagues cannot open booking chat. History <code>GET /api/v1/chat/{booking_id}/</code> returns the newest 200 messages; add <code>?before=&lt;message id&gt;</code> for older ones. A message alerts the other side once per booking until they open the chat. Attachments: <code>GET /api/v1/chat/{booking_id}/messages/{message_id}/download/</code>. WebSocket chat is text-only; files go over HTTP then broadcast.</p>
       <h3>Cancel and reject</h3>
       <ul class="compact">
         <li>While <code>requested</code>: the customer may cancel free of charge; the mechanic may reject with a reason.</li>
@@ -1216,7 +1252,7 @@ gantt
     if (window.mermaid) mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
 
     (function () {
-      const key = "bikecare-workflow-checks-2.8";
+      const key = "bikecare-workflow-checks-2.9";
       const boxes = [...document.querySelectorAll("[data-check]")];
       let done = [];
       try { done = JSON.parse(localStorage.getItem(key)) || []; } catch { /* storage is off */ }
