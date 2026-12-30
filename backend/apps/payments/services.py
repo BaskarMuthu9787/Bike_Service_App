@@ -158,6 +158,9 @@ class PaymentService:
         assert_booking_payable(booking)
         if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
             assert_final_payment_ready(booking)
+        client = get_razorpay_client()
+        if not client and not settings.ALLOW_TEST_PAYMENTS:
+            raise ValueError("Online payment is not available. Please pay by UPI.")
         amount = PaymentService.compute_amount(booking, purpose)
         amount_paise = int(amount * 100)
 
@@ -171,7 +174,6 @@ class PaymentService:
             created_by=customer,
         )
 
-        client = get_razorpay_client()
         if client:
             order = client.order.create(
                 {
@@ -189,7 +191,7 @@ class PaymentService:
             payment.status = Payment.Status.PENDING
             payment.save(update_fields=["razorpay_order_id", "status", "updated_at"])
         else:
-            # Dev mode without Razorpay keys
+            # Test mode without Razorpay keys (ALLOW_TEST_PAYMENTS)
             payment.razorpay_order_id = f"order_dev_{payment.id}"
             payment.status = Payment.Status.PENDING
             payment.metadata = {"dev_mode": True}
@@ -201,7 +203,10 @@ class PaymentService:
     @staticmethod
     def verify_signature(order_id: str, payment_id: str, signature: str) -> bool:
         if order_id.startswith("order_dev_"):
-            return True
+            # No money moved: valid only on a test server that has no real keys.
+            return settings.ALLOW_TEST_PAYMENTS and not get_razorpay_client()
+        if not settings.RAZORPAY_KEY_SECRET:
+            return False
         secret = settings.RAZORPAY_KEY_SECRET.encode()
         msg = f"{order_id}|{payment_id}".encode()
         expected = hmac.new(secret, msg, hashlib.sha256).hexdigest()

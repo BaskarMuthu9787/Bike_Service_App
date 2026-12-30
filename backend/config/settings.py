@@ -255,6 +255,8 @@ if USE_S3:
 # Razorpay
 RAZORPAY_KEY_ID = config("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = config("RAZORPAY_KEY_SECRET", default="")
+# Accepts pretend Razorpay payments when no keys are set. Never turn on for a live site.
+ALLOW_TEST_PAYMENTS = config("ALLOW_TEST_PAYMENTS", default=False, cast=bool)
 RAZORPAY_WEBHOOK_SECRET = config("RAZORPAY_WEBHOOK_SECRET", default="")
 
 # OTP / SMS (stubbed for local; wire MSG91/Twilio in production)

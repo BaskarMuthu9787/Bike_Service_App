@@ -19,6 +19,7 @@ User = get_user_model()
 
 def pytest_configure():
     settings.DEBUG = False
+    settings.ALLOW_TEST_PAYMENTS = True
 
 
 @pytest.fixture
