@@ -6,8 +6,10 @@ import MicNoneOutlined from "@mui/icons-material/MicNoneOutlined";
 import SendRounded from "@mui/icons-material/SendRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
 import { useSnackbar } from "notistack";
-import { useGetChatQuery, useSendChatMutation } from "../app/api";
+import { useGetChatQuery, useLazyGetOlderChatQuery, useSendChatMutation } from "../app/api";
+import { useAuthMediaUrl } from "../hooks/useAuthMediaUrl";
 import { useAppSelector } from "../hooks/redux";
+import { CHAT_PAGE_SIZE, mergeMessages } from "../lib/chatHistory";
 import {
   CHAT_MAX_VOICE_SECONDS,
   CHAT_MAX_VIDEO_BYTES,
@@ -23,46 +25,6 @@ import type { ChatMessage } from "../types";
 type Props = {
   bookingId: number;
 };
-
-function useAuthMediaUrl(downloadPath: string | null | undefined) {
-  const token = useAppSelector((s) => s.auth.access);
-  const [url, setUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!downloadPath || !token) {
-      setUrl(null);
-      setFailed(false);
-      return;
-    }
-    let revoked = false;
-    let objectUrl: string | null = null;
-    setLoading(true);
-    setFailed(false);
-    fetch(downloadPath, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => {
-        if (!r.ok) throw new Error("load failed");
-        return r.blob();
-      })
-      .then((blob) => {
-        if (revoked) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => setFailed(true))
-      .finally(() => {
-        if (!revoked) setLoading(false);
-      });
-    return () => {
-      revoked = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      setUrl(null);
-    };
-  }, [downloadPath, token]);
-
-  return { url, loading, failed };
-}
 
 function ChatAttachmentBubble({
   msg,
@@ -123,7 +85,11 @@ function ChatAttachmentBubble({
 
       {msg.message_type === "image" && mediaUrl && (
         <div className={mediaShell}>
-          <img src={mediaUrl} alt={name} className="max-h-40 rounded-md object-cover w-full" />
+          <img
+            src={mediaUrl}
+            alt={`${name} (use Download if it does not show)`}
+            className="max-h-40 rounded-md object-cover w-full"
+          />
           <button
             type="button"
             className="chat-action-link text-xs underline mt-1 cursor-pointer bg-transparent border-0 p-0 text-left"
@@ -425,10 +391,18 @@ function ChatCameraSession({ mode, onClose, onCaptured }: ChatCameraSessionProps
   );
 }
 
+const NO_MESSAGES: ChatMessage[] = [];
+
 export default function BookingChatPanel({ bookingId }: Props) {
   const user = useAppSelector((s) => s.auth.user);
   const token = useAppSelector((s) => s.auth.access);
-  const { data: chat = [], refetch } = useGetChatQuery(bookingId);
+  const { data: latest = NO_MESSAGES, refetch } = useGetChatQuery(bookingId);
+  const [loadOlder, { isFetching: loadingOlder }] = useLazyGetOlderChatQuery();
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [reachedStart, setReachedStart] = useState(false);
+  const stickToEnd = useRef(true);
+  const lastTop = useRef(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const [sendChat, { isLoading: sending }] = useSendChatMutation();
   const [message, setMessage] = useState("");
   const [recording, setRecording] = useState(false);
@@ -459,9 +433,47 @@ export default function BookingChatPanel({ bookingId }: Props) {
     return () => ws.close();
   }, [bookingId, token, refreshChat]);
 
+  // Keep messages already seen: the server sends only the newest page.
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [chat.length]);
+    setChat([]);
+    setReachedStart(false);
+    stickToEnd.current = true;
+  }, [bookingId]);
+  useEffect(() => {
+    setChat((seen) => mergeMessages(seen, latest));
+  }, [latest]);
+
+  // Stay at the newest message, also when photos and videos finish loading and grow the list.
+  useEffect(() => {
+    const box = scrollRef.current;
+    const list = listRef.current;
+    if (!box || !list) return;
+    const toEnd = () => {
+      if (stickToEnd.current) box.scrollTop = box.scrollHeight;
+    };
+    toEnd();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(toEnd);
+    observer.observe(list);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  const showOlder = async () => {
+    const box = scrollRef.current;
+    try {
+      const page = await loadOlder({ bookingId, before: chat[0].id }).unwrap();
+      const fromEnd = box ? box.scrollHeight - box.scrollTop : 0;
+      stickToEnd.current = false;
+      setChat((seen) => mergeMessages(page, seen));
+      setReachedStart(page.length < CHAT_PAGE_SIZE);
+      requestAnimationFrame(() => {
+        if (box) box.scrollTop = box.scrollHeight - fromEnd;
+      });
+    } catch {
+      enqueueSnackbar("Could not load older messages", { variant: "error" });
+    }
+  };
 
   const resizeMessageInput = useCallback(() => {
     const el = messageInputRef.current;
@@ -484,6 +496,7 @@ export default function BookingChatPanel({ bookingId }: Props) {
   const sendPayload = async (body: string, file?: File) => {
     try {
       await sendChat({ bookingId, body, file }).unwrap();
+      stickToEnd.current = true;
       setMessage("");
       if (messageInputRef.current) {
         messageInputRef.current.style.height = "auto";
@@ -685,7 +698,31 @@ export default function BookingChatPanel({ bookingId }: Props) {
       <p className="text-[10px] text-muted mb-2">
         Text, camera photos/videos, PDFs, documents, and voice notes (customer ↔ mechanic).
       </p>
-      <div ref={scrollRef} className="flex-1 overflow-y-auto space-y-2 text-sm mb-3 pr-1 min-h-0">
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto text-sm mb-3 pr-1 min-h-0"
+        onScroll={(e) => {
+          const box = e.currentTarget;
+          // Only the reader moving up lets go of the end; photos growing the list do not.
+          if (box.scrollHeight - box.scrollTop - box.clientHeight < 40) stickToEnd.current = true;
+          else if (box.scrollTop < lastTop.current) stickToEnd.current = false;
+          lastTop.current = box.scrollTop;
+        }}
+      >
+       <div ref={listRef} className="space-y-2">
+        {chat.length >= CHAT_PAGE_SIZE && !reachedStart && (
+          <div className="text-center">
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-xs"
+              disabled={loadingOlder}
+              onClick={showOlder}
+            >
+              {loadingOlder ? "Loading…" : "Show older messages"}
+            </Button>
+          </div>
+        )}
         {chat.length === 0 && (
           <p className="text-sm text-muted py-8 text-center">No messages yet. Say hello!</p>
         )}
@@ -711,6 +748,7 @@ export default function BookingChatPanel({ bookingId }: Props) {
             </div>
           );
         })}
+       </div>
       </div>
 
       {voicePreview && (
@@ -813,7 +851,7 @@ export default function BookingChatPanel({ bookingId }: Props) {
         <input
           ref={galleryInputRef}
           type="file"
-          accept="image/*,video/*"
+          accept="image/*,video/*,.heic,.heif,.mov"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0] ?? null;

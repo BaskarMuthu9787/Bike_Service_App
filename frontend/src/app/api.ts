@@ -596,6 +596,10 @@ export const api = createApi({
       query: (bookingId) => `/chat/${bookingId}/`,
       providesTags: (_r, _e, bookingId) => [{ type: "Booking", id: `chat-${bookingId}` }],
     }),
+    getOlderChat: builder.query<ChatMessage[], { bookingId: number; before: number }>({
+      query: ({ bookingId, before }) => `/chat/${bookingId}/?before=${before}`,
+      keepUnusedDataFor: 0,
+    }),
     sendChat: builder.mutation<
       ChatMessage,
       { bookingId: number; body?: string; file?: File }
@@ -991,6 +995,7 @@ export const {
   useGetNotificationsQuery,
   useMarkNotificationReadMutation,
   useGetChatQuery,
+  useLazyGetOlderChatQuery,
   useSendChatMutation,
   useCreateReviewMutation,
   useMechanicReviewsQuery,
