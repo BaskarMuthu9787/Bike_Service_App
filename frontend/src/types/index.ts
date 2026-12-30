@@ -18,7 +18,17 @@ export interface DrivingRouteResult {
   positions: [number, number][];
 }
 
+export interface CancelQuote {
+  cancellation_fee: string;
+  other_charges: string;
+  total: string;
+  advance_paid: string;
+  amount_due: string;
+  refund: string;
+}
+
 export interface BookingPricePreview {
+  cancellation_fee?: string;
   service_mode: string;
   rate_per_km: string;
   pickup_distance_km: string;
@@ -213,6 +223,8 @@ export interface BookingLegAssignment {
   status: LegAssignmentStatus;
   assigned_user: number;
   assigned_user_name: string;
+  /** Null for customers. */
+  expected_payout?: string | null;
   payout_amount?: string;
   payout_paid_at?: string | null;
   completed_at?: string | null;
@@ -226,6 +238,7 @@ export interface ColleagueLegHistoryRow {
   leg: BookingLeg;
   leg_label: string;
   status: LegAssignmentStatus;
+  expected_payout?: string | null;
   payout_amount: string;
   payout_paid_at?: string | null;
   completed_at?: string | null;
@@ -442,6 +455,7 @@ export interface MechanicProfile {
   upi_id?: string;
   upi_display_name?: string;
   is_online: boolean;
+  location_updated_at?: string | null;
   approval_status: string;
   rating_avg: string;
   rating_count: number;

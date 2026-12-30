@@ -8,6 +8,7 @@ import {
 } from "../app/api";
 import { useAppSelector } from "../hooks/redux";
 import BookingUnavailable from "./BookingUnavailable";
+import { canPayAdvance, owesCancellationCharge } from "../lib/cancelBooking";
 import { bookingGone } from "../lib/apiError";
 import StatusBadge from "./StatusBadge";
 import BookingReturnPreference from "./BookingReturnPreference";
@@ -74,7 +75,8 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
     (isBookingOwner || user?.role === "customer") &&
     (PRE_PAY_STATUSES.includes(status) ||
       Boolean(pendingAdvance?.payment || pendingFinal?.payment) ||
-      (user?.role === "customer" && status === "requested"));
+      (user?.role === "customer" &&
+        (canPayAdvance(booking, status) || owesCancellationCharge(booking))));
 
   const confirmPending = async (paymentId: number, label: string) => {
     try {
@@ -196,7 +198,15 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
           )}
 
           <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--color-border)]">
-            {user?.role === "customer" && status === "requested" && (
+            {user?.role === "customer" && owesCancellationCharge(booking) && (
+              <UpiPaymentPanel
+                bookingId={booking.id}
+                purpose="final"
+                amountLabel={`cancellation charge ₹${booking.amount_due}`}
+                onPaid={refetch}
+              />
+            )}
+            {user?.role === "customer" && canPayAdvance(booking, status) && (
               <UpiPaymentPanel
                 bookingId={booking.id}
                 purpose="advance"

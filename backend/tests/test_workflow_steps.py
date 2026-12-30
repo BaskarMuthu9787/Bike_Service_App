@@ -406,16 +406,16 @@ def test_step6_mechanic_cancel_refunds_everything(booking, customer, mechanic_us
 def test_step6_customer_cancel_deducts_the_fee_first(
     booking, customer, mechanic_user, settings
 ):
-    settings.BOOKING_CANCELLATION_FEE = 20  # bill = 24.60 with GST and platform fee
+    settings.BOOKING_CANCELLATION_FEE = 20
     advance = pay_upi(customer, mechanic_user, booking, "advance")
     post(mechanic_user, f"bookings/{booking.id}/accept/")
     post(customer, f"bookings/{booking.id}/cancel/", {"reason": "Plans changed"})
     refund = RefundRequest.objects.get(booking=booking)
-    assert refund.amount == advance.amount - Decimal("24.60")
+    assert refund.amount == advance.amount - Decimal("20.00")
 
 
 def test_step6_no_refund_when_fee_uses_the_whole_advance(booking, customer, mechanic_user):
-    pay_upi(customer, mechanic_user, booking, "advance")  # ₹60 against ₹121.77
+    pay_upi(customer, mechanic_user, booking, "advance")  # less than the ₹99 fee
     post(mechanic_user, f"bookings/{booking.id}/accept/")
     post(customer, f"bookings/{booking.id}/cancel/", {"reason": "Plans changed"})
     assert not RefundRequest.objects.filter(booking=booking).exists()

@@ -86,6 +86,11 @@ export default function ColleagueBookingRunView({
 
         {assignment.status === "pending" && (
           <Card className="p-4 space-y-3">
+            {assignment.expected_payout && (
+              <p className="font-display text-xl font-semibold m-0 text-[var(--color-forest)]">
+                You earn at least ₹{assignment.expected_payout}
+              </p>
+            )}
             <p className="text-sm m-0">
               <strong>Leg request:</strong> {assignment.leg_label}. You only need to complete this
               run — not repair, billing, or full job status.
@@ -120,6 +125,11 @@ export default function ColleagueBookingRunView({
               current={runDone ? labels.length : Math.min(stepIdx, labels.length - 1)}
               compactLabel
             />
+            {!runDone && assignment.expected_payout && (
+              <p className="text-sm font-semibold text-[var(--color-forest)] mt-3 mb-0">
+                You earn at least ₹{assignment.expected_payout} for this run
+              </p>
+            )}
             {runDone && (
               <p className="text-sm font-semibold text-[var(--color-forest)] mt-3 mb-0">
                 {colleaguePayoutHint(assignment)}

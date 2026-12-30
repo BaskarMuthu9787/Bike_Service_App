@@ -750,6 +750,12 @@ export default function NewBookingPage() {
                     </>
                   )}
                   <p className="text-sm m-0">Advance due after booking: {formatRupees(pricePreview.advance_amount)}</p>
+                  {Number(pricePreview.cancellation_fee) > 0 && (
+                    <p className="text-sm m-0">
+                      Cancelling is free until a mechanic accepts. After that it costs at least{" "}
+                      {formatRupees(pricePreview.cancellation_fee)}.
+                    </p>
+                  )}
                   <p className="text-xs text-muted m-0">{pickupFeeNote(pricePreview)}</p>
                 </>
               )}

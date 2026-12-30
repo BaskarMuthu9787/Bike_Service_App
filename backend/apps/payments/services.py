@@ -10,7 +10,9 @@ from apps.bookings.models import Booking
 from apps.bookings.services import (
     DEAD_STATUSES,
     BookingService,
+    assert_advance_payable,
     assert_final_payment_ready,
+    owes_cancellation_charge,
     requires_doorstep_return,
 )
 
@@ -31,6 +33,15 @@ def get_razorpay_client():
     import razorpay
 
     return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
+
+
+def assert_payable(booking: Booking, purpose: str) -> None:
+    if purpose == Payment.Purpose.ADVANCE:
+        assert_booking_payable(booking)
+        assert_advance_payable(booking)
+    elif not owes_cancellation_charge(booking):
+        assert_booking_payable(booking)
+        assert_final_payment_ready(booking)
 
 
 def assert_booking_payable(booking: Booking) -> None:
@@ -155,9 +166,7 @@ class PaymentService:
 
     @staticmethod
     def create_order(booking: Booking, customer, purpose: str = Payment.Purpose.FINAL) -> Payment:
-        assert_booking_payable(booking)
-        if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
-            assert_final_payment_ready(booking)
+        assert_payable(booking, purpose)
         client = get_razorpay_client()
         if not client and not settings.ALLOW_TEST_PAYMENTS:
             raise ValueError("Online payment is not available. Please pay by UPI.")
@@ -250,9 +259,7 @@ class PaymentService:
         booking = Booking.active.select_related("mechanic", "mechanic__user").get(pk=booking.pk)
         if not booking.mechanic_id:
             raise ValueError("No mechanic assigned on this booking")
-        assert_booking_payable(booking)
-        if purpose in (Payment.Purpose.FINAL, Payment.Purpose.FULL):
-            assert_final_payment_ready(booking)
+        assert_payable(booking, purpose)
         mechanic = booking.mechanic
         vpa = (mechanic.upi_id or "").strip()
         if not vpa:

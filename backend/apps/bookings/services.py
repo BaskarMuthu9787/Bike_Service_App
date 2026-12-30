@@ -1,3 +1,4 @@
+from copy import copy
 from decimal import Decimal
 
 from asgiref.sync import async_to_sync
@@ -218,6 +219,73 @@ def vehicle_in_workshop_possession(booking: Booking) -> bool:
     return booking.status in WORKSHOP_POSSESSION_STATUSES
 
 
+CANCELLATION_FEE_LABEL = "Cancellation fee"
+
+# After this the final bill takes over.
+ADVANCE_STATUSES = frozenset(
+    {
+        Booking.Status.REQUESTED,
+        Booking.Status.ACCEPTED,
+        Booking.Status.ON_THE_WAY,
+        Booking.Status.VEHICLE_PICKED_UP,
+        Booking.Status.ON_THE_WAY_TO_WORKSHOP,
+        Booking.Status.IN_SERVICE,
+    }
+)
+
+
+def assert_advance_payable(booking: Booking) -> None:
+    if booking.advance_paid > 0:
+        raise ValueError("The advance is already paid")
+    if booking.status not in ADVANCE_STATUSES:
+        raise ValueError("The advance can no longer be paid. Pay the final bill instead.")
+
+
+def owes_cancellation_charge(booking: Booking) -> bool:
+    return (
+        booking.status == Booking.Status.CANCELLED
+        and booking.cancelled_by_id == booking.customer_id
+        and (booking.cancellation_fee or 0) > 0
+        and booking.amount_due > 0
+    )
+
+
+def return_trip_charge(booking: Booking) -> tuple[Decimal, Decimal]:
+    """(km, fee) to bring a vehicle back to its pickup address."""
+    km = round(drop_distance_km(booking, booking.mechanic), 2)
+    return Decimal(str(km)), fee_from_km(km)
+
+
+def cancellation_quote(booking: Booking, user) -> dict:
+    """What cancelling right now would cost the customer. Mirrors cancel_booking."""
+    zero = Decimal("0.00")
+    fee = total = zero
+    if user.id == booking.customer_id and booking.status != Booking.Status.REQUESTED:
+        fee = total = cancellation_fee_amount()
+        if vehicle_in_workshop_possession(booking):
+            planned = copy(booking)
+            if (
+                booking.service_mode == Booking.ServiceMode.PICKUP
+                and not booking.drop_mode
+                and booking.mechanic_id
+            ):
+                planned.drop_mode = Booking.DropMode.RETURN_TO_PICKUP
+                planned.drop_fee = return_trip_charge(planned)[1]
+            work = sum(
+                (i.total_price for i in booking.estimate_items.filter(is_deleted=False)), zero
+            )
+            total += bill_total(planned, work)[2]
+    paid = booking.advance_paid
+    return {
+        "cancellation_fee": str(fee),
+        "other_charges": str((total - fee).quantize(Decimal("0.01"))),
+        "total": str(total.quantize(Decimal("0.01"))),
+        "advance_paid": str(paid),
+        "amount_due": str(max(total - paid, zero).quantize(Decimal("0.01"))),
+        "refund": str(max(paid - total, zero).quantize(Decimal("0.01"))),
+    }
+
+
 def cancellation_fee_amount() -> Decimal:
     return Decimal(str(getattr(settings, "BOOKING_CANCELLATION_FEE", 99) or 0)).quantize(
         Decimal("0.01")
@@ -291,10 +359,20 @@ class BookingService:
             Decimal("0"),
         )
         other = sum(
-            (i.total_price for i in booking.estimate_items.filter(item_type="other", is_deleted=False)),
+            (
+                i.total_price
+                for i in booking.estimate_items.filter(item_type="other", is_deleted=False).exclude(
+                    description=CANCELLATION_FEE_LABEL
+                )
+            ),
             Decimal("0"),
         )
-        gst, fee, total = bill_total(booking, labour + parts + other)
+        if booking.cancelled_by_id and booking.cancelled_by_id != booking.customer_id:
+            # The workshop or an admin called it off: the customer owes nothing.
+            gst = fee = total = Decimal("0")
+        else:
+            gst, fee, total = bill_total(booking, labour + parts + other)
+            total += booking.cancellation_fee or Decimal("0")
         booking.labour_amount = labour
         booking.parts_amount = parts
         booking.gst_amount = gst
@@ -681,7 +759,7 @@ class BookingService:
 
             open_refund_for_dead_booking(booking)
         from .field_runner import field_runner_payload_for_customer, notify_customer_field_runner
-        from .leg_assignments import maybe_complete_leg_assignment
+        from .leg_assignments import close_finished_legs, maybe_complete_leg_assignment
         from apps.mechanics.workshop_team import is_workshop_colleague
 
         if booking.status in TRAVEL_STATUSES:
@@ -707,6 +785,7 @@ class BookingService:
         ):
             notify_customer_field_runner(booking, event="return_delivered")
         maybe_complete_leg_assignment(booking, booking.status, user)
+        close_finished_legs(booking)
         if (
             booking.status == Booking.Status.RETURN_DELIVERED
             and booking.cancellation_return_pending
@@ -873,17 +952,17 @@ class BookingService:
         if fee <= 0 or not charge_customer or booking.status == Booking.Status.REQUESTED:
             booking.cancellation_fee = Decimal("0")
             booking.save(update_fields=["cancellation_fee", "updated_at"])
-            return booking
+            return BookingService.recalculate_totals(booking)
         already = booking.estimate_items.filter(
             item_type=EstimateLineItem.ItemType.OTHER,
-            description="Cancellation fee",
+            description=CANCELLATION_FEE_LABEL,
             is_deleted=False,
         ).exists()
         if not already:
             EstimateLineItem.objects.create(
                 booking=booking,
                 item_type=EstimateLineItem.ItemType.OTHER,
-                description="Cancellation fee",
+                description=CANCELLATION_FEE_LABEL,
                 quantity=1,
                 unit_price=fee,
                 total_price=fee,
@@ -903,9 +982,7 @@ class BookingService:
             booking.drop_mode = Booking.DropMode.RETURN_TO_PICKUP
             update_fields.append("drop_mode")
             if booking.mechanic_id:
-                drop_km = round(drop_distance_km(booking, booking.mechanic), 2)
-                booking.drop_distance_km = Decimal(str(drop_km))
-                booking.drop_fee = fee_from_km(drop_km)
+                booking.drop_distance_km, booking.drop_fee = return_trip_charge(booking)
                 update_fields.extend(["drop_distance_km", "drop_fee"])
         booking.updated_by = user
         update_fields.append("updated_by")
@@ -1000,7 +1077,19 @@ class BookingService:
         returning = vehicle_in_workshop_possession(booking)
         booking.cancellation_reason = reason
         booking.cancelled_by = user
-        booking.save(update_fields=["cancellation_reason", "cancelled_by", "updated_at"])
+        booking.bill_change_pending = False
+        if not returning:
+            # Nobody collected the vehicle, so there is no trip to charge for.
+            booking.pickup_fee = Decimal("0")
+        booking.save(
+            update_fields=[
+                "cancellation_reason",
+                "cancelled_by",
+                "bill_change_pending",
+                "pickup_fee",
+                "updated_at",
+            ]
+        )
         BookingService._apply_cancellation_fee(booking, charge_customer=is_customer)
         booking.refresh_from_db()
         BookingService._cancel_open_leg_assignments(booking)
@@ -1057,9 +1146,9 @@ class BookingService:
 
         BookingService.expire_stale_requests()
         radius_km = radius_km or mechanic_profile.service_radius_km
-        has_live = mechanic_profile.current_latitude and mechanic_profile.current_longitude
+        position = mechanic_profile.position
         has_base = mechanic_profile.base_latitude and mechanic_profile.base_longitude
-        if not has_live and not has_base:
+        if not position:
             return []
         # Open pool jobs, plus requests preferred for this mechanic
         qs = Booking.active.filter(status=Booking.Status.REQUESTED).filter(
@@ -1084,16 +1173,7 @@ class BookingService:
                     b.longitude,
                 )
             else:
-                if not has_live:
-                    if preferred:
-                        results.append((b, 0.0))
-                    continue
-                dist = haversine_km(
-                    mechanic_profile.current_latitude,
-                    mechanic_profile.current_longitude,
-                    b.latitude,
-                    b.longitude,
-                )
+                dist = haversine_km(*position, b.latitude, b.longitude)
             if dist <= radius_km or preferred:
                 results.append((b, dist))
         results.sort(key=lambda x: (0 if x[0].mechanic_id == mechanic_profile.id else 1, x[1]))

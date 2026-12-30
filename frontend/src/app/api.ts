@@ -405,6 +405,13 @@ export const api = createApi({
       }),
       invalidatesTags: ["Booking"],
     }),
+    /** Status and advance are only part of the cache key: either one changes the cost. */
+    cancelQuote: builder.query<
+      import("../types").CancelQuote,
+      { id: number; status: string; advancePaid?: string }
+    >({
+      query: ({ id }) => `/bookings/${id}/cancel-quote/`,
+    }),
     cancelBooking: builder.mutation<Booking, { id: number; reason?: string }>({
       query: ({ id, reason }) => ({
         url: `/bookings/${id}/cancel/`,
@@ -540,6 +547,9 @@ export const api = createApi({
     setAvailability: builder.mutation<MechanicProfile, { is_online: boolean }>({
       query: (body) => ({ url: "/mechanics/availability/", method: "POST", body }),
       invalidatesTags: ["Mechanic"],
+    }),
+    mechanicHeartbeat: builder.mutation<void, void>({
+      query: () => ({ url: "/mechanics/heartbeat/", method: "POST" }),
     }),
     updateLocation: builder.mutation({
       query: (body) => ({ url: "/mechanics/location/", method: "POST", body }),
@@ -985,6 +995,8 @@ export const {
   useRegisterMechanicMutation,
   useSetAvailabilityMutation,
   useUpdateLocationMutation,
+  useMechanicHeartbeatMutation,
+  useCancelQuoteQuery,
   useCreatePaymentOrderMutation,
   useVerifyPaymentMutation,
   useInitUpiPaymentMutation,

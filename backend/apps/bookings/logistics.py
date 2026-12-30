@@ -107,6 +107,8 @@ def preview_booking_price(
     """Estimate pickup fee and advance using the same rules as create + advance pay."""
     from apps.payments.services import PaymentService
 
+    from .services import cancellation_fee_amount
+
     pickup_km = Decimal("0.00")
     pickup_fee = Decimal("0.00")
     source = "none"
@@ -143,6 +145,7 @@ def preview_booking_price(
         "platform_fee": str(platform),
         "estimated_total": str(total),
         "advance_amount": str(advance),
+        "cancellation_fee": str(cancellation_fee_amount()),
         "gst_percent": str(settings.GST_PERCENT),
         "platform_fee_percent": str(settings.PLATFORM_FEE_PERCENT),
     }

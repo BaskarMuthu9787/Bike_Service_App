@@ -1,4 +1,4 @@
-import type { BookingStatus } from "../types";
+import type { Booking, BookingStatus, CancelQuote } from "../types";
 
 const AFTER_ACCEPT_CANCEL: BookingStatus[] = [
   "accepted",
@@ -38,5 +38,56 @@ export function cancelNeedsReturn(
   }
   return ["in_service", "awaiting_repair_approval", "repair_finished", "waiting_approval"].includes(
     status,
+  );
+}
+
+export function cancelCostSummary(quote: CancelQuote): string {
+  return Number(quote.total) > 0
+    ? `Cancelling now costs ₹${quote.total}`
+    : "Cancelling now is free";
+}
+
+export function cancelCostLines(quote: CancelQuote): string[] {
+  const lines: string[] = [];
+  if (Number(quote.other_charges) > 0) {
+    lines.push(
+      `Cancellation fee ₹${quote.cancellation_fee} + trips and approved work ₹${quote.other_charges} (tax included).`,
+    );
+  }
+  if (Number(quote.advance_paid) > 0) {
+    lines.push(
+      Number(quote.refund) > 0
+        ? `₹${quote.refund} of your ₹${quote.advance_paid} advance will be refunded.`
+        : `Your ₹${quote.advance_paid} advance is used first. You still pay ₹${quote.amount_due}.`,
+    );
+  }
+  return lines;
+}
+
+/** A cancelled booking whose fee is still unpaid. */
+export function owesCancellationCharge(booking: Booking): boolean {
+  return (
+    booking.status === "cancelled" &&
+    Number(booking.cancellation_fee) > 0 &&
+    Number(booking.amount_due) > 0
+  );
+}
+
+const ADVANCE_STATUSES: BookingStatus[] = [
+  "requested",
+  "accepted",
+  "on_the_way",
+  "vehicle_picked_up",
+  "on_the_way_to_workshop",
+  "in_service",
+];
+
+/** One advance, any time before the final bill. */
+export function canPayAdvance(booking: Booking, status: BookingStatus): boolean {
+  return (
+    ADVANCE_STATUSES.includes(status) &&
+    Boolean(booking.mechanic_detail) &&
+    Number(booking.advance_paid) <= 0 &&
+    !booking.cancellation_return_pending
   );
 }

@@ -66,7 +66,10 @@ def assign_booking_leg(booking: Booking, owner_user, *, leg: str, member_id: int
     notify_user(
         member.member_user,
         title=f"Leg request: {leg_label}",
-        body=f"Booking {booking.booking_number} — accept the task to start your run.",
+        body=(
+            f"Booking {booking.booking_number} — you earn at least "
+            f"₹{expected_payout(assignment)}. Accept the task to start your run."
+        ),
         data={"booking_id": booking.id, "leg": leg, "assignment_id": assignment.id},
     )
     notify_customer_field_runner(booking, event="leg_assigned")
@@ -81,6 +84,13 @@ def _runner_payout_for_leg(booking: Booking, leg: str) -> Decimal:
         base = Decimal(booking.drop_fee or 0)
     minimum = Decimal(str(settings.COLLEAGUE_MIN_PAYOUT))
     return max(base * Decimal("0.5"), minimum).quantize(Decimal("0.01"))
+
+
+def expected_payout(assignment: BookingLegAssignment) -> Decimal:
+    """What this run pays: the recorded amount once finished, the current rate before that."""
+    if assignment.payout_amount > 0:
+        return assignment.payout_amount
+    return _runner_payout_for_leg(assignment.booking, assignment.leg)
 
 
 def active_colleague_leg(booking: Booking, leg: str):
@@ -183,6 +193,27 @@ def colleague_leg_summary(user) -> dict:
         "total_earnings": str(paid_total.quantize(Decimal("0.01"))),
         "pending_payout": str(pending_total.quantize(Decimal("0.01"))),
     }
+
+
+def close_finished_legs(booking: Booking) -> None:
+    """A run nobody finished ends with its stage, so the colleague loses access to the customer."""
+    from .access import run_is_over
+
+    open_legs = BookingLegAssignment.active.filter(
+        booking=booking,
+        status__in=(BookingLegAssignment.Status.PENDING, BookingLegAssignment.Status.ACTIVE),
+    ).select_related("assigned_user")
+    for assignment in open_legs:
+        if not run_is_over(assignment, booking):
+            continue
+        assignment.status = BookingLegAssignment.Status.CANCELLED
+        assignment.save(update_fields=["status", "updated_at"])
+        notify_user(
+            assignment.assigned_user,
+            title="Run no longer needed",
+            body=f"{booking.booking_number}: {assignment.get_leg_display()} is already done.",
+            data={"booking_id": booking.id, "leg": assignment.leg, "screen": "runs"},
+        )
 
 
 def maybe_complete_leg_assignment(booking: Booking, new_status: str, user) -> None:

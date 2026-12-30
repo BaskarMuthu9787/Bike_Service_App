@@ -18,6 +18,23 @@ RETURN_OUTBOUND_TRANSITIONS = {
 }
 
 
+# While the booking is in one of these, a colleague can still be on that run.
+RUN_STATUSES = {
+    BookingLegAssignment.Leg.PICKUP_INBOUND: frozenset(PICKUP_INBOUND_TRANSITIONS),
+    BookingLegAssignment.Leg.RETURN_OUTBOUND: frozenset(
+        {
+            Booking.Status.PAID,
+            Booking.Status.RETURN_FROM_WORKSHOP,
+            Booking.Status.RETURN_ON_THE_WAY,
+        }
+    ),
+}
+
+
+def run_is_over(assignment: BookingLegAssignment, booking: Booking) -> bool:
+    return booking.status not in RUN_STATUSES[assignment.leg]
+
+
 def is_booking_owner(user, booking: Booking) -> bool:
     if not booking.mechanic_id:
         return False

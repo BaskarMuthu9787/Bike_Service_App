@@ -16,6 +16,7 @@ from .models import (
     EstimateLineItem,
     HandoverRecord,
 )
+from .access import run_is_over
 from .services import BookingService, inspection_fee_amount
 
 
@@ -60,9 +61,20 @@ class StatusHistorySerializer(serializers.ModelSerializer):
         fields = ("from_status", "to_status", "note", "created_at", "changed_by")
 
 
+def leg_payout_for_viewer(serializer, assignment) -> str | None:
+    """Staff pay is between the workshop and its colleague; customers do not see it."""
+    from .leg_assignments import expected_payout
+
+    user = getattr(serializer.context.get("request"), "user", None)
+    if not user or getattr(user, "role", "") == "customer":
+        return None
+    return str(expected_payout(assignment))
+
+
 class BookingLegAssignmentSerializer(serializers.ModelSerializer):
     assigned_user_name = serializers.SerializerMethodField()
     leg_label = serializers.CharField(source="get_leg_display", read_only=True)
+    expected_payout = serializers.SerializerMethodField()
 
     class Meta:
         model = BookingLegAssignment
@@ -74,10 +86,14 @@ class BookingLegAssignmentSerializer(serializers.ModelSerializer):
             "assigned_user",
             "assigned_user_name",
             "completed_at",
+            "expected_payout",
             "payout_amount",
             "payout_paid_at",
             "created_at",
         )
+
+    def get_expected_payout(self, obj):
+        return leg_payout_for_viewer(self, obj)
 
     def get_assigned_user_name(self, obj):
         u = obj.assigned_user
@@ -98,6 +114,7 @@ class ColleagueLegHistorySerializer(serializers.ModelSerializer):
     booking_id = serializers.IntegerField(read_only=True)
     booking_number = serializers.CharField(source="booking.booking_number", read_only=True)
     leg_label = serializers.CharField(source="get_leg_display", read_only=True)
+    expected_payout = serializers.SerializerMethodField()
 
     class Meta:
         model = BookingLegAssignment
@@ -108,11 +125,15 @@ class ColleagueLegHistorySerializer(serializers.ModelSerializer):
             "leg",
             "leg_label",
             "status",
+            "expected_payout",
             "payout_amount",
             "payout_paid_at",
             "completed_at",
             "created_at",
         )
+
+    def get_expected_payout(self, obj):
+        return leg_payout_for_viewer(self, obj)
 
 
 class ConfirmLegPayoutSerializer(serializers.Serializer):
@@ -369,7 +390,9 @@ class BookingSerializer(serializers.ModelSerializer):
         statuses = {
             leg.status
             for leg in obj.leg_assignments.all()
-            if leg.assigned_user_id == user.id and not leg.is_deleted
+            if leg.assigned_user_id == user.id
+            and not leg.is_deleted
+            and not run_is_over(leg, obj)
         }
         for status in (BookingLegAssignment.Status.ACTIVE, BookingLegAssignment.Status.PENDING):
             if status in statuses:
@@ -508,7 +531,7 @@ class BookingCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Mechanic not found") from exc
         if profile.approval_status != "approved":
             raise serializers.ValidationError("Mechanic is not approved")
-        if not profile.is_online:
+        if not profile.is_available:
             raise serializers.ValidationError("Mechanic is offline")
         return profile
 

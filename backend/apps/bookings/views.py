@@ -50,7 +50,7 @@ from .serializers import (
 )
 from .logistics import preview_booking_price
 from .media_limits import validate_booking_media_files
-from .services import BookingService
+from .services import BookingService, cancellation_quote
 
 
 class BookingViewSet(viewsets.ModelViewSet):
@@ -201,6 +201,10 @@ class BookingViewSet(viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(BookingSerializer(booking).data)
+
+    @action(detail=True, methods=["get"], url_path="cancel-quote")
+    def cancel_quote(self, request, pk=None):
+        return Response(cancellation_quote(self.get_object(), request.user))
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):

@@ -9,7 +9,6 @@ import {
   useUpdateBookingStatusMutation,
   useAcceptBookingMutation,
   useRejectBookingMutation,
-  useCancelBookingMutation,
   useCompleteCancelReturnMutation,
   useStartReturnTripMutation,
   useGetMechanicMeQuery,
@@ -68,7 +67,10 @@ import { canRebookBooking, rebookPath } from "../../lib/rebook";
 import {
   canCustomerCancelBooking,
   canMechanicCancelBooking,
+  canPayAdvance,
+  owesCancellationCharge,
 } from "../../lib/cancelBooking";
+import CancelBookingPanel from "../../components/CancelBookingPanel";
 import BillChangeCard from "../../components/BillChangeCard";
 import HandoverPanel from "../../components/HandoverPanel";
 import HandoverSummary from "../../components/HandoverSummary";
@@ -146,7 +148,6 @@ export default function BookingDetailPage() {
   const [updateStatus, { isLoading: updating }] = useUpdateBookingStatusMutation();
   const [acceptBooking, { isLoading: accepting }] = useAcceptBookingMutation();
   const [rejectBooking, { isLoading: rejecting }] = useRejectBookingMutation();
-  const [cancelBooking, { isLoading: cancelling }] = useCancelBookingMutation();
   const [completeCancelReturn, { isLoading: completingCancelReturn }] =
     useCompleteCancelReturnMutation();
   const [startReturnTrip, { isLoading: startingReturn }] = useStartReturnTripMutation();
@@ -169,8 +170,6 @@ export default function BookingDetailPage() {
   const [acceptConfirm, setAcceptConfirm] = useState(false);
   const [rejectConfirm, setRejectConfirm] = useState(false);
   const [rejectReason, setRejectReason] = useState("Not available for this job");
-  const [cancelConfirm, setCancelConfirm] = useState(false);
-  const [cancelReason, setCancelReason] = useState("");
   const [createReview] = useCreateReviewMutation();
   const [confirmUpi, { isLoading: confirmingUpi }] = useConfirmUpiPaymentMutation();
   const { data: pendingFinal } = usePendingUpiPaymentQuery(
@@ -1010,6 +1009,7 @@ export default function BookingDetailPage() {
                   <p className="text-xs m-0">
                     Pickup: <strong>{pickupAssignee.assigned_user_name}</strong> (
                     {pickupAssignee.status === "pending" ? "awaiting accept" : pickupAssignee.status})
+                    {pickupAssignee.expected_payout ? ` · you pay ₹${pickupAssignee.expected_payout}` : ""}
                   </p>
                 )}
                 {colleagueActiveReturn && (
@@ -1096,6 +1096,7 @@ export default function BookingDetailPage() {
                   <p className="text-xs m-0">
                     Return: <strong>{returnAssignee.assigned_user_name}</strong> (
                     {returnAssignee.status === "pending" ? "awaiting accept" : returnAssignee.status})
+                    {returnAssignee.expected_payout ? ` · you pay ₹${returnAssignee.expected_payout}` : ""}
                   </p>
                 )}
                 {booking.leg_assignments
@@ -1162,7 +1163,15 @@ export default function BookingDetailPage() {
               payBlocked && (
                 <p className="text-sm text-amber-800 dark:text-amber-200 w-full">{payBlocked}</p>
               )}
-            {user?.role === "customer" && status === "requested" && (
+            {user?.role === "customer" && owesCancellationCharge(booking) && (
+              <UpiPaymentPanel
+                bookingId={booking.id}
+                purpose="final"
+                amountLabel={`cancellation charge ₹${booking.amount_due}`}
+                onPaid={refetch}
+              />
+            )}
+            {user?.role === "customer" && canPayAdvance(booking, status) && (
               <UpiPaymentPanel
                 bookingId={booking.id}
                 purpose="advance"
@@ -1173,46 +1182,11 @@ export default function BookingDetailPage() {
             {((user?.role === "customer" && canCustomerCancelBooking(status)) ||
               (isBookingOwner && canMechanicCancelBooking(status))) &&
               !booking.cancellation_return_pending && (
-                <>
-                  {cancelConfirm ? (
-                    <>
-                      <input
-                        className="ui-field text-sm"
-                        value={cancelReason}
-                        onChange={(e) => setCancelReason(e.target.value)}
-                        placeholder="Cancel reason"
-                      />
-                      <Button
-                        type="button"
-                        disabled={cancelling}
-                        onClick={async () => {
-                          try {
-                            await cancelBooking({ id: booking.id, reason: cancelReason }).unwrap();
-                            enqueueSnackbar("Booking cancelled", { variant: "success" });
-                            setCancelConfirm(false);
-                            refetch();
-                          } catch (e: unknown) {
-                            const detail = (e as { data?: { detail?: string } })?.data?.detail;
-                            enqueueSnackbar(detail || "Cancel failed", { variant: "error" });
-                          }
-                        }}
-                      >
-                        {cancelling ? "Cancelling…" : "Confirm cancel"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => setCancelConfirm(false)}
-                      >
-                        Keep booking
-                      </Button>
-                    </>
-                  ) : (
-                    <Button type="button" variant="secondary" onClick={() => setCancelConfirm(true)}>
-                      Cancel booking
-                    </Button>
-                  )}
-                </>
+                <CancelBookingPanel
+                  booking={booking}
+                  isCustomer={user?.role === "customer"}
+                  onCancelled={refetch}
+                />
               )}
             {isBookingOwner &&
               booking.cancellation_return_pending &&
