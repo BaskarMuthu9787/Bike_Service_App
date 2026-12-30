@@ -553,6 +553,7 @@ export const api = createApi({
     }),
     updateLocation: builder.mutation({
       query: (body) => ({ url: "/mechanics/location/", method: "POST", body }),
+      invalidatesTags: ["Mechanic"],
     }),
     createPaymentOrder: builder.mutation({
       query: (body) => ({ url: "/payments/create-order/", method: "POST", body }),
