@@ -96,12 +96,11 @@ export default function NewBookingPage() {
   const lat = Number(watch("latitude"));
   const lng = Number(watch("longitude"));
   const serviceMode = watch("service_mode") as BookingServiceMode;
-  const { data: nearby = [] } = useNearbyMechanicsQuery({
-    lat,
-    lng,
-    service_mode: serviceMode,
-    vertical,
-  });
+  // Mechanics come online and leave while the customer is filling this in.
+  const { data: nearby = [] } = useNearbyMechanicsQuery(
+    { lat, lng, service_mode: serviceMode, vertical },
+    { pollingInterval: 15000, refetchOnMountOrArgChange: true },
+  );
   const fromBookingId = Number(searchParams.get("from_booking"));
   const { data: previousBooking } = useGetBookingQuery(fromBookingId, {
     skip: !Number.isFinite(fromBookingId) || fromBookingId <= 0,
