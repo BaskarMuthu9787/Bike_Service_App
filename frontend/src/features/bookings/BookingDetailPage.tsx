@@ -6,7 +6,6 @@ import {
   useConfirmUpiPaymentMutation,
   usePendingUpiPaymentQuery,
   useGetBookingQuery,
-  useSubmitEstimateMutation,
   useUpdateBookingStatusMutation,
   useAcceptBookingMutation,
   useRejectBookingMutation,
@@ -74,6 +73,11 @@ import BillChangeCard from "../../components/BillChangeCard";
 import HandoverPanel from "../../components/HandoverPanel";
 import HandoverSummary from "../../components/HandoverSummary";
 import RefundCard from "../../components/RefundCard";
+import BookingUnavailable from "../../components/BookingUnavailable";
+import FinalBillForm from "../../components/FinalBillForm";
+import { bookingGone } from "../../lib/apiError";
+import { colleagueLeg } from "../../lib/colleagueLegSteps";
+import { paidLabel } from "../../lib/finalBill";
 import FinalBillBreakdown from "../../components/FinalBillBreakdown";
 import OwnerBillEditor from "../../components/OwnerBillEditor";
 import PostPaymentReturnPlan from "../../components/PostPaymentReturnPlan";
@@ -131,7 +135,7 @@ export default function BookingDetailPage() {
   const dispatch = useAppDispatch();
   const user = useAppSelector((s) => s.auth.user);
   const token = useAppSelector((s) => s.auth.access);
-  const { data: booking, isLoading, refetch } = useGetBookingQuery(bookingId);
+  const { data: booking, isLoading, error, refetch } = useGetBookingQuery(bookingId);
   const hasPartLines = Boolean(
     booking?.estimate_items?.some((i) => i.item_type === "part"),
   );
@@ -149,12 +153,12 @@ export default function BookingDetailPage() {
   const { data: mechanicProfile } = useGetMechanicMeQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
-  const { data: workshopCtx } = useGetWorkshopContextQuery(undefined, {
+  const { data: workshopCtx, isLoading: loadingWorkshop } = useGetWorkshopContextQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
   const isWorkshopColleague = workshopCtx?.workshop_role === "colleague";
   const { data: workshopTeam = [] } = useGetWorkshopTeamQuery(undefined, {
-    skip: user?.role !== "mechanic" || isWorkshopColleague,
+    skip: user?.role !== "mechanic" || loadingWorkshop || isWorkshopColleague,
   });
   const [assignLeg, { isLoading: assigningLeg }] = useAssignBookingLegMutation();
   const [respondLeg, { isLoading: respondingLeg }] = useRespondBookingLegMutation();
@@ -167,12 +171,11 @@ export default function BookingDetailPage() {
   const [rejectReason, setRejectReason] = useState("Not available for this job");
   const [cancelConfirm, setCancelConfirm] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
-  const [submitEstimate, { isLoading: estimating }] = useSubmitEstimateMutation();
   const [createReview] = useCreateReviewMutation();
   const [confirmUpi, { isLoading: confirmingUpi }] = useConfirmUpiPaymentMutation();
   const { data: pendingFinal } = usePendingUpiPaymentQuery(
     { booking_id: bookingId, purpose: "final" },
-    { skip: !bookingId },
+    { skip: !bookingId || loadingWorkshop || isWorkshopColleague },
   );
   const [liveStatus, setLiveStatus] = useState<string | null>(null);
   const [liveTripShareUrl, setLiveTripShareUrl] = useState<string | null>(null);
@@ -180,9 +183,6 @@ export default function BookingDetailPage() {
   const [reviewComment, setReviewComment] = useState("");
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
-  const [estLabour, setEstLabour] = useState("499");
-  const [estPart, setEstPart] = useState("350");
-  const [estPartName, setEstPartName] = useState("Engine oil");
   const { enqueueSnackbar } = useSnackbar();
 
   useEffect(() => {
@@ -255,14 +255,13 @@ export default function BookingDetailPage() {
     return jobTimelineIndex(status, booking, displayTimeline);
   }, [status, booking, displayTimeline]);
 
-  if (isLoading || !booking || !status) return <LoadingState label="Loading booking" />;
+  if (bookingGone(error)) return <BookingUnavailable />;
+  if (isLoading || loadingWorkshop || !booking || !status) {
+    return <LoadingState label="Loading booking" />;
+  }
 
   const myColleagueLeg =
-    isWorkshopColleague && user?.id
-      ? booking.leg_assignments?.find(
-          (a) => a.assigned_user === user.id && a.status !== "cancelled",
-        )
-      : undefined;
+    isWorkshopColleague && user?.id ? colleagueLeg(booking.leg_assignments, user.id) : undefined;
 
   if (isWorkshopColleague) {
     if (!myColleagueLeg) {
@@ -379,32 +378,6 @@ export default function BookingDetailPage() {
     } catch (e: unknown) {
       const detail = (e as { data?: { detail?: string } })?.data?.detail;
       enqueueSnackbar(detail || "Accept failed", { variant: "error" });
-    }
-  };
-
-  const addEstimate = async () => {
-    try {
-      await submitEstimate({
-        id: booking.id,
-        items: [
-          {
-            item_type: "labour",
-            description: "Labour charges",
-            quantity: 1,
-            unit_price: Number(estLabour) || 0,
-          },
-          {
-            item_type: "part",
-            description: estPartName || "Parts",
-            quantity: 1,
-            unit_price: Number(estPart) || 0,
-          },
-        ],
-      }).unwrap();
-      enqueueSnackbar("Estimate sent", { variant: "success" });
-      refetch();
-    } catch {
-      enqueueSnackbar("Could not submit estimate", { variant: "error" });
     }
   };
 
@@ -635,7 +608,7 @@ export default function BookingDetailPage() {
                 : []),
               { label: "Total", value: `₹${booking.total_amount}` },
               { label: "Due", value: `₹${booking.amount_due}` },
-              { label: "Advance paid", value: `₹${booking.advance_paid}` },
+              { label: paidLabel(booking), value: `₹${booking.advance_paid}` },
             ]}
           />
         </Card>
@@ -654,7 +627,9 @@ export default function BookingDetailPage() {
 
         {isBookingOwner && <MechanicReturnPlanSummary booking={booking} />}
 
-        {isBookingOwner && <OwnerBillEditor booking={booking} onSaved={refetch} />}
+        {isBookingOwner && status !== "repair_finished" && (
+          <OwnerBillEditor booking={booking} onSaved={refetch} />
+        )}
 
         {(user?.role === "customer" || isBookingOwner) && (
           <PostPaymentReturnPlan
@@ -1428,51 +1403,13 @@ export default function BookingDetailPage() {
           </div>
 
           {isBookingOwner && status === "repair_finished" && (
-              <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-[var(--color-border)]">
-                <Field
-                  label="Labour ₹"
-                  type="number"
-                  value={estLabour}
-                  onChange={(e) => setEstLabour(e.target.value)}
-                />
-                <Field
-                  label="Part name"
-                  value={estPartName}
-                  onChange={(e) => setEstPartName(e.target.value)}
-                />
-                <Field
-                  label="Part ₹"
-                  type="number"
-                  value={estPart}
-                  onChange={(e) => setEstPart(e.target.value)}
-                />
-                <div className="sm:col-span-3 flex flex-wrap gap-2">
-                  <Button type="button" disabled={estimating} onClick={addEstimate}>
-                    {estimating ? "Sending…" : "Submit final estimate"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={estimating}
-                    onClick={async () => {
-                      try {
-                        await submitEstimate({ id: booking.id, items: [] }).unwrap();
-                        enqueueSnackbar("Bill sent from approved repairs", { variant: "success" });
-                        refetch();
-                      } catch (e: unknown) {
-                        const detail = (e as { data?: { detail?: string } })?.data?.detail;
-                        enqueueSnackbar(detail || "Could not submit estimate", { variant: "error" });
-                      }
-                    }}
-                  >
-                    Bill from approved list only
-                  </Button>
-                </div>
-              </div>
-            )}
+            <div className="pt-2 border-t border-[var(--color-border)]">
+              <FinalBillForm booking={booking} onSent={refetch} />
+            </div>
+          )}
         </Card>
 
-        {user?.role === "customer" && ["paid", "closed", "completed"].includes(status) && (
+        {user?.role === "customer" && ["return_delivered", "closed"].includes(status) && (
           <Card className="p-4 space-y-3">
             <h3 className="font-semibold">Rate & review</h3>
             {reviewSubmitted ? (

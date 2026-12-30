@@ -84,7 +84,7 @@ export function activeBillingJourneyStep(
 export function billEditPhaseMessage(phase: BillEditPhase): string {
   switch (phase) {
     case "before_send":
-      return "You can edit amounts before sending the estimate. Use Submit estimate when ready, or adjust lines below.";
+      return "The bill starts from the work the customer approved. Add extra work only if needed, then send it.";
     case "after_send":
       return "Bill sent to customer — you can still adjust amounts until they pay. If you raise the bill or add an item, the customer must accept it again before paying.";
     default:

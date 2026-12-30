@@ -1,5 +1,5 @@
 import type { Booking } from "../types";
-import { buildFinalBillSections, canPayFinal } from "../lib/finalBill";
+import { buildFinalBillSections, paidLabel, canPayFinal } from "../lib/finalBill";
 import { DROP_MODE_LABELS, type DropMode } from "../types";
 import { Card } from "./ui";
 
@@ -106,7 +106,7 @@ export default function FinalBillBreakdown({ booking, showReturnReminder = true 
         )}
         <TotalsRow label="Grand total" value={bill.total} strong />
         {bill.advance > 0 && (
-          <TotalsRow label="Advance already paid" value={-bill.advance} className="text-muted" />
+          <TotalsRow label={paidLabel(booking)} value={-bill.advance} className="text-muted" />
         )}
         <TotalsRow
           label="Amount due now"
@@ -119,7 +119,7 @@ export default function FinalBillBreakdown({ booking, showReturnReminder = true 
       {!payReady && (
         <p className="text-xs font-semibold text-amber-800 dark:text-amber-200 m-0">
           {booking.bill_change_pending
-            ? "Final payment is blocked until the customer accepts the changed bill."
+            ? "Final payment is blocked until the customer accepts this bill."
             : "Final payment is blocked until return delivery type is saved."}
         </p>
       )}

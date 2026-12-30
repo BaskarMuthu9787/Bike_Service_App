@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminDashboard, { AdminMechanicsPage } from "../features/admin/AdminDashboard";
 import AuthPage from "../features/auth/AuthPage";
@@ -67,18 +67,17 @@ describe("app pages", () => {
     expect(await screen.findByText("Parts nearby")).toBeInTheDocument();
   });
 
-  it("renders booking detail, billing, and work approval shells", async () => {
-    renderPage(<BookingDetailPage />, { role: "customer", path: "/bookings/1", route: "/bookings/:id" });
-    await waitFor(() => {
-      expect(screen.getByRole("status")).toBeInTheDocument();
-    });
-    renderPage(<BookingBillingPage />, { role: "customer", path: "/bookings/1/billing", route: "/bookings/:id/billing" });
-    renderPage(<BookingWorkApprovalPage />, {
-      role: "customer",
-      path: "/bookings/1/work-approval",
-      route: "/bookings/:id/work-approval",
-    });
-    expect(await screen.findByText("Loading repair approval")).toBeInTheDocument();
+  it("says so when a booking is not open to this person, instead of loading for ever", async () => {
+    const pages = [
+      [<BookingDetailPage key="1" />, "/bookings/1", "/bookings/:id"],
+      [<BookingBillingPage key="2" />, "/bookings/1/billing", "/bookings/:id/billing"],
+      [<BookingWorkApprovalPage key="3" />, "/bookings/1/work-approval", "/bookings/:id/work-approval"],
+    ] as const;
+    for (const [page, path, route] of pages) {
+      const { unmount } = renderPage(page, { role: "customer", path, route });
+      expect(await screen.findByText("This booking is not open to you")).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("renders mechanic console, nearby requests, and team pages", async () => {

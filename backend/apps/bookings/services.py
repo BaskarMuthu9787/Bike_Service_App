@@ -136,6 +136,17 @@ def bill_item_keys(booking: Booking) -> list[str]:
     )
 
 
+def bill_total(booking: Booking, work: Decimal) -> tuple[Decimal, Decimal, Decimal]:
+    """(GST, platform fee, total) for this much work plus the booking's own trip fees."""
+    subtotal = work
+    if booking.service_mode == Booking.ServiceMode.PICKUP:
+        subtotal += Decimal(booking.pickup_fee or 0) + Decimal(booking.drop_fee or 0)
+    cent = Decimal("0.01")
+    gst = (subtotal * Decimal(str(settings.GST_PERCENT)) / Decimal("100")).quantize(cent)
+    fee = (subtotal * Decimal(str(settings.PLATFORM_FEE_PERCENT)) / Decimal("100")).quantize(cent)
+    return gst, fee, max(subtotal + gst + fee - booking.discount_amount, Decimal("0"))
+
+
 def remember_accepted_bill(booking: Booking) -> None:
     booking.accepted_bill = {
         "total": str(booking.total_amount),
@@ -283,18 +294,12 @@ class BookingService:
             (i.total_price for i in booking.estimate_items.filter(item_type="other", is_deleted=False)),
             Decimal("0"),
         )
-        logistics = Decimal("0")
-        if booking.service_mode == Booking.ServiceMode.PICKUP:
-            logistics = Decimal(booking.pickup_fee or 0) + Decimal(booking.drop_fee or 0)
-        subtotal = labour + parts + other + logistics
-        gst = (subtotal * Decimal(str(settings.GST_PERCENT)) / Decimal("100")).quantize(Decimal("0.01"))
-        fee = (subtotal * Decimal(str(settings.PLATFORM_FEE_PERCENT)) / Decimal("100")).quantize(Decimal("0.01"))
-        total = subtotal + gst + fee - booking.discount_amount
+        gst, fee, total = bill_total(booking, labour + parts + other)
         booking.labour_amount = labour
         booking.parts_amount = parts
         booking.gst_amount = gst
         booking.platform_fee = fee
-        booking.total_amount = max(total, Decimal("0"))
+        booking.total_amount = total
         booking.save(
             update_fields=[
                 "labour_amount",
@@ -1175,7 +1180,7 @@ class BookingService:
             if booking.accepted_bill:
                 # A bill was already sent once and pulled back: compare the new one with it.
                 BookingService._after_sent_bill_edit(booking, user, previous_total)
-            else:
+            elif not BookingService._ask_if_above_approved(booking, user, approved):
                 remember_accepted_bill(booking)
         elif bill_already_sent:
             BookingService._after_sent_bill_edit(booking, user, previous_total)
@@ -1234,6 +1239,45 @@ class BookingService:
         if bill_already_sent:
             BookingService._after_sent_bill_edit(booking, user, previous_total)
         return booking
+
+    @staticmethod
+    def _ask_if_above_approved(booking: Booking, user, approved) -> bool:
+        """A first bill above the repairs the customer approved needs their yes before payment."""
+        from apps.notifications.services import notify_user
+
+        work = sum((option.line_total for option in approved), Decimal("0"))
+        approved_total = bill_total(booking, work)[2]
+        if booking.total_amount <= approved_total:
+            return False
+        booking.accepted_bill = {"total": str(approved_total)}
+        booking.bill_change_pending = True
+        booking.save(update_fields=["accepted_bill", "bill_change_pending", "updated_at"])
+        BookingStatusHistory.objects.create(
+            booking=booking,
+            from_status=booking.status,
+            to_status=booking.status,
+            changed_by=user,
+            note=(
+                f"Bill ₹{booking.total_amount} is above the approved ₹{approved_total} "
+                "— waiting for customer approval"
+            ),
+        )
+        BookingService.broadcast_status(booking)
+        notify_user(
+            booking.customer,
+            title="Bill is higher than you approved",
+            body=(
+                f"{booking.booking_number}: the bill is ₹{booking.total_amount}; the repairs you "
+                f"approved come to ₹{approved_total}. Review and accept it before paying."
+            ),
+            data={
+                "booking_id": booking.id,
+                "booking_number": booking.booking_number,
+                "event": "bill_changed",
+                "screen": "billing",
+            },
+        )
+        return True
 
     @staticmethod
     def _after_sent_bill_edit(booking: Booking, user, previous_total: Decimal) -> None:

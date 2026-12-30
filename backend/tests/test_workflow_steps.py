@@ -105,6 +105,8 @@ def billed(booking, mechanic_user, customer):
     approve_repairs_and_finish(mechanic_user, customer, booking)
     sent = post(mechanic_user, f"bookings/{booking.id}/estimate/", {"items": [labour(1000)]})
     assert sent.status_code == 200, sent.data
+    # ₹1,000 is above the ₹650 of approved repairs, so the customer accepts it first.
+    assert post(customer, f"bookings/{booking.id}/approve-bill/").status_code == 200
     booking.refresh_from_db()
     assert booking.total_amount == Decimal("1230.00")
     return booking
@@ -319,7 +321,7 @@ def test_step5_customers_own_return_choice_is_not_a_raise(pickup, customer, mech
     for status in PICKUP_TO_WORKSHOP:
         set_status(client, pickup.id, status)
     approve_repairs_and_finish(mechanic_user, customer, pickup)
-    post(mechanic_user, f"bookings/{pickup.id}/estimate/", {"items": [labour(1000)]})
+    post(mechanic_user, f"bookings/{pickup.id}/estimate/", {"items": [labour(600)]})
     post(customer, f"bookings/{pickup.id}/return-preference/", {"drop_mode": "return_to_pickup"})
     lowered = post(
         mechanic_user, f"bookings/{pickup.id}/adjust-bill/", {"discount_amount": "5"}
@@ -667,7 +669,8 @@ def test_step9_every_alert_names_the_screen_to_act_on(
         (admin_user.id, "dispute_opened"): "disputes",
     }
     for (user_id, event), screen in expected.items():
-        note = Notification.objects.get(user_id=user_id, data__event=event)
+        note = Notification.objects.filter(user_id=user_id, data__event=event).first()
+        assert note
         assert note.data["screen"] == screen
         assert note.data["booking_id"] == billed.id
 

@@ -152,11 +152,17 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
   };
 }
 
+/** Before the final payment the money received is an advance; afterwards it is the whole payment. */
+export function paidLabel(booking: Booking): string {
+  const paidInFull = Boolean(booking.paid_at) && n(booking.amount_due) <= 0;
+  return paidInFull ? "Total paid" : "Advance paid";
+}
+
 /** Why the final payment is locked, or null when the customer can pay. */
 export function payBlockReason(booking: Booking): string | null {
   const serviceMode = booking.service_mode || (booking.requires_pickup ? "pickup" : "workshop_visit");
   if (booking.bill_change_pending) {
-    return "The bill changed. Accept the new bill above to unlock payment.";
+    return "This bill needs your approval. Accept it above to unlock payment.";
   }
   if (serviceMode === "pickup" && !booking.drop_mode) {
     return "Save your return delivery choice above to unlock final payment (its fee is added to your total).";

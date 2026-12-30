@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSnackbar } from "notistack";
 import {
@@ -6,18 +5,20 @@ import {
   useGetBookingQuery,
   useGetMechanicMeQuery,
   usePendingUpiPaymentQuery,
-  useSubmitEstimateMutation,
 } from "../app/api";
 import { useAppSelector } from "../hooks/redux";
+import BookingUnavailable from "./BookingUnavailable";
+import { bookingGone } from "../lib/apiError";
 import StatusBadge from "./StatusBadge";
 import BookingReturnPreference from "./BookingReturnPreference";
 import UpiPaymentPanel from "./UpiPaymentPanel";
+import FinalBillForm from "./FinalBillForm";
 import FinalBillBreakdown from "./FinalBillBreakdown";
 import OwnerBillEditor from "./OwnerBillEditor";
 import PostPaymentReturnPlan from "./PostPaymentReturnPlan";
 import BillingJourneyBanner from "./BillingJourneyBanner";
 import MechanicReturnPlanSummary from "./MechanicReturnPlanSummary";
-import { Button, ButtonLink, Card, Field, LoadingState, PageHeader } from "./ui";
+import { Button, ButtonLink, Card, LoadingState, PageHeader } from "./ui";
 import {
   SERVICE_MODE_LABELS,
   STATUS_LABELS,
@@ -37,7 +38,7 @@ const PRE_PAY_STATUSES = ["waiting_approval", "completed", "payment_pending"];
 
 export default function BookingBillingPanel({ bookingId, standalone }: Props) {
   const user = useAppSelector((s) => s.auth.user);
-  const { data: booking, isLoading, refetch } = useGetBookingQuery(bookingId);
+  const { data: booking, isLoading, error, refetch } = useGetBookingQuery(bookingId);
   const { data: mechanicProfile } = useGetMechanicMeQuery(undefined, {
     skip: user?.role !== "mechanic",
   });
@@ -50,12 +51,9 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
     { skip: !bookingId },
   );
   const [confirmUpi, { isLoading: confirmingUpi }] = useConfirmUpiPaymentMutation();
-  const [submitEstimate, { isLoading: estimating }] = useSubmitEstimateMutation();
-  const [estLabour, setEstLabour] = useState("499");
-  const [estPart, setEstPart] = useState("350");
-  const [estPartName, setEstPartName] = useState("Engine oil");
   const { enqueueSnackbar } = useSnackbar();
 
+  if (bookingGone(error)) return <BookingUnavailable />;
   if (isLoading || !booking) return <LoadingState label="Loading billing" />;
 
   const status = booking.status as BookingStatus;
@@ -72,6 +70,11 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
     serviceMode === "pickup" && user?.role === "customer" && PRE_PAY_STATUSES.includes(status);
   const showBreakdown = PRE_PAY_STATUSES.includes(status) || status === "paid";
   const payBlocked = payBlockReason(booking);
+  const showPayment =
+    (isBookingOwner || user?.role === "customer") &&
+    (PRE_PAY_STATUSES.includes(status) ||
+      Boolean(pendingAdvance?.payment || pendingFinal?.payment) ||
+      (user?.role === "customer" && status === "requested"));
 
   const confirmPending = async (paymentId: number, label: string) => {
     try {
@@ -81,32 +84,6 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
     } catch (e: unknown) {
       const detail = (e as { data?: { detail?: string } })?.data?.detail;
       enqueueSnackbar(detail || "Could not confirm", { variant: "error" });
-    }
-  };
-
-  const addEstimate = async () => {
-    try {
-      await submitEstimate({
-        id: booking.id,
-        items: [
-          {
-            item_type: "labour",
-            description: "Labour charges",
-            quantity: 1,
-            unit_price: Number(estLabour) || 0,
-          },
-          {
-            item_type: "part",
-            description: estPartName || "Parts",
-            quantity: 1,
-            unit_price: Number(estPart) || 0,
-          },
-        ],
-      }).unwrap();
-      enqueueSnackbar("Estimate sent", { variant: "success" });
-      refetch();
-    } catch {
-      enqueueSnackbar("Could not submit estimate", { variant: "error" });
     }
   };
 
@@ -165,14 +142,16 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
 
       {showBreakdown && <FinalBillBreakdown booking={booking} />}
 
-      {isBookingOwner && <OwnerBillEditor booking={booking} onSaved={refetch} />}
+      {isBookingOwner && status !== "repair_finished" && (
+        <OwnerBillEditor booking={booking} onSaved={refetch} />
+      )}
 
       {user?.role === "customer" && (
         <PostPaymentReturnPlan booking={booking} role="customer" />
       )}
       {isBookingOwner && <PostPaymentReturnPlan booking={booking} role="mechanic" />}
 
-      {(isBookingOwner || user?.role === "customer") && (
+      {showPayment && (
         <Card className="p-4 space-y-3">
           <h3 className="font-semibold text-sm m-0">Payment</h3>
           {pendingAdvance?.payment && (
@@ -240,66 +219,27 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
         </Card>
       )}
 
-      <Card className="p-4 space-y-3">
-        <h3 className="font-semibold text-sm m-0">Mechanic — send estimate</h3>
-        {isBookingOwner && mechanicNeedsRepairProposal(booking) && (
-          <p className="text-sm text-muted m-0">
-            Complete{" "}
-            <ButtonLink to={`/bookings/${booking.id}/work-approval`} className="inline text-sm">
-              repair approval
-            </ButtonLink>{" "}
-            before sending the final estimate.
-          </p>
-        )}
-        {isBookingOwner && status === "in_service" && hasApprovedRepairs(booking) && (
-          <p className="text-sm m-0">
-            Finish the approved jobs on the booking, then use <strong>Mark repair finished</strong>{" "}
-            before sending this estimate.
-          </p>
-        )}
-        {isBookingOwner && status === "repair_finished" && (
-          <div className="grid sm:grid-cols-3 gap-3">
-            <Field
-              label="Labour ₹"
-              type="number"
-              value={estLabour}
-              onChange={(e) => setEstLabour(e.target.value)}
-            />
-            <Field
-              label="Part name"
-              value={estPartName}
-              onChange={(e) => setEstPartName(e.target.value)}
-            />
-            <Field
-              label="Part ₹"
-              type="number"
-              value={estPart}
-              onChange={(e) => setEstPart(e.target.value)}
-            />
-            <div className="sm:col-span-3 flex flex-wrap gap-2">
-              <Button type="button" disabled={estimating} onClick={addEstimate}>
-                {estimating ? "Sending…" : "Submit final estimate"}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={estimating}
-                onClick={async () => {
-                  try {
-                    await submitEstimate({ id: booking.id, items: [] }).unwrap();
-                    enqueueSnackbar("Bill sent from approved repairs", { variant: "success" });
-                    refetch();
-                  } catch {
-                    enqueueSnackbar("Could not submit estimate", { variant: "error" });
-                  }
-                }}
-              >
-                Bill from approved list only
-              </Button>
-            </div>
-          </div>
-        )}
-      </Card>
+      {isBookingOwner && ["in_service", "repair_finished"].includes(status) && (
+        <Card className="p-4 space-y-3">
+          <h3 className="font-semibold text-sm m-0">Send the final bill</h3>
+          {mechanicNeedsRepairProposal(booking) && (
+            <p className="text-sm text-muted m-0">
+              Complete{" "}
+              <ButtonLink to={`/bookings/${booking.id}/work-approval`} className="inline text-sm">
+                repair approval
+              </ButtonLink>{" "}
+              before sending the final estimate.
+            </p>
+          )}
+          {status === "in_service" && hasApprovedRepairs(booking) && (
+            <p className="text-sm m-0">
+              Finish the approved jobs on the booking, then use <strong>Mark repair finished</strong>{" "}
+              before sending this estimate.
+            </p>
+          )}
+          {status === "repair_finished" && <FinalBillForm booking={booking} onSent={refetch} />}
+        </Card>
+      )}
     </div>
   );
 }

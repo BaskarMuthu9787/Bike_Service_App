@@ -148,7 +148,7 @@ describe("step 5: changed bill", () => {
   it("locks payment until the customer accepts", () => {
     const changed = booking({ bill_change_pending: true, drop_mode: "workshop_pickup" });
     expect(canPayFinal(changed)).toBe(false);
-    expect(payBlockReason(changed)).toMatch(/Accept the new bill/);
+    expect(payBlockReason(changed)).toMatch(/needs your approval/);
     expect(activeBillingJourneyStep(changed)).toBe("final_bill");
     expect(canPayFinal({ ...changed, bill_change_pending: false })).toBe(true);
     expect(payBlockReason(booking())).toMatch(/return delivery choice/);
@@ -160,7 +160,7 @@ describe("step 5: changed bill", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     owner.unmount();
     renderPage(<BillChangeCard booking={changed} role="customer" />, { role: "customer" });
-    await userEvent.click(screen.getByRole("button", { name: "Accept new bill (₹1845.00)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Accept bill (₹1845.00)" }));
     await waitFor(() => expect(posted("/bookings/7/approve-bill/")).toBeTruthy());
   });
 });
