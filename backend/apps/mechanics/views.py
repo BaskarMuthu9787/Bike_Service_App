@@ -11,6 +11,7 @@ from .serializers import (
     AvailabilitySerializer,
     LocationUpdateSerializer,
     MechanicProfileSerializer,
+    MechanicPublicSerializer,
     MechanicRegisterSerializer,
     ServiceCategorySerializer,
 )
@@ -93,10 +94,15 @@ class NearbyMechanicsView(APIView):
         service_mode = request.query_params.get("service_mode", "pickup").strip()
         if service_mode not in ("pickup", "workshop_visit"):
             service_mode = "pickup"
-        results = MechanicService.nearby_mechanics(lat, lng, radius, service_mode=service_mode)
+        vertical = request.query_params.get("vertical", "bike").strip()
+        if vertical not in ("bike", "car"):
+            vertical = "bike"
+        results = MechanicService.nearby_mechanics(
+            lat, lng, radius, service_mode=service_mode, vertical=vertical
+        )
         data = []
         for profile, dist in results:
-            payload = MechanicProfileSerializer(profile).data
+            payload = MechanicPublicSerializer(profile).data
             payload["distance_km"] = round(dist, 2)
             data.append(payload)
         return Response(data)

@@ -5,6 +5,11 @@ import { useSnackbar } from "notistack";
 import { useLoginMutation, useRegisterMutation, useRequestOtpMutation, useVerifyOtpMutation } from "../../app/api";
 import { logout, setCredentials } from "./authSlice";
 import { useAppDispatch } from "../../hooks/redux";
+import { customerHome } from "../../lib/verticalPaths";
+import { setVertical } from "../vertical/verticalSlice";
+import type { ServiceVertical } from "../../types";
+import AuthGlassPanel from "./AuthGlassPanel";
+import AuthPhotoFallback, { AuthBackdropGradients } from "./AuthPhotoFallback";
 
 type Mode = "login" | "register" | "otp";
 
@@ -12,8 +17,8 @@ const BIKE_SLIDES = [
   { src: "/images/bikes/royal-enfield.jpg", label: "Royal Enfield" },
   { src: "/images/bikes/ktm-duke.jpg", label: "KTM Duke" },
   { src: "/images/bikes/sport-mt.jpg", label: "Yamaha MT / Sport" },
-  { src: "/images/bikes/adventure.jpg", label: "Adventure Tourer" },
-];
+  { src: "/images/bikes/adventure.jpg", label: "Adventure & car care" },
+] as const;
 
 export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
   const [mode, setMode] = useState<Mode>(initial);
@@ -33,9 +38,19 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
   const { enqueueSnackbar } = useSnackbar();
 
   useEffect(() => {
-    // Clear stale JWT from Edge/localStorage so login is not blocked by an old Bearer token.
     dispatch(logout());
   }, [dispatch]);
+
+  useEffect(() => {
+    const prevHtml = document.documentElement.style.overflow;
+    const prevBody = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.documentElement.style.overflow = prevHtml;
+      document.body.style.overflow = prevBody;
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -54,12 +69,20 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
       .finally(() => window.clearTimeout(timer));
   }, []);
 
-  const goHome = (role: string) => {
+  const goHome = (role: string, user?: { preferred_vertical?: ServiceVertical }) => {
     if (role === "super_admin") navigate("/super-admin");
     else if (role === "admin") navigate("/admin");
     else if (role === "mechanic") navigate("/mechanic");
     else if (role === "shop_owner") navigate("/shop");
-    else navigate("/dashboard");
+    else if (role === "customer") {
+      const pv = user?.preferred_vertical;
+      if (pv === "bike" || pv === "car") {
+        dispatch(setVertical(pv));
+        navigate(customerHome(pv));
+      } else {
+        navigate("/choose-vertical");
+      }
+    } else navigate("/dashboard");
   };
 
   const onLogin = handleSubmit(async (data) => {
@@ -67,7 +90,7 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
       const res = await login({ email: data.email, password: data.password }).unwrap();
       dispatch(setCredentials(res));
       enqueueSnackbar("Welcome back", { variant: "success" });
-      goHome(res.user.role);
+      goHome(res.user.role, res.user);
     } catch (err: unknown) {
       const status =
         err && typeof err === "object" && "status" in err ? (err as { status?: string | number }).status : undefined;
@@ -92,7 +115,17 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
         enqueueSnackbar("Session expired — please sign in again", { variant: "error" });
         return;
       }
-      enqueueSnackbar(detail || "Invalid email or password", { variant: "error" });
+      const emailErr =
+        err &&
+        typeof err === "object" &&
+        "data" in err &&
+        err.data &&
+        typeof err.data === "object" &&
+        "email" in err.data &&
+        Array.isArray((err.data as { email?: string[] }).email)
+          ? (err.data as { email: string[] }).email[0]
+          : "";
+      enqueueSnackbar(detail || emailErr || "Invalid email, phone, or password", { variant: "error" });
     }
   });
 
@@ -101,7 +134,7 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
       const res = await signup(data).unwrap();
       dispatch(setCredentials(res));
       enqueueSnackbar("Account created", { variant: "success" });
-      goHome(res.user.role);
+      goHome(res.user.role, res.user);
     } catch {
       enqueueSnackbar("Registration failed", { variant: "error" });
     }
@@ -127,30 +160,19 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
         first_name: data.first_name || "",
       }).unwrap();
       dispatch(setCredentials(res));
-      goHome(res.user.role);
+      goHome(res.user.role, res.user);
     } catch {
       enqueueSnackbar("Invalid OTP", { variant: "error" });
     }
   });
 
-  return (
-    <div className="relative min-h-screen overflow-hidden bg-black">
-      {BIKE_SLIDES.map((bike, i) => (
-        <div
-          key={bike.src}
-          className="absolute inset-0 transition-opacity duration-[1200ms] ease-in-out"
-          style={{ opacity: i === slide ? 1 : 0, zIndex: i === slide ? 1 : 0 }}
-          aria-hidden={i !== slide}
-        >
-          <img
-            src={bike.src}
-            alt={bike.label}
-            className={`h-full w-full object-cover ${i === slide ? "auth-kenburns" : ""}`}
-          />
-        </div>
-      ))}
+  const panelTitle = mode === "login" ? "Sign in" : mode === "register" ? "Create account" : "Mobile OTP";
 
-      <div className="absolute inset-0 z-[2] bg-gradient-to-r from-black/55 via-black/30 to-black/25 pointer-events-none" />
+  return (
+    <div className="relative h-dvh max-h-dvh min-h-0 overflow-hidden bg-[#050807]">
+      <AuthPhotoFallback slides={[...BIKE_SLIDES]} activeSlide={slide} />
+
+      <AuthBackdropGradients />
 
       {!showAuth && (
         <nav className="absolute top-4 right-4 z-20 flex flex-col items-end gap-2 sm:top-6 sm:right-6">
@@ -185,18 +207,18 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
         </nav>
       )}
 
-      <div className="relative z-[3] min-h-screen grid lg:grid-cols-2">
-        <div className="flex flex-col justify-end p-8 sm:p-10 xl:p-14 text-white pt-20 lg:pt-10">
+      <div className="auth-page-grid relative z-[3] grid h-full min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-2">
+        <div className="auth-hero-copy flex min-h-0 flex-col justify-end overflow-hidden p-6 sm:p-10 xl:p-14 text-white pt-16 lg:pt-10">
           <p className="mb-2 text-sm font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">
             {BIKE_SLIDES[slide].label}
           </p>
           <p className="font-display text-4xl sm:text-5xl xl:text-6xl font-bold leading-tight mb-3">
             Chennai BikeCare
           </p>
-          <p className="text-base sm:text-lg text-white/90 max-w-md mb-6">
-            Doorstep service for Royal Enfield, KTM Duke, MT, Apache, and every two-wheeler across Chennai.
+          <p className="text-base sm:text-lg text-white/90 max-w-md mb-4">
+            Doorstep bike service and workshop car care — Royal Enfield, KTM, city cars, and more across Chennai.
           </p>
-          <div className="flex items-center gap-2" role="tablist" aria-label="Bike slideshow">
+          <div className="flex items-center gap-2" role="tablist" aria-label="Vehicle showcase">
             {BIKE_SLIDES.map((bike, i) => (
               <button
                 key={bike.label}
@@ -213,20 +235,10 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-center lg:justify-end p-6 lg:pr-10 xl:pr-16 pb-10">
+        <div className="flex h-full min-h-0 items-center justify-center overflow-hidden p-4 sm:p-6 lg:justify-end lg:pr-10 xl:pr-16">
           {showAuth && (
-            <div className="w-full max-w-md animate-fade-up rounded-2xl bg-black/35 border-2 border-[var(--color-amber)] p-8 shadow-[0_24px_70px_rgba(0,0,0,0.45)] relative backdrop-blur-[2px]">
-              <button
-                type="button"
-                onClick={() => setShowAuth(false)}
-                className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--color-amber)] text-[var(--color-ink)] text-xl font-bold leading-none hover:brightness-110"
-                aria-label="Close sign in"
-              >
-                ×
-              </button>
-              <h1 className="font-display text-2xl font-bold mb-1 text-white pr-10">
-                {mode === "login" ? "Sign in" : mode === "register" ? "Create account" : "Mobile OTP"}
-              </h1>
+            <AuthGlassPanel title={panelTitle} onClose={() => setShowAuth(false)}>
+              <h1 className="font-display text-2xl font-bold mb-1 text-white pr-10">{panelTitle}</h1>
               <p className="text-sm text-white/65 mb-6">
                 Customers, mechanics, and admins use the same portal.
               </p>
@@ -263,9 +275,20 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
 
               {mode === "login" && (
                 <form onSubmit={onLogin} className="space-y-3">
-                  <input className="input" placeholder="Email" type="email" {...register("email", { required: true })} />
-                  <input className="input" placeholder="Password" type="password" {...register("password", { required: true })} />
-                  <button className="btn-primary w-full" disabled={loggingIn}>
+                  <input
+                    className="auth-input"
+                    placeholder="Email or phone"
+                    type="text"
+                    autoComplete="username"
+                    {...register("email", { required: true })}
+                  />
+                  <input
+                    className="auth-input"
+                    placeholder="Password"
+                    type="password"
+                    {...register("password", { required: true })}
+                  />
+                  <button className="auth-btn-primary w-full" disabled={loggingIn}>
                     {loggingIn ? "Signing in…" : "Sign in"}
                   </button>
                 </form>
@@ -273,20 +296,25 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
 
               {mode === "register" && (
                 <form onSubmit={onRegister} className="space-y-3">
-                  <input className="input" placeholder="First name" {...register("first_name", { required: true })} />
-                  <input className="input" placeholder="Last name" {...register("last_name")} />
-                  <input className="input" placeholder="Email" type="email" {...register("email", { required: true })} />
-                  <input className="input" placeholder="Phone" {...register("phone")} />
-                  <input className="input" placeholder="Password" type="password" {...register("password", { required: true })} />
+                  <input className="auth-input" placeholder="First name" {...register("first_name", { required: true })} />
+                  <input className="auth-input" placeholder="Last name" {...register("last_name")} />
+                  <input className="auth-input" placeholder="Email" type="email" {...register("email", { required: true })} />
+                  <input className="auth-input" placeholder="Phone" {...register("phone")} />
+                  <input
+                    className="auth-input"
+                    placeholder="Password"
+                    type="password"
+                    {...register("password", { required: true })}
+                  />
                   <label className="block text-xs text-white/70">
                     Account type
-                    <select className="input mt-1" {...register("role")} defaultValue="customer">
+                    <select className="auth-input mt-1" {...register("role")} defaultValue="customer">
                       <option value="customer">Customer</option>
                       <option value="mechanic">Mechanic</option>
                       <option value="shop_owner">Shop owner</option>
                     </select>
                   </label>
-                  <button className="btn-primary w-full" disabled={registering}>
+                  <button className="auth-btn-primary w-full" disabled={registering}>
                     {registering ? "Creating…" : "Create account"}
                   </button>
                 </form>
@@ -295,13 +323,13 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
               {mode === "otp" && (
                 <div className="space-y-3">
                   <input
-                    className="input"
+                    className="auth-input"
                     placeholder="Phone e.g. 9876543210"
                     value={otpPhone}
                     onChange={(e) => setOtpPhone(e.target.value)}
                   />
                   {!otpSent ? (
-                    <button className="btn-primary w-full" type="button" onClick={sendOtp} disabled={requesting}>
+                    <button className="auth-btn-primary w-full" type="button" onClick={sendOtp} disabled={requesting}>
                       Send OTP
                     </button>
                   ) : (
@@ -311,9 +339,9 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
                           Dev OTP: {debugOtp}
                         </p>
                       )}
-                      <input className="input" placeholder="OTP" {...register("otp", { required: true })} />
-                      <input className="input" placeholder="First name (new users)" {...register("first_name")} />
-                      <button className="btn-primary w-full" disabled={verifying}>
+                      <input className="auth-input" placeholder="OTP" {...register("otp", { required: true })} />
+                      <input className="auth-input" placeholder="First name (new users)" {...register("first_name")} />
+                      <button className="auth-btn-primary w-full" disabled={verifying}>
                         Verify & continue
                       </button>
                     </form>
@@ -321,9 +349,10 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
                 </div>
               )}
 
-              <p className="mt-6 text-xs text-white/50 leading-relaxed">
-                Demo: customer@demo.com / Customer@123 · mechanic@demo.com / Mechanic@123 · shop@demo.com / Shop@123 · admin@bikeservice.chennai / Admin@12345
-              </p>
+              {import.meta.env.DEV && <p className="mt-6 text-xs text-white/50 leading-relaxed">
+                Demo: customer@demo.com / Customer@123 · mechanic@demo.com / Mechanic@123 · shop@demo.com / Shop@123 ·
+                admin@bikeservice.chennai / Admin@12345
+              </p>}
               <button
                 type="button"
                 onClick={() => setShowAuth(false)}
@@ -331,13 +360,13 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
               >
                 ← Back
               </button>
-            </div>
+            </AuthGlassPanel>
           )}
         </div>
       </div>
 
       <style>{`
-        .input {
+        .auth-input {
           width: 100%;
           border: 1.5px solid rgba(255, 255, 255, 0.18);
           border-radius: 10px;
@@ -346,14 +375,14 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
           color: #fff;
           font: inherit;
         }
-        .input::placeholder { color: rgba(255, 255, 255, 0.42); }
-        .input:focus {
+        .auth-input::placeholder { color: rgba(255, 255, 255, 0.42); }
+        .auth-input:focus {
           outline: none;
           border-color: var(--color-amber);
           box-shadow: 0 0 0 3px rgba(233, 168, 37, 0.28);
           background: rgba(0, 0, 0, 0.4);
         }
-        .btn-primary {
+        .auth-btn-primary {
           background: var(--color-amber);
           color: var(--color-ink);
           border: none;
@@ -364,8 +393,8 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
           cursor: pointer;
           box-shadow: 0 8px 24px rgba(233, 168, 37, 0.4);
         }
-        .btn-primary:hover { filter: brightness(1.06); }
-        .btn-primary:disabled { opacity: .6; }
+        .auth-btn-primary:hover { filter: brightness(1.06); }
+        .auth-btn-primary:disabled { opacity: .6; }
         @keyframes auth-kenburns {
           from { transform: scale(1) translate(0, 0); }
           to { transform: scale(1.12) translate(-1.5%, -1%); }

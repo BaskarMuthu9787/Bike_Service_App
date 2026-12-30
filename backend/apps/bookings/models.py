@@ -3,6 +3,8 @@ from django.db import models
 
 from apps.core.models import ActiveManager, TimeStampedModel
 
+from .upload_paths import booking_media_upload_to
+
 
 class Booking(TimeStampedModel):
     class ServiceType(models.TextChoices):
@@ -18,23 +20,46 @@ class Booking(TimeStampedModel):
         ACCIDENT = "accident_repair", "Accident Repair"
         PICKUP = "pickup_service", "Pickup Service"
         CUSTOM = "custom", "Custom"
+        # Car-specific
+        PERIODIC = "periodic_service", "Periodic Service"
+        AC_SERVICE = "ac_service", "AC Service"
+        CAR_BREAKDOWN = "car_breakdown", "Breakdown / Tow"
+        DENTING = "denting_painting", "Denting & Painting"
+        CAR_ELECTRICAL = "car_electrical", "Electrical"
+        TYRE_ALIGNMENT = "tyre_alignment", "Tyre & Wheel Alignment"
+
+    class Vertical(models.TextChoices):
+        BIKE = "bike", "Bike"
+        CAR = "car", "Car"
 
     class ServiceMode(models.TextChoices):
         PICKUP = "pickup", "Pickup from customer"
         WORKSHOP_VISIT = "workshop_visit", "Customer visits workshop"
+
+    class DropMode(models.TextChoices):
+        WORKSHOP_PICKUP = "workshop_pickup", "Customer collects from workshop"
+        RETURN_TO_PICKUP = "return_to_pickup", "Drop at original pickup address"
+        RETURN_TO_CUSTOM = "return_to_custom", "Drop at another address"
 
     class Status(models.TextChoices):
         REQUESTED = "requested", "Requested"
         ACCEPTED = "accepted", "Accepted"
         ON_THE_WAY = "on_the_way", "On The Way"
         VEHICLE_PICKED_UP = "vehicle_picked_up", "Vehicle Picked Up"
+        ON_THE_WAY_TO_WORKSHOP = "on_the_way_to_workshop", "On the way to workshop"
         IN_SERVICE = "in_service", "In Service"
+        AWAITING_REPAIR_APPROVAL = "awaiting_repair_approval", "Awaiting repair approval"
+        REPAIR_FINISHED = "repair_finished", "Repair finished"
         WAITING_APPROVAL = "waiting_approval", "Waiting for Customer Approval"
         COMPLETED = "completed", "Completed"
         PAYMENT_PENDING = "payment_pending", "Payment Pending"
         PAID = "paid", "Paid"
+        RETURN_FROM_WORKSHOP = "return_from_workshop", "Collecting from workshop"
+        RETURN_ON_THE_WAY = "return_on_the_way", "Return delivery on the way"
+        RETURN_DELIVERED = "return_delivered", "Handed over to customer"
         CLOSED = "closed", "Closed"
         REJECTED = "rejected", "Rejected"
+        TIMED_OUT = "timed_out", "Timed out"
         CANCELLED = "cancelled", "Cancelled"
 
     booking_number = models.CharField(max_length=32, unique=True, db_index=True)
@@ -43,7 +68,26 @@ class Booking(TimeStampedModel):
         on_delete=models.CASCADE,
         related_name="bookings",
     )
-    bike = models.ForeignKey("bikes.Bike", on_delete=models.PROTECT, related_name="bookings")
+    vertical = models.CharField(
+        max_length=10,
+        choices=Vertical.choices,
+        default=Vertical.BIKE,
+        db_index=True,
+    )
+    bike = models.ForeignKey(
+        "bikes.Bike",
+        on_delete=models.PROTECT,
+        related_name="bookings",
+        null=True,
+        blank=True,
+    )
+    car = models.ForeignKey(
+        "bikes.Car",
+        on_delete=models.PROTECT,
+        related_name="bookings",
+        null=True,
+        blank=True,
+    )
     mechanic = models.ForeignKey(
         "mechanics.MechanicProfile",
         null=True,
@@ -73,7 +117,46 @@ class Booking(TimeStampedModel):
         db_index=True,
     )
     is_immediate = models.BooleanField(default=True)
+    estimated_days = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text="Typical turnaround for multi-day car jobs",
+    )
     requires_pickup = models.BooleanField(default=False)
+    # Doorstep pickup logistics (service_mode=pickup only)
+    pickup_distance_km = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    drop_distance_km = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    pickup_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    drop_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    drop_mode = models.CharField(
+        max_length=30,
+        choices=DropMode.choices,
+        blank=True,
+        default="",
+        db_index=True,
+    )
+    drop_address_line = models.CharField(max_length=255, blank=True)
+    drop_landmark = models.CharField(max_length=255, blank=True)
+    drop_city = models.CharField(max_length=100, blank=True)
+    drop_pincode = models.CharField(max_length=10, blank=True)
+    drop_latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    drop_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    drop_contact_name = models.CharField(max_length=120, blank=True)
+    drop_contact_phone = models.CharField(max_length=20, blank=True)
+    return_trip_started_at = models.DateTimeField(null=True, blank=True)
+    trip_share_url = models.URLField(max_length=512, blank=True)
+    trip_share_updated_at = models.DateTimeField(null=True, blank=True)
+
+    class TripShareLeg(models.TextChoices):
+        PICKUP = "pickup", "Pickup leg"
+        RETURN = "return", "Return leg"
+
+    trip_share_leg = models.CharField(
+        max_length=20,
+        choices=TripShareLeg.choices,
+        blank=True,
+        default="",
+    )
     labour_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     parts_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     gst_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
@@ -84,6 +167,30 @@ class Booking(TimeStampedModel):
     customer_notes = models.TextField(blank=True)
     mechanic_notes = models.TextField(blank=True)
     cancellation_reason = models.TextField(blank=True)
+    cancellation_fee = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    cancellation_return_pending = models.BooleanField(default=False, db_index=True)
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bookings_cancelled",
+    )
+    inspection_only = models.BooleanField(
+        default=False,
+        help_text="Customer deferred every repair; the bill is the inspection fee.",
+    )
+    bill_change_pending = models.BooleanField(
+        default=False,
+        help_text="Owner raised the bill after sending it; customer must accept before paying.",
+    )
+    accepted_bill = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Total and items the customer was last sent or accepted.",
+    )
+    rejection_reason = models.TextField(blank=True)
+    request_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     accepted_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
@@ -97,6 +204,7 @@ class Booking(TimeStampedModel):
             models.Index(fields=["customer", "status"]),
             models.Index(fields=["mechanic", "status"]),
             models.Index(fields=["status", "scheduled_at"]),
+            models.Index(fields=["vertical", "status"]),
         ]
 
     def __str__(self):
@@ -112,9 +220,17 @@ class BookingMedia(TimeStampedModel):
         ISSUE = "issue", "Issue"
         BEFORE = "before", "Before Service"
         AFTER = "after", "After Service"
+        HANDOVER = "handover", "Handover proof"
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="media")
-    file = models.FileField(upload_to="booking_media/")
+    handover = models.ForeignKey(
+        "bookings.HandoverRecord",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="photos",
+    )
+    file = models.FileField(upload_to=booking_media_upload_to)
     media_type = models.CharField(max_length=20, choices=MediaType.choices, default=MediaType.ISSUE)
     caption = models.CharField(max_length=255, blank=True)
 
@@ -138,6 +254,66 @@ class BookingStatusHistory(models.Model):
         ordering = ["created_at"]
 
 
+class BookingRepairOption(TimeStampedModel):
+    """Mechanic inspection list — customer approves subset before repair work."""
+
+    class WorkType(models.TextChoices):
+        OIL_CHANGE = "oil_change", "Engine oil change"
+        CHAIN_SPROCKET = "chain_sprocket", "Chain & sprocket kit"
+        BRAKE_SHOES = "brake_shoes", "Brake shoes / pads"
+        CLUTCH_PLATES = "clutch_plates", "Clutch plate set"
+        OIL_FILTER = "oil_filter", "Oil filter / drum service"
+        AIR_FILTER = "air_filter", "Air filter"
+        SPARK_PLUG = "spark_plug", "Spark plug"
+        BATTERY = "battery", "Battery"
+        CUSTOM = "custom", "Other"
+
+    class Decision(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        DEFERRED = "deferred", "Deferred (do later)"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="repair_options")
+    work_type = models.CharField(max_length=40, choices=WorkType.choices)
+    description = models.CharField(max_length=255, blank=True)
+    labour_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    parts_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    customer_decision = models.CharField(
+        max_length=20,
+        choices=Decision.choices,
+        default=Decision.PENDING,
+        db_index=True,
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="repair_options_decided",
+    )
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["booking", "customer_decision"],
+                name="bookings_br_bk_dec_idx",
+            )
+        ]
+
+    @property
+    def line_total(self):
+        return self.labour_amount + self.parts_amount
+
+    def display_label(self) -> str:
+        if self.work_type == self.WorkType.CUSTOM and self.description:
+            return self.description
+        return self.get_work_type_display() + (f" — {self.description}" if self.description else "")
+
+
 class EstimateLineItem(TimeStampedModel):
     class ItemType(models.TextChoices):
         LABOUR = "labour", "Labour"
@@ -153,3 +329,101 @@ class EstimateLineItem(TimeStampedModel):
 
     objects = models.Manager()
     active = ActiveManager()
+
+
+class BookingLegAssignment(TimeStampedModel):
+    """Delegate pickup or return leg to a workshop colleague (pickup service_mode only)."""
+
+    class Leg(models.TextChoices):
+        PICKUP_INBOUND = "pickup_inbound", "Pickup from customer"
+        RETURN_OUTBOUND = "return_outbound", "Return to customer"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACTIVE = "active", "Active"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="leg_assignments")
+    leg = models.CharField(max_length=30, choices=Leg.choices, db_index=True)
+    assigned_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="booking_leg_assignments",
+    )
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="booking_legs_assigned",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+        db_index=True,
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+    payout_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        help_text="Runner share credited when the leg is completed.",
+    )
+    payout_paid_at = models.DateTimeField(null=True, blank=True)
+    payout_paid_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="leg_payouts_confirmed",
+    )
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["booking", "leg", "status"]),
+            models.Index(fields=["assigned_user", "status"]),
+        ]
+
+
+class HandoverRecord(TimeStampedModel):
+    """Proof that the vehicle changed hands: photos, odometer, fuel and customer OTP."""
+
+    class Leg(models.TextChoices):
+        PICKUP = "pickup", "Pickup from customer"
+        RETURN = "return", "Return to customer"
+
+    class FuelLevel(models.TextChoices):
+        EMPTY = "empty", "Empty / reserve"
+        QUARTER = "quarter", "1/4"
+        HALF = "half", "1/2"
+        THREE_QUARTER = "three_quarter", "3/4"
+        FULL = "full", "Full"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="handovers")
+    leg = models.CharField(max_length=10, choices=Leg.choices)
+    odometer_km = models.PositiveIntegerField()
+    fuel_level = models.CharField(max_length=20, choices=FuelLevel.choices)
+    otp_hash = models.CharField(max_length=128, blank=True)
+    otp_sent_at = models.DateTimeField(null=True, blank=True)
+    otp_expires_at = models.DateTimeField(null=True, blank=True)
+    otp_attempts = models.PositiveSmallIntegerField(default=0)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="handovers_verified",
+    )
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["booking", "leg"], name="uniq_handover_per_booking_leg"),
+        ]

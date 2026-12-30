@@ -83,6 +83,25 @@ export default function UpiPaymentPanel({ bookingId, purpose, amountLabel, onPai
 
   const awaitingConfirm = Boolean(pending?.customer_reported_at);
 
+  if (awaitingConfirm) {
+    return (
+      <Card className="p-4 text-sm w-full">
+        <p className="m-0 font-medium">
+          {pending?.dispute_status === "open"
+            ? `The workshop has not confirmed your payment of ₹${pending.amount}. Our team is checking it.`
+            : `Payment of ₹${pending?.amount} reported. The workshop will confirm it${
+                pending?.confirm_due_at
+                  ? ` by ${new Date(pending.confirm_due_at).toLocaleTimeString("en-IN", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}; after that our team steps in`
+                  : ""
+              }.`}
+        </p>
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-3 w-full">
       {!expanded ? (
@@ -131,15 +150,9 @@ export default function UpiPaymentPanel({ bookingId, purpose, amountLabel, onPai
                 <img src={qrDataUrl} alt="UPI QR code" className="mx-auto rounded-lg border border-[var(--color-border)]" />
               )}
               <p className="text-xs text-center text-muted">Scan in any UPI app, then tap below.</p>
-              {!awaitingConfirm ? (
-                <Button type="button" className="w-full" disabled={reporting} onClick={reportPaid}>
-                  {reporting ? "Sending…" : "I have paid"}
-                </Button>
-              ) : (
-                <p className="text-sm text-center text-[var(--color-forest)] font-medium">
-                  Payment reported — mechanic will confirm shortly.
-                </p>
-              )}
+              <Button type="button" className="w-full" disabled={reporting} onClick={reportPaid}>
+                {reporting ? "Sending…" : "I have paid"}
+              </Button>
             </Card>
           )}
 

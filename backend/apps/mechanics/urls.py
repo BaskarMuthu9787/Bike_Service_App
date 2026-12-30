@@ -10,6 +10,13 @@ from .views import (
     NearbyMechanicsView,
     ServiceCategoryViewSet,
 )
+from .views_team import (
+    WorkshopContextView,
+    WorkshopColleagueAvailabilityView,
+    WorkshopMyLegsView,
+    WorkshopTeamListCreateView,
+    WorkshopTeamMemberDetailView,
+)
 
 router = DefaultRouter()
 router.register("categories", ServiceCategoryViewSet, basename="service-category")
@@ -21,5 +28,14 @@ urlpatterns = [
     path("availability/", MechanicAvailabilityView.as_view(), name="mechanic-availability"),
     path("location/", MechanicLocationView.as_view(), name="mechanic-location"),
     path("nearby/", NearbyMechanicsView.as_view(), name="mechanic-nearby"),
+    path("workshop/context/", WorkshopContextView.as_view(), name="mechanic-workshop-context"),
+    path("workshop/my-legs/", WorkshopMyLegsView.as_view(), name="mechanic-workshop-my-legs"),
+    path(
+        "workshop/my-availability/",
+        WorkshopColleagueAvailabilityView.as_view(),
+        name="mechanic-workshop-my-availability",
+    ),
+    path("team/members/", WorkshopTeamListCreateView.as_view(), name="mechanic-team-members"),
+    path("team/members/<int:pk>/", WorkshopTeamMemberDetailView.as_view(), name="mechanic-team-member"),
     path("", include(router.urls)),
 ]

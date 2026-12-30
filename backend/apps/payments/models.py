@@ -38,6 +38,9 @@ class Payment(TimeStampedModel):
     )
     status = models.CharField(max_length=30, choices=Status.choices, default=Status.CREATED)
     customer_reported_at = models.DateTimeField(null=True, blank=True)
+    confirm_due_at = models.DateTimeField(
+        null=True, blank=True, help_text="Workshop must confirm the reported UPI payment by then."
+    )
     razorpay_order_id = models.CharField(max_length=64, blank=True, db_index=True)
     razorpay_payment_id = models.CharField(max_length=64, blank=True, db_index=True)
     razorpay_signature = models.CharField(max_length=256, blank=True)
@@ -55,6 +58,70 @@ class Payment(TimeStampedModel):
 
     def __str__(self):
         return f"{self.razorpay_order_id or self.id} ({self.status})"
+
+
+class PaymentDispute(TimeStampedModel):
+    """The customer reported a UPI payment and the workshop did not confirm it in time."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        CONFIRMED = "confirmed", "Payment confirmed"
+        REJECTED = "rejected", "Payment not received"
+
+    payment = models.OneToOneField(Payment, on_delete=models.CASCADE, related_name="dispute")
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.OPEN, db_index=True
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_disputes_resolved",
+    )
+    resolution_note = models.TextField(blank=True)
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class RefundRequest(TimeStampedModel):
+    """Advance money owed back to the customer after a rejected, timed-out or cancelled job."""
+
+    class Status(models.TextChoices):
+        DUE = "due", "Refund due"
+        SENT = "sent", "Refund sent"
+        CONFIRMED = "confirmed", "Refund received"
+        ADMIN_REFUNDED = "admin_refunded", "Refunded by admin"
+
+    class Payer(models.TextChoices):
+        WORKSHOP = "workshop", "Workshop"
+        PLATFORM = "platform", "Platform"
+
+    booking = models.ForeignKey(
+        "bookings.Booking", on_delete=models.CASCADE, related_name="refund_requests"
+    )
+    payer = models.CharField(max_length=20, choices=Payer.choices, default=Payer.WORKSHOP)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.DUE, db_index=True
+    )
+    reference = models.CharField(max_length=64, blank=True, help_text="UPI reference of the refund")
+    sent_at = models.DateTimeField(null=True, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    escalated_at = models.DateTimeField(
+        null=True, blank=True, help_text="When the open refund was last chased"
+    )
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class Coupon(TimeStampedModel):

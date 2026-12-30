@@ -44,8 +44,11 @@ class CreateReviewView(APIView):
             booking = Booking.active.get(pk=booking_id, customer=request.user)
         except Booking.DoesNotExist:
             return Response({"detail": "Booking not found"}, status=status.HTTP_404_NOT_FOUND)
-        if booking.status not in (Booking.Status.PAID, Booking.Status.CLOSED, Booking.Status.COMPLETED):
-            return Response({"detail": "Booking not completed"}, status=status.HTTP_400_BAD_REQUEST)
+        if booking.status not in (Booking.Status.RETURN_DELIVERED, Booking.Status.CLOSED):
+            return Response(
+                {"detail": "You can review after you get your vehicle back"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if not booking.mechanic:
             return Response({"detail": "No mechanic assigned"}, status=status.HTTP_400_BAD_REQUEST)
         review, created = Review.objects.update_or_create(

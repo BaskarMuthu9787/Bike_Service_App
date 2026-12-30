@@ -380,8 +380,8 @@
           <tr><td><code>/auth/</code></td><td>register, login, refresh, otp/request, otp/verify, me</td></tr>
           <tr><td><code>/bikes/</code></td><td>CRUD</td></tr>
           <tr><td><code>/mechanics/</code></td><td>register, me, availability, location, nearby, categories, admin approve</td></tr>
-          <tr><td><code>/bookings/</code></td><td>CRUD, accept, reject, status, estimate, upload_media, cancel, nearby-requests</td></tr>
-          <tr><td><code>/payments/</code></td><td>create-order, verify, history, refund, coupons</td></tr>
+          <tr><td><code>/bookings/</code></td><td>CRUD, accept, reject, cancel, status, handover, estimate, adjust-bill, approve-bill, upload_media, nearby-requests</td></tr>
+          <tr><td><code>/payments/</code></td><td>create-order, verify, UPI, history, refund, refunds, disputes, coupons</td></tr>
           <tr><td><code>/chat/{id}/</code></td><td>GET history, POST message</td></tr>
           <tr><td><code>/notifications/</code></td><td>list, mark read, banners</td></tr>
           <tr><td><code>/reviews/</code></td><td>create, mechanic reviews</td></tr>
@@ -559,7 +559,7 @@ Coupon, Banner, Notification, OTPVerification</div>
         <span>Paid</span><span class="arrow">→</span>
         <span>Closed</span>
       </div>
-      <p class="muted">* Transition to <code>completed</code> is auto-rewritten to <code>payment_pending</code>. Cancel/reject allowed from early states.</p>
+      <p class="muted">* Transition to <code>completed</code> is auto-rewritten to <code>payment_pending</code>. Reject and timeout end a request; cancel is allowed until payment. See <a href="Chennai_BikeCare_Application_Workflow.html#nine-steps">the nine steps</a>.</p>
 
       <h3>Create request (customer)</h3>
       <ul class="tight">
@@ -589,7 +589,7 @@ Coupon, Banner, Notification, OTPVerification</div>
       <h2>7. Payments &amp; invoices</h2>
       <ol>
         <li>Customer calls <code>POST /payments/create-order/</code> with <code>booking_id</code> and purpose (<code>advance</code> | <code>final</code>)</li>
-        <li>Backend creates Razorpay order (paise) — or <code>order_dev_*</code> if keys missing</li>
+        <li>Backend creates Razorpay order (paise) — refused if keys are missing, unless <code>ALLOW_TEST_PAYMENTS=true</code> on a test server</li>
         <li>Frontend opens Razorpay Checkout (or auto-verifies in dev mode)</li>
         <li><code>POST /payments/verify/</code> checks HMAC signature of <code>order_id|payment_id</code></li>
         <li>On success: mark payment <code>captured</code>, update <code>advance_paid</code>, transition booking to <code>paid</code> → <code>closed</code>, generate PDF invoice, bump mechanic earnings</li>

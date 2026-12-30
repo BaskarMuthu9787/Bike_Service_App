@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   useGetBookingsQuery,
   useGetBikesQuery,
+  useGetCarsQuery,
   useMechanicReviewsQuery,
   useNearbyMechanicsQuery,
 } from "../../app/api";
 import { useAppSelector } from "../../hooks/redux";
 import StatusBadge from "../../components/StatusBadge";
 import LocationMap from "../../components/LocationMap";
+import BookingStatusPipeline from "../../components/dashboard/BookingStatusPipeline";
+import LiveNearbyStrip from "../../components/dashboard/LiveNearbyStrip";
+import TiltSurface from "../../components/dashboard/TiltSurface";
 import {
   BookingListCard,
   ButtonLink,
@@ -19,15 +23,24 @@ import {
   PageSection,
 } from "../../components/ui";
 import type { BookingStatus } from "../../types";
-import { SERVICE_TYPES } from "../../types";
+import { CAR_SERVICE_TYPES, SERVICE_TYPES } from "../../types";
+import { useServiceVertical } from "../../hooks/useServiceVertical";
+import { verticalPaths } from "../../lib/verticalPaths";
+import { hasPendingRepairReview } from "../../lib/repairApproval";
+
+const MECHANICS_SECTION_ID = "dashboard-mechanics";
 
 export default function CustomerDashboard() {
   const user = useAppSelector((s) => s.auth.user);
-  const { data: bikes = [], isLoading: bikesLoading } = useGetBikesQuery();
-  const { data: bookings = [], isLoading: bookingsLoading } = useGetBookingsQuery();
+  const vertical = useServiceVertical();
+  const isCar = vertical === "car";
+  const paths = verticalPaths;
+  const { data: bikes = [], isLoading: bikesLoading } = useGetBikesQuery(undefined, { skip: isCar });
+  const { data: cars = [], isLoading: carsLoading } = useGetCarsQuery(undefined, { skip: !isCar });
+  const { data: bookings = [], isLoading: bookingsLoading } = useGetBookingsQuery({ vertical });
   const lat = Number(user?.latitude) || 13.0827;
   const lng = Number(user?.longitude) || 80.2707;
-  const { data: nearby = [] } = useNearbyMechanicsQuery({ lat, lng });
+  const { data: nearby = [] } = useNearbyMechanicsQuery({ lat, lng, vertical });
   const [previewMechanicId, setPreviewMechanicId] = useState<number | null>(null);
   const previewMechanic = nearby.find((m) => m.id === previewMechanicId);
   const { data: previewReviews = [], isFetching: previewReviewsLoading } = useMechanicReviewsQuery(
@@ -36,82 +49,157 @@ export default function CustomerDashboard() {
   );
 
   const active = bookings.filter(
-    (b) => !["closed", "cancelled", "rejected", "paid"].includes(b.status),
+    (b) => !["closed", "cancelled", "rejected", "timed_out", "paid"].includes(b.status),
   );
   const activeBooking = active[0];
   const recent = bookings.slice(0, 4);
   const primaryBike = bikes.find((b) => b.is_primary) || bikes[0];
+  const primaryCar = cars.find((c) => c.is_primary) || cars[0];
+  const serviceTypes = isCar ? CAR_SERVICE_TYPES : SERVICE_TYPES;
 
   const serviceLabel = (code: string) =>
-    SERVICE_TYPES.find((s) => s.value === code)?.label || code.replace(/_/g, " ");
+    serviceTypes.find((s) => s.value === code)?.label || code.replace(/_/g, " ");
 
   return (
-    <div className="page-stack animate-fade-up">
-      <section className="relative overflow-hidden rounded-2xl min-h-[180px] text-white">
+    <div className="page-stack dash-stagger">
+      <section className="dash-hero relative overflow-hidden rounded-2xl min-h-[190px] text-white">
         <div className="absolute inset-0 bg-gradient-to-br from-[var(--color-forest)] via-[#245c44] to-[var(--color-leaf)]" />
+        <div
+          className="dash-hero-glow w-48 h-48 -top-12 -right-8 bg-[var(--color-amber)]"
+          aria-hidden
+        />
+        <div
+          className="dash-hero-glow w-56 h-56 -bottom-16 left-1/4 bg-[var(--color-mint)] opacity-30"
+          aria-hidden
+        />
         <div className="relative z-10 flex flex-wrap items-end justify-between gap-4 p-6 md:p-8">
           <div className="max-w-lg">
             <p className="text-[var(--color-amber)] text-xs font-bold uppercase tracking-[0.2em] mb-2">
-              Chennai · Doorstep service
+              Chennai · {isCar ? "Workshop & pickup" : "Doorstep service"}
             </p>
             <h1 className="font-display text-3xl md:text-4xl font-bold leading-tight">
-              Vanakkam, {user?.first_name || "rider"}
+              Vanakkam, {user?.first_name || (isCar ? "driver" : "rider")}
             </h1>
             <p className="mt-2 text-white/85 text-sm md:text-base">
-              {primaryBike
-                ? `Your ${primaryBike.brand} ${primaryBike.model} is ready for service anytime.`
-                : "Add your bike and book a trusted mechanic in minutes."}
+              {isCar
+                ? primaryCar
+                  ? `Your ${primaryCar.brand} ${primaryCar.model} — specialist garages nearby, often 1–3 days turnaround.`
+                  : "Add your car and book pickup + workshop service."
+                : primaryBike
+                  ? `Your ${primaryBike.brand} ${primaryBike.model} is ready for service anytime.`
+                  : "Add your bike and book a trusted mechanic in minutes."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <ButtonLink to="/bookings/new" variant="amber">
+            <ButtonLink to={paths.newBooking(vertical)} variant="amber">
               New service request
             </ButtonLink>
-            <ButtonLink to="/bikes" variant="secondary" className="!border-white/40 !text-white">
-              My bikes
+            <ButtonLink
+              to={paths.vehicles(vertical)}
+              variant="secondary"
+              className="!border-white/40 !text-white"
+            >
+              {isCar ? "My cars" : "My bikes"}
             </ButtonLink>
           </div>
         </div>
       </section>
 
       {activeBooking && (
-        <Card className="p-4 md:p-5 border-[var(--color-leaf)]/40">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)]">
-                Active booking
-              </p>
-              <p className="font-display text-xl font-semibold mt-1">
-                {serviceLabel(activeBooking.service_type)}
-              </p>
-              <p className="text-xs opacity-55 font-mono mt-0.5">{activeBooking.booking_number}</p>
+        <TiltSurface intensity={5} className="rounded-2xl">
+          <Card className="dash-active-booking p-4 md:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)]">
+                  Active booking
+                </p>
+                <p className="font-display text-xl font-semibold mt-1">
+                  {serviceLabel(activeBooking.service_type)}
+                </p>
+                <p className="text-xs opacity-55 font-mono mt-0.5">{activeBooking.booking_number}</p>
+              </div>
+              <StatusBadge status={activeBooking.status} />
             </div>
-            <StatusBadge status={activeBooking.status} />
-          </div>
-          <p className="text-sm mt-2 opacity-75 line-clamp-2">{activeBooking.issue_description}</p>
-          <div className="mt-3">
-            <ButtonLink to={`/bookings/${activeBooking.id}`} variant="primary" className="text-sm">
-              Track & chat
-            </ButtonLink>
-          </div>
-        </Card>
+            <div className="mt-4">
+              <BookingStatusPipeline status={activeBooking.status} />
+            </div>
+            <p className="text-sm mt-3 opacity-75 line-clamp-2">{activeBooking.issue_description}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <ButtonLink to={`/bookings/${activeBooking.id}`} variant="primary" className="text-sm w-full sm:w-auto">
+                Track &amp; chat
+              </ButtonLink>
+              {(activeBooking.status === "in_service" ||
+                activeBooking.status === "awaiting_repair_approval") && (
+                <ButtonLink
+                  to={`/bookings/${activeBooking.id}/work-approval`}
+                  variant={
+                    activeBooking.status === "awaiting_repair_approval" ? "amber" : "secondary"
+                  }
+                  className="text-sm w-full sm:w-auto"
+                >
+                  Work approval
+                </ButtonLink>
+              )}
+            </div>
+          </Card>
+        </TiltSurface>
       )}
 
+      <LiveNearbyStrip
+        lat={lat}
+        lng={lng}
+        nearby={nearby}
+        isCar={isCar}
+        newBookingPath={paths.newBooking(vertical)}
+        mechanicsAnchorId={MECHANICS_SECTION_ID}
+      />
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KpiCard
-          label="Garage bikes"
-          value={bikes.length}
-          hint={primaryBike ? `${primaryBike.brand} ${primaryBike.model}` : "Add a bike"}
-          to="/bikes"
-        />
-        <KpiCard label="Active jobs" value={active.length} hint="In progress" to="/bookings" />
-        <KpiCard label="Total bookings" value={bookings.length} hint="All time" to="/bookings" />
-        <KpiCard label="Mechanics nearby" value={nearby.length} hint="Online within range" accent />
+        <DashboardKpiTilt>
+          <KpiCard
+            label={isCar ? "Garage cars" : "Garage bikes"}
+            value={isCar ? cars.length : bikes.length}
+            hint={
+              isCar
+                ? primaryCar
+                  ? `${primaryCar.brand} ${primaryCar.model}`
+                  : "Add a car"
+                : primaryBike
+                  ? `${primaryBike.brand} ${primaryBike.model}`
+                  : "Add a bike"
+            }
+            to={paths.vehicles(vertical)}
+          />
+        </DashboardKpiTilt>
+        <DashboardKpiTilt>
+          <KpiCard
+            label="Active jobs"
+            value={active.length}
+            hint="In progress"
+            to={paths.bookings(vertical)}
+          />
+        </DashboardKpiTilt>
+        <DashboardKpiTilt>
+          <KpiCard
+            label="Total bookings"
+            value={bookings.length}
+            hint="All time"
+            to={paths.bookings(vertical)}
+          />
+        </DashboardKpiTilt>
+        <DashboardKpiTilt intensity={4}>
+          <KpiCard
+            label={isCar ? "Garages nearby" : "Mechanics nearby"}
+            value={nearby.length}
+            hint="Online within range"
+            accent
+          />
+        </DashboardKpiTilt>
       </div>
 
       <div className="grid sm:grid-cols-3 gap-3">
-        <QuickAction to="/bookings/new" title="Book service" desc="Puncture, battery, full service…" />
-        <QuickAction to="/bookings" title="Track bookings" desc="Live status and chat" />
+        <QuickAction to={paths.newBooking(vertical)} title="Book service" desc={isCar ? "Periodic, AC, breakdown & tow…" : "Puncture, battery, full service…"} />
+        <QuickAction to={paths.bookings(vertical)} title="Track bookings" desc="Live status and chat" />
         <QuickAction to="/payments" title="Payments" desc="Invoices and history" />
       </div>
 
@@ -120,7 +208,7 @@ export default function CustomerDashboard() {
           <PageSection
             title="Recent bookings"
             actions={
-              <Link to="/bookings" className="text-sm font-semibold text-[var(--color-leaf)] no-underline">
+              <Link to={paths.bookings(vertical)} className="text-sm font-semibold text-[var(--color-leaf)] no-underline">
                 View all →
               </Link>
             }
@@ -130,8 +218,12 @@ export default function CustomerDashboard() {
           ) : recent.length === 0 ? (
             <EmptyState
               title="No bookings yet"
-              description="Raise your first request and a mechanic will reach your gate."
-              action={<ButtonLink to="/bookings/new">Book now</ButtonLink>}
+              description={
+                isCar
+                  ? "Book pickup or workshop service — garages often need 1–3 days."
+                  : "Raise your first request and a mechanic will reach your gate."
+              }
+              action={<ButtonLink to={paths.newBooking(vertical)}>Book now</ButtonLink>}
             />
           ) : (
             <ul className="space-y-3">
@@ -151,8 +243,8 @@ export default function CustomerDashboard() {
           </PageSection>
         </section>
 
-        <section className="lg:col-span-2">
-          <PageSection title="Mechanics near you">
+        <section className="lg:col-span-2" id={MECHANICS_SECTION_ID}>
+          <PageSection title={isCar ? "Garages near you" : "Mechanics near you"}>
           <Card className="overflow-hidden p-0">
             <div className="aspect-[16/9] min-h-[180px] max-h-[220px]">
             <LocationMap
@@ -193,7 +285,9 @@ export default function CustomerDashboard() {
                       <div className="px-4 pb-4 space-y-3 bg-[var(--color-border)]/15">
                         {previewReviewsLoading && <p className="text-xs opacity-50">Loading reviews…</p>}
                         {!previewReviewsLoading && previewReviews.length === 0 && (
-                          <p className="text-xs opacity-55">No reviews yet for this mechanic.</p>
+                          <p className="text-xs opacity-55">
+                            {isCar ? "No reviews yet for this garage." : "No reviews yet for this mechanic."}
+                          </p>
                         )}
                         <ul className="space-y-2 max-h-36 overflow-y-auto">
                           {previewReviews.slice(0, 4).map((r) => (
@@ -206,8 +300,11 @@ export default function CustomerDashboard() {
                             </li>
                           ))}
                         </ul>
-                        <ButtonLink to={`/bookings/new?mechanic=${m.id}`} className="text-sm w-full">
-                          Request this mechanic
+                        <ButtonLink
+                          to={`${paths.newBooking(vertical)}?mechanic=${m.id}`}
+                          className="text-sm w-full"
+                        >
+                          {isCar ? "Request this garage" : "Request this mechanic"}
                         </ButtonLink>
                       </div>
                     )}
@@ -215,34 +312,57 @@ export default function CustomerDashboard() {
                 );
               })}
               {nearby.length === 0 && (
-                <p className="px-4 py-4 text-sm opacity-55">No online mechanics nearby right now.</p>
+                <p className="px-4 py-4 text-sm opacity-55">
+                  {isCar
+                    ? "No car workshops online nearby — try again or widen your search area."
+                    : "No online mechanics nearby right now."}
+                </p>
               )}
             </div>
           </Card>
           </PageSection>
 
-          {!bikesLoading && bikes.length === 0 && (
-            <Link
-              to="/bikes"
-              className="block rounded-xl bg-[var(--color-amber)]/15 border border-[var(--color-amber)]/40 px-4 py-3 text-sm font-semibold text-[var(--color-ink)] no-underline"
-            >
-              Add your first bike to start booking →
-            </Link>
-          )}
+          {(() => {
+            const garageLoading = isCar ? carsLoading : bikesLoading;
+            const garageEmpty = isCar ? cars.length === 0 : bikes.length === 0;
+            if (garageLoading || !garageEmpty) return null;
+            return (
+              <Link
+                to={paths.vehicles(vertical)}
+                className="block rounded-xl bg-[var(--color-amber)]/15 border border-[var(--color-amber)]/40 px-4 py-3 text-sm font-semibold text-[var(--color-ink)] no-underline"
+              >
+                {isCar
+                  ? "Add your first car to start booking →"
+                  : "Add your first bike to start booking →"}
+              </Link>
+            );
+          })()}
         </section>
       </div>
     </div>
   );
 }
 
+function DashboardKpiTilt({ children, intensity = 6 }: { children: ReactNode; intensity?: number }) {
+  return (
+    <div className="dash-kpi-tilt">
+      <TiltSurface intensity={intensity} className="h-full rounded-2xl">
+        {children}
+      </TiltSurface>
+    </div>
+  );
+}
+
 function QuickAction({ to, title, desc }: { to: string; title: string; desc: string }) {
   return (
-    <Link
-      to={to}
-      className="ui-card px-4 py-4 no-underline text-[var(--color-ink)] transition hover:border-[var(--color-leaf)] hover:shadow-sm"
-    >
-      <p className="font-display font-semibold">{title}</p>
-      <p className="text-xs opacity-55 mt-1">{desc}</p>
-    </Link>
+    <TiltSurface intensity={5} className="dash-quick-tilt h-full rounded-2xl">
+      <Link
+        to={to}
+        className="ui-card block h-full px-4 py-4 no-underline text-[var(--color-ink)]"
+      >
+        <p className="font-display font-semibold">{title}</p>
+        <p className="text-xs opacity-55 mt-1">{desc}</p>
+      </Link>
+    </TiltSurface>
   );
 }

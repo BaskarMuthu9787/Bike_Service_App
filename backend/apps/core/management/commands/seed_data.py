@@ -106,6 +106,44 @@ class Command(BaseCommand):
                 "approval_status": MechanicProfile.ApprovalStatus.APPROVED,
                 "upi_id": "suresh@paytm",
                 "upi_display_name": "Suresh M BikeCare",
+                "serves_bike": True,
+                "serves_car": False,
+            },
+        )
+
+        car_mech_user, car_created = User.objects.get_or_create(
+            email="carmech@demo.com",
+            defaults={
+                "role": User.Role.MECHANIC,
+                "is_verified": True,
+                "first_name": "Karthik",
+                "last_name": "Garage",
+                "phone": "9876500011",
+                "city": "Chennai",
+            },
+        )
+        if car_created:
+            car_mech_user.set_password("CarMech@123")
+            car_mech_user.save()
+
+        MechanicProfile.objects.update_or_create(
+            user=car_mech_user,
+            defaults={
+                "experience_years": 12,
+                "bio": "Multi-brand car workshop — pickup, periodic service, AC",
+                "specialties": ["periodic_service", "ac_service", "car_breakdown", "brake"],
+                "service_areas": ["Velachery", "Adyar", "OMR", "T Nagar"],
+                "service_radius_km": 15,
+                "base_latitude": 13.0490,
+                "base_longitude": 80.2480,
+                "current_latitude": 13.0490,
+                "current_longitude": 80.2480,
+                "is_online": True,
+                "approval_status": MechanicProfile.ApprovalStatus.APPROVED,
+                "upi_id": "karthikgarage@paytm",
+                "upi_display_name": "Karthik Auto Works",
+                "serves_bike": False,
+                "serves_car": True,
             },
         )
 
@@ -132,10 +170,13 @@ class Command(BaseCommand):
         call_command("seed_parts")
         call_command("seed_shop_owner")
         call_command("seed_super_admin")
+        call_command("seed_tambaram_mechanics")
 
         self.stdout.write(self.style.SUCCESS("Seed data ready"))
         self.stdout.write("Admin: admin@bikeservice.chennai / Admin@12345")
         self.stdout.write("Super admin: superadmin@bikeservice.chennai / SuperAdmin@12345")
         self.stdout.write("Customer: customer@demo.com / Customer@123")
         self.stdout.write("Mechanic: mechanic@demo.com / Mechanic@123")
+        self.stdout.write("Tambaram bike: tambaram.bike@demo.com / Mechanic@123")
+        self.stdout.write("Tambaram car: tambaram.car@demo.com / CarMech@123")
         self.stdout.write("Shop owner: shop@demo.com / Shop@123")

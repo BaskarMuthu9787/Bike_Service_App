@@ -44,12 +44,16 @@ class MechanicService:
         return profile
 
     @staticmethod
-    def nearby_mechanics(lat, lng, radius_km=None, service_mode="pickup"):
+    def nearby_mechanics(lat, lng, radius_km=None, service_mode="pickup", vertical="bike"):
         radius_km = radius_km or settings.DEFAULT_SEARCH_RADIUS_KM
         qs = MechanicProfile.active.filter(
             is_online=True,
             approval_status=MechanicProfile.ApprovalStatus.APPROVED,
         ).select_related("user")
+        if vertical == "car":
+            qs = qs.filter(serves_car=True)
+        else:
+            qs = qs.filter(serves_bike=True)
         workshop = service_mode == "workshop_visit"
         results = []
         for m in qs:
