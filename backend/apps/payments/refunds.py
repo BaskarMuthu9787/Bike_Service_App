@@ -150,6 +150,9 @@ def confirm_refund_received(refund_id: int, user) -> RefundRequest:
     refund.updated_by = user
     refund.save(update_fields=["status", "confirmed_at", "updated_by", "updated_at"])
     _record_on_payments(refund)
+    from .earnings import update_earnings
+
+    update_earnings(booking)
     if booking.mechanic_id:
         notify_user(
             booking.mechanic.user,

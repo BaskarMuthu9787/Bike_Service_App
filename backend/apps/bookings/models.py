@@ -191,6 +191,12 @@ class Booking(TimeStampedModel):
     )
     rejection_reason = models.TextField(blank=True)
     request_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    workshop_earned = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        help_text="Part of the workshop's total earnings that came from this booking.",
+    )
     accepted_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)

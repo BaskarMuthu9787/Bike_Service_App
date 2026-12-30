@@ -598,7 +598,7 @@ export const api = createApi({
     }),
     confirmUpiPayment: builder.mutation<Payment, { payment_id: number }>({
       query: (body) => ({ url: "/payments/upi/confirm/", method: "POST", body }),
-      invalidatesTags: ["Payment", "Booking"],
+      invalidatesTags: ["Payment", "Booking", "Mechanic"],
     }),
     pendingUpiPayment: builder.query<
       { payment: Payment | null },

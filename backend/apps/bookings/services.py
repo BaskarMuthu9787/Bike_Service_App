@@ -759,9 +759,11 @@ class BookingService:
         )
         BookingService.broadcast_status(booking)
         if booking.status in DEAD_STATUSES:
+            from apps.payments.earnings import update_earnings
             from apps.payments.refunds import open_refund_for_dead_booking
 
             open_refund_for_dead_booking(booking)
+            update_earnings(booking)
         from .field_runner import field_runner_payload_for_customer, notify_customer_field_runner
         from .leg_assignments import close_finished_legs, maybe_complete_leg_assignment
         from apps.mechanics.workshop_team import is_workshop_colleague

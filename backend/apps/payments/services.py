@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from .models import Payment
 from .disputes import close_dispute, confirm_timeout
+from .earnings import update_earnings
 from .pdf_reports import build_invoice_pdf
 from .refunds import lock_open_refund, open_refund_for_dead_booking, settle_with_admin_refund
 from .upi import build_upi_pay_uri
@@ -151,15 +152,14 @@ class PaymentService:
                                 "screen": "booking",
                             },
                         )
-            if booking.mechanic:
-                if job_paid:
-                    booking.mechanic.jobs_completed += 1
-                booking.mechanic.total_earnings += payment.amount
-                booking.mechanic.save(update_fields=["jobs_completed", "total_earnings", "updated_at"])
+            if booking.mechanic and job_paid:
+                booking.mechanic.jobs_completed += 1
+                booking.mechanic.save(update_fields=["jobs_completed", "updated_at"])
 
         if booking.status in DEAD_STATUSES:
             # Confirmed after the job was already rejected or cancelled.
             open_refund_for_dead_booking(booking)
+        update_earnings(booking)
 
         PaymentService.generate_invoice_pdf(payment)
         return payment
@@ -448,4 +448,5 @@ class PaymentService:
         payment.updated_by = admin
         payment.save()
         settle_with_admin_refund(refund_request, amount, admin, reference)
+        update_earnings(payment.booking)
         return payment
