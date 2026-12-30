@@ -391,10 +391,21 @@ class BookingService:
         return booking
 
     @staticmethod
+    def _send_live(booking_id: int, payload: dict) -> None:
+        """Sent once the change is saved: a screen that reloads earlier would get the old data."""
+
+        def send():
+            channel_layer = get_channel_layer()
+            if channel_layer:
+                async_to_sync(channel_layer.group_send)(
+                    f"booking_{booking_id}", {"type": "booking_update", "data": payload}
+                )
+
+        # A live-update failure must not turn a saved change into an error.
+        transaction.on_commit(send, robust=True)
+
+    @staticmethod
     def broadcast_status(booking: Booking):
-        channel_layer = get_channel_layer()
-        if not channel_layer:
-            return
         payload = {
             "type": "booking.status",
             "booking_id": booking.id,
@@ -402,15 +413,11 @@ class BookingService:
             "status": booking.status,
             "total_amount": str(booking.total_amount),
         }
-        async_to_sync(channel_layer.group_send)(
-            f"booking_{booking.id}",
-            {"type": "booking_update", "data": payload},
-        )
+        BookingService._send_live(booking.id, payload)
 
     @staticmethod
     def broadcast_trip_share(booking: Booking):
-        channel_layer = get_channel_layer()
-        if not channel_layer or not booking.trip_share_url:
+        if not booking.trip_share_url:
             return
         payload = {
             "type": "booking.trip_share",
@@ -421,10 +428,7 @@ class BookingService:
                 booking.trip_share_updated_at.isoformat() if booking.trip_share_updated_at else None
             ),
         }
-        async_to_sync(channel_layer.group_send)(
-            f"booking_{booking.id}",
-            {"type": "booking_update", "data": payload},
-        )
+        BookingService._send_live(booking.id, payload)
 
     @staticmethod
     @transaction.atomic

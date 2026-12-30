@@ -121,7 +121,9 @@ export default function BookingReturnPreference({ booking, onSaved }: Props) {
   const pickupFee = Number(booking.pickup_fee ?? 0);
   const savedDropFee = Number(booking.drop_fee ?? 0);
   const previewDropKm =
-    dropMode === "workshop_pickup"
+    !dropMode
+      ? null
+      : dropMode === "workshop_pickup"
       ? 0
       : dropRoutePreview?.found && dropRoutePreview.distance_km != null
         ? dropRoutePreview.distance_km
@@ -208,7 +210,9 @@ export default function BookingReturnPreference({ booking, onSaved }: Props) {
           </p>
           <p>
             Return delivery:{" "}
-            {dropMode === "workshop_pickup"
+            {!dropMode
+              ? "choose an option above"
+              : dropMode === "workshop_pickup"
               ? "none (you collect at workshop)"
               : dropRouteLoading && dropMode !== booking.drop_mode
                 ? "calculating road km…"

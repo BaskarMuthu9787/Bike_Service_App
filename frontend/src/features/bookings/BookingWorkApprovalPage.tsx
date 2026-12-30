@@ -11,6 +11,7 @@ import BookingUnavailable from "../../components/BookingUnavailable";
 import { bookingGone } from "../../lib/apiError";
 import StatusBadge from "../../components/StatusBadge";
 import { Button, Card, LoadingState, PageHeader } from "../../components/ui";
+import { hasApprovedRepairs } from "../../lib/repairApproval";
 import { REPAIR_WORK_TYPES, repairWorkLabel } from "../../lib/repairWorkTypes";
 import type { BookingRepairOption } from "../../types";
 
@@ -323,7 +324,10 @@ export default function BookingWorkApprovalPage() {
         </Card>
       )}
 
-      {isCustomer && !customerReview && status === "in_service" && (
+      {isCustomer &&
+        !customerReview &&
+        status === "in_service" &&
+        !hasApprovedRepairs(booking) && (
         <Card className="p-4">
           <p className="text-sm m-0">
             The mechanic is preparing the inspection list. You will get a notification when it is ready

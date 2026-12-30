@@ -55,6 +55,7 @@ export default function MechanicDashboard() {
   });
   const { data: workshopCtx } = useGetWorkshopContextQuery(undefined, {
     skip: user?.role !== "mechanic",
+    pollingInterval: 30000,
   });
   const isWorkshopColleague = workshopCtx?.workshop_role === "colleague";
   const legSummary = workshopCtx?.leg_summary;
@@ -517,10 +518,11 @@ export default function MechanicDashboard() {
         <div>
           <p className="font-semibold text-sm">Service location</p>
           <p className="text-xs opacity-60">
-            Radius {profile.service_radius_km} km ·{" "}
-            {gpsIsFresh(profile.location_updated_at)
-              ? "customers see your current GPS position"
-              : "no recent GPS, so distance is measured from your workshop. Tap Update GPS."}
+            {isWorkshopColleague
+              ? "Shared with the customer only when you share a trip."
+              : gpsIsFresh(profile.location_updated_at)
+                ? `Radius ${profile.service_radius_km} km · customers see your current GPS position`
+                : `Radius ${profile.service_radius_km} km · no recent GPS, so distance is measured from your workshop. Tap Update GPS.`}
           </p>
         </div>
         <Button

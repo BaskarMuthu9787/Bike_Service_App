@@ -99,7 +99,7 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
     if (decision === "deferred") {
       repairsReference.push({
         id: `repair-${opt.id}`,
-        label: opt.description || opt.work_type,
+        label: opt.display_label || opt.description || opt.work_type,
         detail: "Deferred — not on this bill",
         amount: labourAmt + partsAmt,
         muted: true,
@@ -113,7 +113,7 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
       if (!onBill) {
         repairsReference.push({
           id: `repair-ref-${opt.id}`,
-          label: opt.description || opt.work_type,
+          label: opt.display_label || opt.description || opt.work_type,
           detail: "Approved (included in labour/parts above)",
           amount: labourAmt + partsAmt,
         });

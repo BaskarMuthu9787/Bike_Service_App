@@ -224,7 +224,7 @@ export const api = createApi({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["Booking"],
+      invalidatesTags: ["Booking", "MechanicTeam"],
     }),
     acceptBooking: builder.mutation<Booking, number>({
       query: (id) => ({ url: `/bookings/${id}/accept/`, method: "POST" }),

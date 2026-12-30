@@ -281,3 +281,23 @@ def test_customers_cannot_find_or_book_a_colleague(customer, bike, mechanic, col
     assert refused.status_code == 400
     MechanicWorkshopMember.objects.update(is_active=False)
     assert len(nearby(customer)) == 2  # left the workshop: works alone again
+
+
+def test_live_update_is_sent_only_after_the_change_is_saved(
+    accepted, mechanic_user, django_capture_on_commit_callbacks, monkeypatch
+):
+    from apps.bookings import services
+
+    sent = []
+
+    class Layer:
+        async def group_send(self, group, message):
+            sent.append(message["data"]["status"])
+
+    monkeypatch.setattr(services, "get_channel_layer", lambda: Layer())
+    with django_capture_on_commit_callbacks(execute=False) as waiting:
+        set_status(auth_client(mechanic_user), accepted.id, "on_the_way")
+        assert sent == []
+    for callback in waiting:
+        callback()
+    assert sent == ["on_the_way"]

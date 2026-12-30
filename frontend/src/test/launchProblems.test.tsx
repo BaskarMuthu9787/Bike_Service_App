@@ -5,6 +5,8 @@ import { configureStore } from "@reduxjs/toolkit";
 import { api } from "../app/api";
 import { clearOnSignOut } from "../app/clearOnSignOut";
 import authReducer, { logout, setCredentials } from "../features/auth/authSlice";
+import BookingReturnPreference from "../components/BookingReturnPreference";
+import PostPaymentReturnPlan from "../components/PostPaymentReturnPlan";
 import CancelBookingPanel from "../components/CancelBookingPanel";
 import ColleagueBookingRunView from "../components/ColleagueBookingRunView";
 import NewRequestsCard from "../features/mechanics/NewRequestsCard";
@@ -144,4 +146,26 @@ it("forgets everything the last person loaded when they sign out", async () => {
   await waitFor(() => expect(Object.keys(store.getState().api.queries)).toHaveLength(1));
   store.dispatch(logout());
   expect(store.getState().api.queries).toEqual({});
+});
+
+it("prices no return trip until the customer chooses one", () => {
+  renderPage(
+    <BookingReturnPreference
+      booking={booking({ pickup_fee: "50.00", pickup_distance_km: "9.10", drop_fee: "0.00" } as never)}
+      onSaved={() => {}}
+    />,
+  );
+  expect(screen.getByText(/choose an option above/)).toBeTruthy();
+  expect(screen.getByText("Logistics subtotal: ₹50.00")).toBeTruthy();
+});
+
+it("asks only to close the job once the vehicle is back", () => {
+  renderPage(
+    <PostPaymentReturnPlan
+      role="mechanic"
+      booking={booking({ status: "return_delivered", drop_mode: "return_to_pickup" } as never)}
+    />,
+    { role: "mechanic" },
+  );
+  expect(screen.getByText(/Tap Mark Closed/)).toBeTruthy();
 });

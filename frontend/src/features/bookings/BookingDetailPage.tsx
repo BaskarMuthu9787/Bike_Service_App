@@ -1018,9 +1018,7 @@ export default function BookingDetailPage() {
                     myself&quot;.
                   </p>
                 )}
-                {["paid", "return_from_workshop", "return_on_the_way", "return_delivered"].includes(
-                  status,
-                ) &&
+                {["paid", "return_from_workshop", "return_on_the_way"].includes(status) &&
                   booking.drop_mode &&
                   booking.drop_mode !== "workshop_pickup" && (
                     <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
@@ -1107,7 +1105,8 @@ export default function BookingDetailPage() {
                       className="text-sm pt-2 mt-2 border-t border-[var(--color-border)] flex flex-wrap gap-2 items-center justify-between"
                     >
                       <span>
-                        <strong>{a.assigned_user_name}</strong> — {a.leg_label} done · owe ₹
+                        <strong>{a.assigned_user_name}</strong> — {a.leg_label} done ·{" "}
+                        {a.payout_paid_at ? "paid" : "owe"} ₹
                         {a.payout_amount ?? "0"}
                       </span>
                       {a.payout_paid_at ? (

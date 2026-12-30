@@ -79,7 +79,7 @@ def _send_otp(record: HandoverRecord) -> None:
     from .services import BookingService
 
     # Refreshes the customer's open booking page so the OTP alert shows at once.
-    transaction.on_commit(lambda: BookingService.broadcast_status(booking))
+    BookingService.broadcast_status(booking)
 
 
 def _current_step(booking: Booking):

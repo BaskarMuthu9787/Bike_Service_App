@@ -28,6 +28,7 @@ export default function UpiPaymentPanel({ bookingId, purpose, amountLabel, onPai
   const [channel, setChannel] = useState<UpiChannel | null>(null);
   const [upiUri, setUpiUri] = useState<string | null>(null);
   const [upiId, setUpiId] = useState("");
+  const [amount, setAmount] = useState("");
   const [payeeName, setPayeeName] = useState("");
   const [paymentId, setPaymentId] = useState<number | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -57,6 +58,7 @@ export default function UpiPaymentPanel({ bookingId, purpose, amountLabel, onPai
       const res = await initUpi({ booking_id: bookingId, purpose, channel: ch }).unwrap();
       setUpiUri(res.upi_uri);
       setUpiId(res.upi_id);
+      setAmount(String(res.payment.amount));
       setPayeeName(res.payee_name);
       setPaymentId(res.payment.id);
       refetchPending();
@@ -141,6 +143,7 @@ export default function UpiPaymentPanel({ bookingId, purpose, amountLabel, onPai
 
           {channel && upiUri && (
             <Card className="p-4 space-y-3 bg-black/[0.02] dark:bg-white/[0.03]">
+              <p className="font-display text-2xl font-semibold m-0">₹{amount}</p>
               <p className="text-sm font-medium">Pay with {CHANNEL_LABELS[channel]}</p>
               <p className="text-xs text-muted">
                 Pay <span className="font-semibold text-[var(--color-forest)]">{payeeName}</span> · UPI{" "}

@@ -41,6 +41,11 @@ export default function PostPaymentReturnPlan({ booking, role }: Props) {
     }
   }
 
+  if (isDoorstep && status === "return_delivered") {
+    mechanicNext = "The vehicle is back with the customer. Tap Mark Closed to finish the job.";
+    customerNext = "Your vehicle was handed back to you. The workshop will close the job.";
+  }
+
   const text = role === "mechanic" ? mechanicNext : customerNext;
 
   return (
