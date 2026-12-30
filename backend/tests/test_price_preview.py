@@ -26,7 +26,7 @@ def test_pickup_price_preview_returns_fee_and_advance(
     assert res.data["distance_source"] == "road"
     assert res.data["fee_estimated"] is False
     assert Decimal(res.data["pickup_distance_km"]) == Decimal("5.00")
-    assert Decimal(res.data["pickup_fee"]) == Decimal("20.00")
+    assert Decimal(res.data["pickup_fee"]) == Decimal("50.00")
     assert Decimal(res.data["advance_amount"]) >= Decimal("50.00")
 
 

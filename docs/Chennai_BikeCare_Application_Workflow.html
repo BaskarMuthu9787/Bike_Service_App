@@ -178,7 +178,7 @@
       Bike and car service platform for Chennai: customers book workshops,
       mechanics fulfil jobs, admins govern the network, and spare-part shops supply B2B pricing to mechanics.
     </p>
-    <p class="meta">Document version: 2.10 (30 December 2026) · Adds the six launch problems found in Chrome, the customer, mechanic and colleague fixes, private photos and chat alerts, the nine booking steps, refunds, disputes, handover proof and security rules · Full bike/car, auth, workshop, repair, billing, logistics, chat/media, shop, admin, and API workflows</p>
+    <p class="meta">Document version: 2.11 (31 December 2026) · Adds the ₹50 minimum trip fee, the six launch problems found in Chrome, the customer, mechanic and colleague fixes, private photos and chat alerts, the nine booking steps, refunds, disputes, handover proof and security rules · Full bike/car, auth, workshop, repair, billing, logistics, chat/media, shop, admin, and API workflows</p>
   </header>
 
   <nav class="toc" aria-label="Table of contents">
@@ -254,7 +254,7 @@
     </section>
 
     <section id="whats-new">
-      <h2>1.1 What changed in versions 2.8 to 2.10</h2>
+      <h2>1.1 What changed in versions 2.8 to 2.11</h2>
       <h3>New workflow steps</h3>
       <div class="table-scroll"><table>
         <thead><tr><th>Step</th><th>Before</th><th>Now</th></tr></thead>
@@ -270,6 +270,13 @@
           <tr><td>9. Alerts</td><td>Few alerts opened the right page</td><td>Every new step alerts the person who must act</td></tr>
         </tbody>
       </table></div>
+      <h3>Version 2.11: fair trip price</h3>
+      <ul>
+        <li>Each doorstep pickup or return costs the customer at least ₹50, so a short trip covers the colleague's ₹50. Collecting the vehicle at the workshop is still free.</li>
+        <li>Colleagues are not shown to customers and cannot be booked directly. Customers book the workshop.</li>
+        <li>The return-delivery preview is measured from the workshop, the same as the bill.</li>
+      </ul>
+
       <h3>Version 2.10: launch problems found in Chrome</h3>
       <div class="table-wrap"><table>
         <thead><tr><th>Person</th><th>Before</th><th>Now</th></tr></thead>
@@ -364,6 +371,7 @@ flowchart LR
         <tbody>
           <tr><td><code>BOOKING_REQUEST_TIMEOUT_MINUTES</code></td><td>20</td><td>Unanswered request</td></tr>
           <tr><td><code>BOOKING_CANCELLATION_FEE</code></td><td>99</td><td>Customer cancels after accept. This is the full amount; no tax is added to it</td></tr>
+          <tr><td><code>LOGISTICS_MIN_TRIP_FEE</code></td><td>50</td><td>Least the customer pays for one pickup or return trip</td></tr>
           <tr><td><code>MECHANIC_ONLINE_TIMEOUT_MINUTES</code></td><td>30</td><td>An online mechanic whose app has been closed this long is hidden from customers</td></tr>
           <tr><td><code>BOOKING_INSPECTION_FEE</code></td><td>99</td><td>Every repair deferred</td></tr>
           <tr><td><code>COLLEAGUE_MIN_PAYOUT</code></td><td>50</td><td>Least pay for one colleague run</td></tr>
@@ -750,7 +758,7 @@ flowchart LR
       </div>
       <ol class="steps">
         <li>Pickup needs handover proof (2 photos, odometer, fuel level, customer OTP) before <code>vehicle_picked_up</code>.</li>
-        <li>Customer <code>requested</code> → owner <strong>accepts</strong> → pickup fee (workshop → customer, ₹4/km road distance via OSRM, straight-line fallback).</li>
+        <li>Customer <code>requested</code> → owner <strong>accepts</strong> → pickup fee (workshop → customer, ₹4/km road distance via OSRM, straight-line fallback, at least ₹50).</li>
         <li>Owner <strong>Assign pickup</strong> → colleague leg <code>pending</code> → colleague <strong>Accept task</strong> (<code>POST …/assign-leg/</code>, <code>POST …/respond-leg/</code>).</li>
         <li>Runner marks <strong>on the way</strong> → <strong>Share trip</strong> (<code>POST …/share-trip/</code>); customer sees <code>field_runner</code> and <strong>Track on Google Maps</strong>.</li>
         <li>At workshop <strong>in service</strong> → leg <code>completed</code> for colleague; owner continues estimate and billing.</li>
@@ -857,7 +865,7 @@ flowchart TD
           <tr><td><strong>Return type banner</strong></td><td>Locked choice: workshop pickup vs doorstep return (required before pay on pickup)</td></tr>
         </tbody>
       </table>
-      <p>Colleague leg payout (owner → colleague) is <strong>not</strong> on the customer bill — customer pays one pickup + one return fee; internal payout is 50% of the trip fee, at least ₹50 per run, so on short trips the owner pays more than the trip fee (see colleague earnings).</p>
+      <p>Colleague leg payout (owner → colleague) is <strong>not</strong> on the customer bill — customer pays one pickup + one return fee; internal payout is 50% of the trip fee, at least ₹50 per run, which the ₹50 minimum trip fee covers (see colleague earnings).</p>
 
       <h3>Return options (customer, before final pay)</h3>
       <table>
@@ -1114,7 +1122,7 @@ flowchart TD
       <pre>Doorstep return: paid → return_from_workshop → return_on_the_way → return_delivered → closed
 Collect at workshop: paid → closed (owner marks when handed over)</pre>
       <p>Pickup bookings do not auto-close on payment. Terminals: <code>rejected</code>, <code>timed_out</code>, <code>cancelled</code>, <code>closed</code>.</p>
-      <p>Mechanic reject is allowed from <code>requested</code>. Cancel rules are in <a href="#chat-media">§6.5</a>. A raised bill moves <code>payment_pending</code> back to <code>waiting_approval</code>. Logistics fees use OSRM road km at ₹4/km when available, with straight-line fallback. Geo helpers: <code>GET /api/v1/geo/reverse/</code> and <code>GET /api/v1/geo/route/</code>.</p>
+      <p>Mechanic reject is allowed from <code>requested</code>. Cancel rules are in <a href="#chat-media">§6.5</a>. A raised bill moves <code>payment_pending</code> back to <code>waiting_approval</code>. Logistics fees use OSRM road km at ₹4/km (at least ₹50 per trip) when available, with straight-line fallback. Geo helpers: <code>GET /api/v1/geo/reverse/</code> and <code>GET /api/v1/geo/route/</code>.</p>
     </section>
 
     <section id="payments">

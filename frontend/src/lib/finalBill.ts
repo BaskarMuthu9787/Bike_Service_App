@@ -1,8 +1,8 @@
 import type { Booking, BookingRepairOption, EstimateItem } from "../types";
+import { tripFeeDetail } from "./tripFee";
 
 const GST_PCT = Number(import.meta.env.VITE_GST_PERCENT) || 18;
 const PLATFORM_PCT = Number(import.meta.env.VITE_PLATFORM_FEE_PERCENT) || 5;
-const LOGISTICS_RATE = Number(import.meta.env.VITE_LOGISTICS_RATE_PER_KM) || 4;
 
 export type BillSectionLine = {
   id: string;
@@ -43,7 +43,7 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
     logistics.push({
       id: "pickup",
       label: "Pickup (workshop → your location)",
-      detail: pKm ? `${pKm} km × ₹${LOGISTICS_RATE}/km` : undefined,
+      detail: pKm ? tripFeeDetail(pKm, n(booking.pickup_fee)) : undefined,
       amount: n(booking.pickup_fee),
     });
     const dKm = n(booking.drop_distance_km);
@@ -63,7 +63,7 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
       label: dropLabel,
       detail:
         booking.drop_mode && booking.drop_mode !== "workshop_pickup" && dKm
-          ? `${dKm} km × ₹${LOGISTICS_RATE}/km`
+          ? tripFeeDetail(dKm, dropAmount)
           : booking.drop_mode === "workshop_pickup"
             ? "No delivery fee"
             : !booking.drop_mode

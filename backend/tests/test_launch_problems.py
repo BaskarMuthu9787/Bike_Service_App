@@ -239,3 +239,45 @@ def test_return_run_still_open_after_payment(accepted, customer, mechanic_user, 
     assert customer.phone in str(
         auth_client(colleague_user).get(f"/api/v1/bookings/{accepted.id}/").data["customer_contact"]
     )
+
+
+# ---- minimum trip fee and colleagues
+
+
+@pytest.mark.parametrize("km, fee", [(0.5, "50.00"), (12.5, "50.00"), (20, "80.00")])
+def test_a_trip_costs_at_least_the_minimum(km, fee):
+    from apps.bookings.logistics import fee_from_km
+
+    assert fee_from_km(km) == Decimal(fee)
+
+
+def test_minimum_covers_the_colleague_and_collecting_it_yourself_is_free(
+    assigned, customer, mechanic_user
+):
+    leg = assigned.leg_assignments.get()
+    from apps.bookings.leg_assignments import expected_payout
+
+    assert assigned.pickup_fee == expected_payout(leg) == 50
+    client = auth_client(customer)
+    Booking.objects.filter(pk=assigned.pk).update(status="waiting_approval")
+    for mode, fee in (("return_to_pickup", 50), ("workshop_pickup", 0)):
+        res = client.post(
+            f"/api/v1/bookings/{assigned.id}/return-preference/", {"drop_mode": mode}, format="json"
+        )
+        assert Decimal(res.data["drop_fee"]) == fee
+
+
+def test_customers_cannot_find_or_book_a_colleague(customer, bike, mechanic, colleague_user):
+    from conftest import booking_payload
+
+    colleague = colleague_user.mechanic_profile
+    MechanicProfile.objects.filter(pk=colleague.pk).update(
+        is_online=True, last_seen_at=timezone.now(), base_latitude="13.006", base_longitude="80.257"
+    )
+    assert [m["id"] for m in nearby(customer)] == [mechanic.id]
+    refused = auth_client(customer).post(
+        "/api/v1/bookings/", booking_payload(bike, preferred_mechanic=colleague.id), format="json"
+    )
+    assert refused.status_code == 400
+    MechanicWorkshopMember.objects.update(is_active=False)
+    assert len(nearby(customer)) == 2  # left the workshop: works alone again

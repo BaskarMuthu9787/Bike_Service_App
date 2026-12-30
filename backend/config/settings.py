@@ -284,6 +284,8 @@ REFUND_OVERDUE_HOURS = config("REFUND_OVERDUE_HOURS", default=24, cast=int)
 HANDOVER_OTP_EXPIRY_MINUTES = config("HANDOVER_OTP_EXPIRY_MINUTES", default=15, cast=int)
 HANDOVER_MIN_PHOTOS = config("HANDOVER_MIN_PHOTOS", default=2, cast=int)
 LOGISTICS_RATE_PER_KM = config("LOGISTICS_RATE_PER_KM", default=4, cast=float)
+# Least the customer pays for one doorstep pickup or return trip.
+LOGISTICS_MIN_TRIP_FEE = config("LOGISTICS_MIN_TRIP_FEE", default=50, cast=float)
 LOGISTICS_USE_ROAD_DISTANCE = config("LOGISTICS_USE_ROAD_DISTANCE", default=True, cast=bool)
 OSRM_ROUTING_URL = config("OSRM_ROUTING_URL", default="http://localhost:5000").rstrip("/")
 OSRM_REQUEST_TIMEOUT_SECONDS = config("OSRM_REQUEST_TIMEOUT_SECONDS", default=10, cast=int)

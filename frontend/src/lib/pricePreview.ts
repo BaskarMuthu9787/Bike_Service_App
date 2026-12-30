@@ -14,5 +14,6 @@ export function pickupFeeNote(preview: BookingPricePreview | undefined): string 
   if (preview.fee_estimated) {
     return "Road route was unavailable, so the pickup fee uses straight-line km and is estimated.";
   }
-  return `Pickup fee is ₹${preview.rate_per_km} per road km.`;
+  const minimum = Number(preview.min_trip_fee);
+  return `Pickup fee is ₹${preview.rate_per_km} per road km${minimum > 0 ? `, at least ₹${minimum}` : ""}.`;
 }

@@ -24,6 +24,7 @@ import { useServiceVertical } from "../../hooks/useServiceVertical";
 import { verticalPaths } from "../../lib/verticalPaths";
 import { googleMapsDirectionsUrl, googleMapsSearchUrl } from "../../lib/maps";
 import { formatRupees, pickupFeeNote } from "../../lib/pricePreview";
+import { TRIP_PRICE_TEXT } from "../../lib/tripFee";
 import LocationMap from "../../components/LocationMap";
 import BookingMediaUpload, {
   getBookingMediaFiles,
@@ -435,9 +436,8 @@ export default function NewBookingPage() {
                     <span className="text-muted text-xs">{SERVICE_MODE_LABELS[mode]}</span>
                     {mode === "pickup" && (
                       <span className="text-muted text-xs block mt-0.5">
-                        Doorstep pickup fee: ₹4 per road km (OSRM) from the mechanic workshop to your
-                        pin — calculated when a mechanic accepts. Return delivery uses the same rate
-                        before final payment.
+                        Pickup costs {TRIP_PRICE_TEXT}, measured from the workshop. Return
+                        delivery costs the same way.
                       </span>
                     )}
                   </span>

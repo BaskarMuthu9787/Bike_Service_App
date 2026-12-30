@@ -20,9 +20,14 @@ def rate_per_km() -> Decimal:
     return Decimal(str(getattr(settings, "LOGISTICS_RATE_PER_KM", 4)))
 
 
+def min_trip_fee() -> Decimal:
+    return Decimal(str(settings.LOGISTICS_MIN_TRIP_FEE))
+
+
 def fee_from_km(distance_km: float) -> Decimal:
+    """Price of one doorstep trip. Call it only when somebody really makes the trip."""
     km = max(float(distance_km), 0)
-    return (Decimal(str(km)) * rate_per_km()).quantize(Decimal("0.01"))
+    return max(Decimal(str(km)) * rate_per_km(), min_trip_fee()).quantize(Decimal("0.01"))
 
 
 def mechanic_workshop_coords(mechanic: MechanicProfile) -> tuple[float, float] | None:
@@ -137,6 +142,7 @@ def preview_booking_price(
     return {
         "service_mode": service_mode,
         "rate_per_km": str(rate_per_km()),
+        "min_trip_fee": str(min_trip_fee()),
         "pickup_distance_km": str(pickup_km),
         "pickup_fee": str(pickup_fee),
         "distance_source": source,

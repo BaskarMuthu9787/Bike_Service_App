@@ -6,10 +6,10 @@ Applies **only** when the customer selects **Pickup from my location** (`service
 
 | Leg | When calculated | Formula |
 |-----|-----------------|---------|
-| Pickup | Mechanic accepts (or booking created with mechanic) | Workshop → pickup pin, **₹4/km** using **driving distance** (OSRM via `apps.core.routing`; straight-line fallback if routing fails) |
-| Drop | Customer chooses return option before final payment | Workshop → drop destination, **₹4/km** by road (0 if customer collects at workshop) |
+| Pickup | Mechanic accepts (or booking created with mechanic) | Workshop → pickup pin, **₹4/km, at least ₹50**, using **driving distance** (OSRM via `apps.core.routing`; straight-line fallback if routing fails) |
+| Drop | Customer chooses return option before final payment | Workshop → drop destination, **₹4/km, at least ₹50**, by road (0 if customer collects at workshop) |
 
-Settings (`backend/.env`): `OSRM_ROUTING_URL=http://localhost:5000`, `LOGISTICS_USE_ROAD_DISTANCE=true`, `LOGISTICS_RATE_PER_KM=4`. See [`docs/OSRM_SETUP.md`](OSRM_SETUP.md).
+Settings (`backend/.env`): `OSRM_ROUTING_URL=http://localhost:5000`, `LOGISTICS_USE_ROAD_DISTANCE=true`, `LOGISTICS_RATE_PER_KM=4`, `LOGISTICS_MIN_TRIP_FEE=50`. See [`docs/OSRM_SETUP.md`](OSRM_SETUP.md).
 
 Fees are stored on the booking (`pickup_fee`, `drop_fee`) and included in `total_amount` / `amount_due`.
 

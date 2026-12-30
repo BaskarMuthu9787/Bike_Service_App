@@ -190,7 +190,7 @@ def test_step3_preview_shows_fee_and_advance(customer, mechanic, mock_road_route
 
     pickup = preview("pickup")
     assert Decimal(pickup["pickup_distance_km"]) == 5
-    assert Decimal(pickup["pickup_fee"]) == 20
+    assert Decimal(pickup["pickup_fee"]) == 50  # 5 km costs less than the minimum
     assert Decimal(pickup["advance_amount"]) > 0
     visit = preview("workshop_visit")
     assert Decimal(visit["pickup_fee"]) == 0

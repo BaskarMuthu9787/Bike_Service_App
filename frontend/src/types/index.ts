@@ -31,6 +31,7 @@ export interface BookingPricePreview {
   cancellation_fee?: string;
   service_mode: string;
   rate_per_km: string;
+  min_trip_fee?: string;
   pickup_distance_km: string;
   pickup_fee: string;
   distance_source: "road" | "straight" | "none" | string;
