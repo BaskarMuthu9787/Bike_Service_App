@@ -1,8 +1,6 @@
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   DarkMode,
-  DirectionsBike,
-  DirectionsCar,
   Home,
   LightMode,
   Logout,
@@ -30,8 +28,8 @@ function customerLinksFor(vertical: ServiceVertical) {
   const v = vertical;
   return [
     { to: verticalPaths.dashboard(v), label: "Home" },
-    { to: verticalPaths.vehicles(v), label: v === "bike" ? "My Bikes" : "My Cars" },
-    { to: verticalPaths.newBooking(v), label: "Book Service" },
+    { to: verticalPaths.vehicles(v), label: v === "bike" ? "My bikes" : "My cars" },
+    { to: verticalPaths.newBooking(v), label: "Book service" },
     { to: verticalPaths.bookings(v), label: "Bookings" },
     { to: verticalPaths.payments(v), label: "Payments" },
     { to: verticalPaths.parts(v), label: "Parts nearby" },
@@ -40,8 +38,8 @@ function customerLinksFor(vertical: ServiceVertical) {
 
 const mechanicLinks = [
   { to: "/mechanic", label: "Dashboard" },
-  { to: "/mechanic/requests", label: "Nearby Jobs" },
-  { to: "/bookings", label: "My Jobs" },
+  { to: "/mechanic/requests", label: "Nearby jobs" },
+  { to: "/bookings", label: "My jobs" },
   { to: "/parts", label: "Parts nearby" },
 ];
 
@@ -78,11 +76,18 @@ function customerBottomNavFor(vertical: ServiceVertical) {
   ];
 }
 
+/** Pages whose address is the start of another menu item's address. */
+const exactOnly = (to: string) => to.endsWith("/bookings") || ["/mechanic", "/admin", "/shop"].includes(to);
+
 export default function AppLayout() {
   const user = useAppSelector((s) => s.auth.user);
   const vertical = useAppSelector((s) => s.vertical.current) ?? "bike";
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  /** The shop's two menu items share one page and differ only by tab. */
+  const isCurrent = (to: string, isActive: boolean) =>
+    pathname === "/shop" ? isActive && (to.split("?")[1] === "tab=stock") === (new URLSearchParams(search).get("tab") === "stock") : isActive;
   const { data: notifications = [] } = useGetNotificationsQuery(undefined, {
     skip: !user,
     pollingInterval: 30000,
@@ -150,25 +155,20 @@ export default function AppLayout() {
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-40 border-b border-[var(--color-border)] bg-[var(--color-surface)]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+      <header className="sticky top-0 z-40 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
           <div className="flex items-center gap-2 min-w-0">
           <Link to={home} className="flex items-center gap-2 no-underline text-[var(--color-ink)] shrink-0">
-            {vertical === "car" && isCustomer ? (
-              <DirectionsCar className="text-slate-700" />
-            ) : (
-              <DirectionsBike className="text-[var(--color-leaf)]" />
-            )}
-            <span className="font-display text-lg font-bold tracking-tight">
+            <span className="brand-plate max-[400px]:!text-base">
               {isCustomer && vertical === "car" ? "Chennai CarCare" : "Chennai BikeCare"}
             </span>
           </Link>
           {isCustomer && (
-            <div className="hidden sm:flex items-center gap-1 ml-2 rounded-lg border border-[var(--color-border)] p-0.5 text-xs">
+            <div className="flex items-center rounded-lg border border-[var(--color-border)] p-0.5 text-sm font-semibold sm:ml-1">
               <button
                 type="button"
-                className={`px-2 py-1 rounded-md border-0 cursor-pointer ${
-                  vertical === "bike" ? "bg-[var(--color-forest)] text-white" : "bg-transparent"
+                className={`min-h-8 px-2.5 rounded-md border-0 cursor-pointer text-[var(--color-ink)] ${
+                  vertical === "bike" ? "!bg-[var(--color-forest)] !text-white" : "bg-transparent"
                 }`}
                 onClick={() => {
                   dispatch(setVertical("bike"));
@@ -179,8 +179,8 @@ export default function AppLayout() {
               </button>
               <button
                 type="button"
-                className={`px-2 py-1 rounded-md border-0 cursor-pointer ${
-                  vertical === "car" ? "bg-slate-800 text-white" : "bg-transparent"
+                className={`min-h-8 px-2.5 rounded-md border-0 cursor-pointer text-[var(--color-ink)] ${
+                  vertical === "car" ? "!bg-[var(--color-forest)] !text-white" : "bg-transparent"
                 }`}
                 onClick={() => {
                   dispatch(setVertical("car"));
@@ -192,17 +192,17 @@ export default function AppLayout() {
             </div>
           )}
           </div>
-          <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
+          <nav className="hidden lg:flex items-center gap-1" aria-label="Primary">
             {links.map((l) => (
               <NavLink
                 key={l.to}
                 to={l.to}
-                end={l.to === "/bookings"}
+                end={exactOnly(l.to)}
                 className={({ isActive }) =>
-                  `px-3 py-2 rounded-lg text-sm font-medium no-underline transition ${
-                    isActive
-                      ? "bg-[var(--color-forest)] text-white"
-                      : "text-[var(--color-ink)]/70 hover:bg-[var(--color-border)]/40"
+                  `whitespace-nowrap px-2.5 py-2 font-semibold no-underline border-b-[3px] ${
+                    isCurrent(l.to, isActive)
+                      ? "border-[var(--color-forest)] text-[var(--color-ink)] dark:border-[var(--color-amber)]"
+                      : "border-transparent text-muted hover:text-[var(--color-ink)]"
                   }`
                 }
               >
@@ -210,10 +210,11 @@ export default function AppLayout() {
               </NavLink>
             ))}
           </nav>
-          <div className="flex items-center gap-1 relative" ref={panelRef}>
+          <div className="flex items-center gap-1 relative text-[var(--color-ink)]" ref={panelRef}>
             <Tooltip title="Notifications">
               <IconButton
                 size="small"
+                color="inherit"
                 aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
                 aria-expanded={notifOpen}
                 aria-haspopup="true"
@@ -221,7 +222,7 @@ export default function AppLayout() {
               >
                 <Notifications fontSize="small" />
                 {unread > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 h-4 min-w-4 rounded-full bg-[var(--color-amber)] text-[10px] font-bold text-black px-1">
+                  <span className="absolute -top-0.5 -right-0.5 h-4 min-w-4 rounded-full bg-[var(--color-danger)] text-xs font-bold text-white px-1">
                     {unread}
                   </span>
                 )}
@@ -270,7 +271,7 @@ export default function AppLayout() {
                           {n.title}
                         </p>
                         <p className="text-xs mt-0.5 opacity-70 line-clamp-2">{n.body}</p>
-                        <p className="text-[10px] mt-1 opacity-45">
+                        <p className="text-xs mt-1 text-muted">
                           {new Date(n.created_at).toLocaleString("en-IN")}
                         </p>
                       </button>
@@ -280,16 +281,17 @@ export default function AppLayout() {
               </div>
             )}
             <Tooltip title={dark ? "Light mode" : "Dark mode"}>
-              <IconButton size="small" onClick={() => setDark((d) => !d)} aria-label="Toggle theme">
+              <IconButton size="small" color="inherit" onClick={() => setDark((d) => !d)} aria-label="Toggle theme">
                 {dark ? <LightMode fontSize="small" /> : <DarkMode fontSize="small" />}
               </IconButton>
             </Tooltip>
-            <span className="hidden sm:inline text-sm text-[var(--color-ink)]/70 ml-1">
+            <span className="hidden xl:inline text-sm text-muted ml-1">
               {user?.full_name || user?.email}
             </span>
             <Tooltip title="Logout">
               <IconButton
                 size="small"
+                color="inherit"
                 onClick={() => {
                   dispatch(logout());
                   navigate("/login");
@@ -301,15 +303,15 @@ export default function AppLayout() {
             </Tooltip>
           </div>
         </div>
-        {!isCustomer && !isShopOwner && (
-          <nav className="md:hidden flex gap-1 overflow-x-auto px-3 pb-2" aria-label="Mobile">
+        {!isShopOwner && (
+          <nav className={`${isCustomer ? "hidden md:flex" : "flex"} lg:hidden gap-1 overflow-x-auto px-3 pb-2`} aria-label="Sections">
             {links.map((l) => (
               <NavLink
                 key={l.to}
                 to={l.to}
-                end={l.to === "/bookings"}
+                end={exactOnly(l.to)}
                 className={({ isActive }) =>
-                  `whitespace-nowrap px-3 py-1 rounded-lg text-xs font-medium no-underline ${
+                  `whitespace-nowrap px-3 py-1.5 rounded-lg text-sm font-semibold no-underline ${
                     isActive ? "bg-[var(--color-forest)] text-white" : "bg-[var(--color-border)]/50"
                   }`
                 }
@@ -328,7 +330,7 @@ export default function AppLayout() {
       </main>
       {isCustomer && (
         <nav
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--color-border)] bg-[var(--color-surface)]/95 backdrop-blur-md safe-area-pb"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--color-border)] bg-[var(--color-surface)] safe-area-pb"
           aria-label="Primary mobile"
         >
           <div className="flex justify-around items-stretch max-w-lg mx-auto">
@@ -336,14 +338,14 @@ export default function AppLayout() {
               <NavLink
                 key={item.to}
                 to={item.to}
-                end={item.to.endsWith("/bookings")}
+                end={exactOnly(item.to)}
                 className={({ isActive }) =>
-                  `flex flex-col items-center justify-center gap-0.5 flex-1 py-2.5 text-[10px] font-semibold no-underline min-h-[56px] ${
-                    isActive ? "text-[var(--color-forest)]" : "text-muted"
+                  `flex flex-col items-center justify-center gap-0.5 flex-1 py-2 text-[13px] font-semibold no-underline min-h-[56px] ${
+                    isActive ? "text-[var(--color-forest)] shadow-[inset_0_3px_0_var(--color-forest)]" : "text-muted"
                   }`
                 }
               >
-                <item.icon fontSize="small" />
+                <item.icon />
                 {item.label}
               </NavLink>
             ))}
@@ -351,9 +353,9 @@ export default function AppLayout() {
         </nav>
       )}
       <footer
-        className={`border-t border-[var(--color-border)] py-4 text-center text-xs text-muted ${isCustomer ? "hidden md:block" : ""}`}
+        className={`border-t border-[var(--color-border)] py-5 text-center text-sm text-muted ${isCustomer ? "hidden md:block" : ""}`}
       >
-        Chennai BikeCare · Doorstep two-wheeler service · Asia/Kolkata
+        Bike and car service with pickup and return, across Chennai.
       </footer>
     </div>
   );
