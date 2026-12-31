@@ -10,7 +10,7 @@ import {
   LoadingState,
   PageHeader,
 } from "../../components/ui";
-import { STATUS_LABELS, type BookingStatus } from "../../types";
+import type { BookingStatus } from "../../types";
 import { useServiceVertical } from "../../hooks/useServiceVertical";
 import { verticalPaths } from "../../lib/verticalPaths";
 
@@ -65,20 +65,20 @@ export default function BookingsPage() {
   }, [bookings, filter]);
 
   return (
-    <div className="animate-fade-up">
+    <div>
       <PageHeader
-        title={isMechanic ? "My Jobs" : isCustomer ? "Bookings" : "All bookings"}
+        title={isMechanic ? "My jobs" : isCustomer ? "Bookings" : "All bookings"}
         subtitle={
           isMechanic
             ? "Accepted and assigned service jobs"
             : vertical === "car"
-              ? "Car workshop jobs — multi-day timelines"
-              : "Track status, chat, and payments"
+              ? "Every garage job, with its status and bill"
+              : "Open one to track it, chat or pay"
         }
         actions={
           isCustomer ? (
             <ButtonLink to={paths.newBooking(vertical)} className="text-sm">
-              + New request
+              Book service
             </ButtonLink>
           ) : undefined
         }
@@ -98,7 +98,7 @@ export default function BookingsPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           title="No bookings found"
-          description={isCustomer ? "Start with a new service request." : "Nothing matches this filter."}
+          description={isCustomer ? "Nothing here yet. Book a service to get started." : "Nothing matches this filter."}
           action={
             isCustomer ? <ButtonLink to={paths.newBooking(vertical)}>Book service</ButtonLink> : undefined
           }
@@ -115,8 +115,10 @@ export default function BookingsPage() {
                   to={`/bookings/${b.id}`}
                   bookingNumber={b.booking_number}
                   title={b.service_type.replace(/_/g, " ")}
-                  subtitle={`${new Date(b.created_at).toLocaleString("en-IN")} · ₹${b.total_amount} · ${b.address_line || b.city}`}
+                  subtitle={`₹${b.total_amount}, booked ${new Date(b.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`}
                   status={b.status as BookingStatus}
+                  service={b.service_type}
+                  plate={b.bike_detail?.registration_number || b.car_detail?.registration_number}
                 />
                 {showWorkApproval && (
                   <ButtonLink
@@ -131,13 +133,6 @@ export default function BookingsPage() {
             );
           })}
         </ul>
-      )}
-
-      {filter === "all" && bookings.length > 0 && (
-        <p className="text-xs opacity-50 mt-3">
-          Showing {filtered.length} · statuses:{" "}
-          {Object.keys(STATUS_LABELS).length} tracked
-        </p>
       )}
     </div>
   );

@@ -79,6 +79,9 @@ async function downloadHistoryReport(accessToken: string | null) {
   URL.revokeObjectURL(url);
 }
 
+/** "captured" is the payment company's word for received. */
+const paymentStatus = (status: string) => (status === "captured" ? "paid" : status.replace(/_/g, " "));
+
 export default function PaymentsPage() {
   const { data: payments = [], isLoading } = usePaymentHistoryQuery();
   const access = useAppSelector((s) => s.auth.access);
@@ -99,10 +102,10 @@ export default function PaymentsPage() {
   };
 
   return (
-    <div className="animate-fade-up">
+    <div>
       <PageHeader
         title="Payment history"
-        subtitle="GST-style invoices and a combined PDF report"
+        subtitle="Download any bill, or all of them in one PDF"
         actions={
           payments.length > 0 ? (
             <Button
@@ -142,13 +145,13 @@ export default function PaymentsPage() {
             {payments.map((p) => (
               <li key={p.id} className="ui-card p-4 space-y-2">
                 <div className="flex justify-between gap-2">
-                  <p className="font-mono text-sm font-semibold">
+                  <p className="font-semibold">
                     {p.invoice_number || p.razorpay_order_id}
                   </p>
                   <span className="font-display text-lg font-bold">₹{p.amount}</span>
                 </div>
-                <p className="text-xs text-muted capitalize">
-                  {p.purpose} · {p.status}
+                <p className="text-sm text-muted first-letter:uppercase">
+                  {p.purpose}, {paymentStatus(p.status)}
                 </p>
                 {(p.invoice_pdf || p.invoice_number) && (
                   <Button
@@ -183,7 +186,7 @@ export default function PaymentsPage() {
                     <td className="px-4 py-3">{p.invoice_number || p.razorpay_order_id}</td>
                     <td className="px-4 py-3">₹{p.amount}</td>
                     <td className="px-4 py-3 capitalize">{p.purpose}</td>
-                    <td className="px-4 py-3 capitalize">{p.status}</td>
+                    <td className="px-4 py-3 first-letter:uppercase">{paymentStatus(p.status)}</td>
                     <td className="px-4 py-3">
                       {p.invoice_pdf || p.invoice_number ? (
                         <Button

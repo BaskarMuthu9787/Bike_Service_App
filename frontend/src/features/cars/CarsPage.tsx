@@ -1,7 +1,8 @@
 import LoadError from "../../components/LoadError";
 import { useForm } from "react-hook-form";
 import { useSnackbar } from "notistack";
-import { DirectionsCar } from "@mui/icons-material";
+import NumberPlate from "../../components/brand/NumberPlate";
+import ServiceIcon from "../../components/brand/ServiceIcon";
 import { useCreateCarMutation, useDeleteCarMutation, useGetCarsQuery } from "../../app/api";
 import {
   Button,
@@ -57,11 +58,11 @@ export default function CarsPage() {
   });
 
   return (
-    <div className="grid lg:grid-cols-2 gap-8 animate-fade-up">
+    <div className="grid lg:grid-cols-2 gap-8">
       <section>
         <PageHeader
           title="My cars"
-          subtitle="Workshop pickup, periodic service, and brand-aware estimates"
+          subtitle="Saved here so booking takes less typing"
         />
         {isLoading ? (
           <LoadingState label="Loading cars" />
@@ -77,24 +78,24 @@ export default function CarsPage() {
             {cars.map((c) => (
               <li key={c.id} className="ui-card p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className="shrink-0 flex h-14 w-14 items-center justify-center rounded-xl bg-slate-800 text-white"
-                    aria-hidden
-                  >
-                    <DirectionsCar />
+                  <span className="choice__icon">
+                    <ServiceIcon service="car" />
                   </span>
                   <div className="min-w-0">
                     <p className="font-semibold flex flex-wrap items-center gap-2">
                       {c.brand} {c.model}
                       {c.variant ? ` ${c.variant}` : ""}
                       {c.is_primary && (
-                        <span className="text-[10px] uppercase tracking-wide rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 font-bold">
-                          Primary
+                        <span className="text-xs rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 font-bold">
+                          Main car
                         </span>
                       )}
                     </p>
-                    <p className="text-sm text-muted">
-                      {c.registration_number} · {c.year}
+                    <div className="mt-1.5">
+                      <NumberPlate registration={c.registration_number} />
+                    </div>
+                    <p className="m-0 mt-1.5 text-sm text-muted">
+                      {c.year}
                       {c.segment ? ` · ${c.segment}` : ""}
                     </p>
                   </div>
@@ -147,7 +148,7 @@ export default function CarsPage() {
             <Field label="Color" {...register("color")} />
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" {...register("is_primary")} />
-              Primary car
+              This is my main car
             </label>
             <Button type="submit" disabled={saving}>
               {saving ? "Saving…" : "Save car"}

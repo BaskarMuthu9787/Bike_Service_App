@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   useGetBookingsQuery,
@@ -11,14 +11,13 @@ import { useAppSelector } from "../../hooks/redux";
 import StatusBadge from "../../components/StatusBadge";
 import LocationMap from "../../components/LocationMap";
 import BookingStatusPipeline from "../../components/dashboard/BookingStatusPipeline";
-import LiveNearbyStrip from "../../components/dashboard/LiveNearbyStrip";
-import TiltSurface from "../../components/dashboard/TiltSurface";
+import NumberPlate from "../../components/brand/NumberPlate";
+import ServiceIcon from "../../components/brand/ServiceIcon";
 import {
   BookingListCard,
   ButtonLink,
   Card,
   EmptyState,
-  KpiCard,
   LoadingState,
   PageSection,
 } from "../../components/ui";
@@ -27,8 +26,10 @@ import { CAR_SERVICE_TYPES, SERVICE_TYPES } from "../../types";
 import { useServiceVertical } from "../../hooks/useServiceVertical";
 import { verticalPaths } from "../../lib/verticalPaths";
 import { hasPendingRepairReview } from "../../lib/repairApproval";
+import { jobsText, ratingText } from "../../lib/numberPlate";
 
-const MECHANICS_SECTION_ID = "dashboard-mechanics";
+const BIKE_SHORTCUTS = ["puncture", "battery", "breakdown", "general_service", "oil_change", "brake"];
+const CAR_SHORTCUTS = ["periodic_service", "car_breakdown", "ac_service", "battery", "brake", "denting_painting"];
 
 export default function CustomerDashboard() {
   const user = useAppSelector((s) => s.auth.user);
@@ -38,6 +39,7 @@ export default function CustomerDashboard() {
   const { data: bikes = [], isLoading: bikesLoading } = useGetBikesQuery(undefined, { skip: isCar });
   const { data: cars = [], isLoading: carsLoading } = useGetCarsQuery(undefined, { skip: !isCar });
   const { data: bookings = [], isLoading: bookingsLoading } = useGetBookingsQuery({ vertical });
+  const hasSavedLocation = Boolean(Number(user?.latitude));
   const lat = Number(user?.latitude) || 13.0827;
   const lng = Number(user?.longitude) || 80.2707;
   const { data: nearby = [] } = useNearbyMechanicsQuery({ lat, lng, vertical });
@@ -60,156 +62,112 @@ export default function CustomerDashboard() {
   const serviceLabel = (code: string) =>
     serviceTypes.find((s) => s.value === code)?.label || code.replace(/_/g, " ");
 
+  const primary = isCar ? primaryCar : primaryBike;
+  const vehicleCount = isCar ? cars.length : bikes.length;
+  const garageLoading = isCar ? carsLoading : bikesLoading;
+  const shortcuts = (isCar ? CAR_SHORTCUTS : BIKE_SHORTCUTS).map((code) => ({ code, label: serviceLabel(code) }));
+
   return (
-    <div className="page-stack dash-stagger">
-      <section className="dash-hero relative overflow-hidden rounded-2xl min-h-[190px] text-white">
-        <div className="absolute inset-0 bg-gradient-to-br from-[var(--color-forest)] via-[#245c44] to-[var(--color-leaf)]" />
-        <div
-          className="dash-hero-glow w-48 h-48 -top-12 -right-8 bg-[var(--color-amber)]"
-          aria-hidden
-        />
-        <div
-          className="dash-hero-glow w-56 h-56 -bottom-16 left-1/4 bg-[var(--color-mint)] opacity-30"
-          aria-hidden
-        />
-        <div className="relative z-10 flex flex-wrap items-end justify-between gap-4 p-6 md:p-8">
-          <div className="max-w-lg">
-            <p className="text-[var(--color-amber)] text-xs font-bold uppercase tracking-[0.2em] mb-2">
-              Chennai · {isCar ? "Workshop & pickup" : "Doorstep service"}
+    <div className="page-stack">
+      <section className="flex flex-wrap items-center justify-between gap-5 rounded-xl bg-[var(--color-amber)] p-5 text-[#16241d] md:p-7">
+        <div>
+          <h1 className="m-0 text-4xl font-extrabold leading-none md:text-5xl">
+            Vanakkam, {user?.first_name || (isCar ? "driver" : "rider")}
+          </h1>
+          {primary ? (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <NumberPlate registration={primary.registration_number} size="md" />
+              <span className="text-lg font-semibold">
+                {primary.brand} {primary.model}
+              </span>
+              <Link to={paths.vehicles(vertical)} className="font-semibold text-[#16241d] underline underline-offset-4">
+                {vehicleCount > 1 ? `All ${vehicleCount} ${isCar ? "cars" : "bikes"}` : isCar ? "My cars" : "My bikes"}
+              </Link>
+            </div>
+          ) : (
+            <p className="mb-0 mt-2 text-lg">
+              {garageLoading
+                ? "Loading your garage…"
+                : `Add your ${isCar ? "car" : "bike"} once, then book in a few taps.`}
             </p>
-            <h1 className="font-display text-3xl md:text-4xl font-bold leading-tight">
-              Vanakkam, {user?.first_name || (isCar ? "driver" : "rider")}
-            </h1>
-            <p className="mt-2 text-white/85 text-sm md:text-base">
-              {isCar
-                ? primaryCar
-                  ? `Your ${primaryCar.brand} ${primaryCar.model} — specialist garages nearby, often 1–3 days turnaround.`
-                  : "Add your car and book pickup + workshop service."
-                : primaryBike
-                  ? `Your ${primaryBike.brand} ${primaryBike.model} is ready for service anytime.`
-                  : "Add your bike and book a trusted mechanic in minutes."}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <ButtonLink to={paths.newBooking(vertical)} variant="amber">
-              New service request
-            </ButtonLink>
-            <ButtonLink
-              to={paths.vehicles(vertical)}
-              variant="secondary"
-              className="!border-white/40 !text-white"
-            >
-              {isCar ? "My cars" : "My bikes"}
-            </ButtonLink>
-          </div>
+          )}
         </div>
+        {primary || garageLoading ? (
+          <ButtonLink to={paths.newBooking(vertical)} className="!min-h-[52px] w-full !px-7 text-lg sm:w-auto">
+            Book service
+          </ButtonLink>
+        ) : (
+          <ButtonLink to={paths.vehicles(vertical)} className="!min-h-[52px] w-full !px-7 text-lg sm:w-auto">
+            {isCar ? "Add my car" : "Add my bike"}
+          </ButtonLink>
+        )}
       </section>
 
       {activeBooking && (
-        <TiltSurface intensity={5} className="rounded-2xl">
-          <Card className="dash-active-booking p-4 md:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)]">
-                  Active booking
-                </p>
-                <p className="font-display text-xl font-semibold mt-1">
-                  {serviceLabel(activeBooking.service_type)}
-                </p>
-                <p className="text-xs opacity-55 font-mono mt-0.5">{activeBooking.booking_number}</p>
+        <Card className="!border-[var(--color-forest)] p-4 md:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="choice__icon">
+                <ServiceIcon service={activeBooking.service_type} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="m-0 text-2xl font-bold leading-tight">{serviceLabel(activeBooking.service_type)}</h2>
+                <p className="m-0 text-sm text-muted">{activeBooking.booking_number}</p>
               </div>
-              <StatusBadge status={activeBooking.status} />
             </div>
-            <div className="mt-4">
-              <BookingStatusPipeline status={activeBooking.status} />
-            </div>
-            <p className="text-sm mt-3 opacity-75 line-clamp-2">{activeBooking.issue_description}</p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <ButtonLink to={`/bookings/${activeBooking.id}`} variant="primary" className="text-sm w-full sm:w-auto">
-                Track &amp; chat
+            <StatusBadge status={activeBooking.status} />
+          </div>
+          <div className="mt-5">
+            <BookingStatusPipeline status={activeBooking.status} />
+          </div>
+          <p className="mb-0 mt-4 line-clamp-2 text-muted">{activeBooking.issue_description}</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <ButtonLink to={`/bookings/${activeBooking.id}`} className="w-full sm:w-auto">
+              Track and chat
+            </ButtonLink>
+            {(activeBooking.status === "in_service" || activeBooking.status === "awaiting_repair_approval") && (
+              <ButtonLink
+                to={`/bookings/${activeBooking.id}/work-approval`}
+                variant={hasPendingRepairReview(activeBooking) ? "amber" : "secondary"}
+                className="w-full sm:w-auto"
+              >
+                {hasPendingRepairReview(activeBooking) ? "Approve repairs" : "Repair list"}
               </ButtonLink>
-              {(activeBooking.status === "in_service" ||
-                activeBooking.status === "awaiting_repair_approval") && (
-                <ButtonLink
-                  to={`/bookings/${activeBooking.id}/work-approval`}
-                  variant={
-                    activeBooking.status === "awaiting_repair_approval" ? "amber" : "secondary"
-                  }
-                  className="text-sm w-full sm:w-auto"
-                >
-                  Work approval
-                </ButtonLink>
-              )}
-            </div>
-          </Card>
-        </TiltSurface>
+            )}
+            {active.length > 1 && (
+              <ButtonLink to={paths.bookings(vertical)} variant="secondary" className="w-full sm:w-auto">
+                {`${active.length - 1} more in progress`}
+              </ButtonLink>
+            )}
+          </div>
+        </Card>
       )}
 
-      <LiveNearbyStrip
-        lat={lat}
-        lng={lng}
-        nearby={nearby}
-        isCar={isCar}
-        newBookingPath={paths.newBooking(vertical)}
-        mechanicsAnchorId={MECHANICS_SECTION_ID}
-      />
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <DashboardKpiTilt>
-          <KpiCard
-            label={isCar ? "Garage cars" : "Garage bikes"}
-            value={isCar ? cars.length : bikes.length}
-            hint={
-              isCar
-                ? primaryCar
-                  ? `${primaryCar.brand} ${primaryCar.model}`
-                  : "Add a car"
-                : primaryBike
-                  ? `${primaryBike.brand} ${primaryBike.model}`
-                  : "Add a bike"
-            }
-            to={paths.vehicles(vertical)}
-          />
-        </DashboardKpiTilt>
-        <DashboardKpiTilt>
-          <KpiCard
-            label="Active jobs"
-            value={active.length}
-            hint="In progress"
-            to={paths.bookings(vertical)}
-          />
-        </DashboardKpiTilt>
-        <DashboardKpiTilt>
-          <KpiCard
-            label="Total bookings"
-            value={bookings.length}
-            hint="All time"
-            to={paths.bookings(vertical)}
-          />
-        </DashboardKpiTilt>
-        <DashboardKpiTilt intensity={4}>
-          <KpiCard
-            label={isCar ? "Garages nearby" : "Mechanics nearby"}
-            value={nearby.length}
-            hint="Online within range"
-            accent
-          />
-        </DashboardKpiTilt>
-      </div>
-
-      <div className="grid sm:grid-cols-3 gap-3">
-        <QuickAction to={paths.newBooking(vertical)} title="Book service" desc={isCar ? "Periodic, AC, breakdown & tow…" : "Puncture, battery, full service…"} />
-        <QuickAction to={paths.bookings(vertical)} title="Track bookings" desc="Live status and chat" />
-        <QuickAction to="/payments" title="Payments" desc="Invoices and history" />
-      </div>
+      <PageSection title={isCar ? "What does your car need?" : "What does your bike need?"}>
+        <ul className="grid grid-cols-2 gap-3 p-0 md:grid-cols-3">
+          {shortcuts.map((s) => (
+            <li key={s.code} className="list-none">
+              <Link
+                to={`${paths.newBooking(vertical)}?service=${s.code}`}
+                className="choice h-full flex-col items-start gap-2.5 p-3.5 sm:flex-row sm:items-center"
+              >
+                <span className="choice__icon">
+                  <ServiceIcon service={s.code} />
+                </span>
+                <span className="font-bold leading-tight">{s.label}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </PageSection>
 
       <div className="grid lg:grid-cols-5 gap-6">
         <section className="lg:col-span-3">
           <PageSection
             title="Recent bookings"
             actions={
-              <Link to={paths.bookings(vertical)} className="text-sm font-semibold text-[var(--color-leaf)] no-underline">
-                View all →
+              <Link to={paths.bookings(vertical)} className="font-semibold text-[var(--color-leaf)] underline underline-offset-4">
+                View all
               </Link>
             }
           >
@@ -220,8 +178,8 @@ export default function CustomerDashboard() {
               title="No bookings yet"
               description={
                 isCar
-                  ? "Book pickup or workshop service — garages often need 1–3 days."
-                  : "Raise your first request and a mechanic will reach your gate."
+                  ? "Your garage bookings will show here."
+                  : "Your bookings will show here, with live status and chat."
               }
               action={<ButtonLink to={paths.newBooking(vertical)}>Book now</ButtonLink>}
             />
@@ -235,6 +193,8 @@ export default function CustomerDashboard() {
                     title={serviceLabel(b.service_type)}
                     subtitle={b.issue_description}
                     status={b.status as BookingStatus}
+                    service={b.service_type}
+                    plate={b.bike_detail?.registration_number || b.car_detail?.registration_number}
                   />
                 </li>
               ))}
@@ -243,10 +203,17 @@ export default function CustomerDashboard() {
           </PageSection>
         </section>
 
-        <section className="lg:col-span-2" id={MECHANICS_SECTION_ID}>
-          <PageSection title={isCar ? "Garages near you" : "Mechanics near you"}>
+        <section className="lg:col-span-2">
+          <PageSection
+            title={isCar ? "Garages online now" : "Mechanics online now"}
+            description={
+              hasSavedLocation
+                ? undefined
+                : "Distances are from the city centre until you pin your address in a booking."
+            }
+          >
           <Card className="overflow-hidden p-0">
-            <div className="aspect-[16/9] min-h-[180px] max-h-[220px]">
+            <div className="h-[200px]">
             <LocationMap
               lat={lat}
               lng={lng}
@@ -272,12 +239,14 @@ export default function CustomerDashboard() {
                       aria-expanded={open}
                     >
                       <div>
-                        <p className="text-sm font-semibold">{m.user.full_name}</p>
-                        <p className="text-xs opacity-50">
-                          ★ {m.rating_avg} ({m.rating_count}) · {m.jobs_completed} jobs
+                        <p className="m-0 font-semibold">{m.user.full_name}</p>
+                        <p className="m-0 text-sm text-muted">
+                          {[ratingText(m.rating_avg, m.rating_count), jobsText(m.jobs_completed)]
+                            .filter(Boolean)
+                            .join(", ")}
                         </p>
                       </div>
-                      <span className="rounded-md bg-[var(--color-forest)]/10 px-2 py-1 text-xs font-bold text-[var(--color-forest)]">
+                      <span className="shrink-0 font-bold">
                         {m.distance_km ?? "—"} km
                       </span>
                     </button>
@@ -314,55 +283,16 @@ export default function CustomerDashboard() {
               {nearby.length === 0 && (
                 <p className="px-4 py-4 text-sm opacity-55">
                   {isCar
-                    ? "No car workshops online nearby — try again or widen your search area."
-                    : "No online mechanics nearby right now."}
+                    ? "No garage is online nearby right now. You can still start a booking and check again."
+                    : "No mechanic is online nearby right now. You can still start a booking and check again."}
                 </p>
               )}
             </div>
           </Card>
           </PageSection>
 
-          {(() => {
-            const garageLoading = isCar ? carsLoading : bikesLoading;
-            const garageEmpty = isCar ? cars.length === 0 : bikes.length === 0;
-            if (garageLoading || !garageEmpty) return null;
-            return (
-              <Link
-                to={paths.vehicles(vertical)}
-                className="block rounded-xl bg-[var(--color-amber)]/15 border border-[var(--color-amber)]/40 px-4 py-3 text-sm font-semibold text-[var(--color-ink)] no-underline"
-              >
-                {isCar
-                  ? "Add your first car to start booking →"
-                  : "Add your first bike to start booking →"}
-              </Link>
-            );
-          })()}
         </section>
       </div>
     </div>
-  );
-}
-
-function DashboardKpiTilt({ children, intensity = 6 }: { children: ReactNode; intensity?: number }) {
-  return (
-    <div className="dash-kpi-tilt">
-      <TiltSurface intensity={intensity} className="h-full rounded-2xl">
-        {children}
-      </TiltSurface>
-    </div>
-  );
-}
-
-function QuickAction({ to, title, desc }: { to: string; title: string; desc: string }) {
-  return (
-    <TiltSurface intensity={5} className="dash-quick-tilt h-full rounded-2xl">
-      <Link
-        to={to}
-        className="ui-card block h-full px-4 py-4 no-underline text-[var(--color-ink)]"
-      >
-        <p className="font-display font-semibold">{title}</p>
-        <p className="text-xs opacity-55 mt-1">{desc}</p>
-      </Link>
-    </TiltSurface>
   );
 }

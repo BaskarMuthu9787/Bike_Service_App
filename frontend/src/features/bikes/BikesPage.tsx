@@ -1,7 +1,8 @@
 import LoadError from "../../components/LoadError";
 import { useForm } from "react-hook-form";
 import { useSnackbar } from "notistack";
-import { DirectionsBike } from "@mui/icons-material";
+import NumberPlate from "../../components/brand/NumberPlate";
+import ServiceIcon from "../../components/brand/ServiceIcon";
 import { useCreateBikeMutation, useDeleteBikeMutation, useGetBikesQuery } from "../../app/api";
 import {
   Button,
@@ -44,9 +45,9 @@ export default function BikesPage() {
   });
 
   return (
-    <div className="grid lg:grid-cols-2 gap-8 animate-fade-up">
+    <div className="grid lg:grid-cols-2 gap-8">
       <section>
-        <PageHeader title="My bikes" subtitle="Your garage for doorstep service" />
+        <PageHeader title="My bikes" subtitle="Saved here so booking takes less typing" />
         {isLoading ? (
           <LoadingState label="Loading bikes" />
         ) : isError && bikes.length === 0 ? (
@@ -61,23 +62,23 @@ export default function BikesPage() {
             {bikes.map((b) => (
               <li key={b.id} className="ui-card p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className="shrink-0 flex h-14 w-14 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--color-forest)] to-[var(--color-leaf)] text-white"
-                    aria-hidden
-                  >
-                    <DirectionsBike />
+                  <span className="choice__icon">
+                    <ServiceIcon service="bike" />
                   </span>
                   <div className="min-w-0">
                     <p className="font-semibold flex flex-wrap items-center gap-2">
                       {b.brand} {b.model}
                       {b.is_primary && (
-                        <span className="text-[10px] uppercase tracking-wide rounded-full bg-[var(--color-mint)]/40 text-[var(--color-forest)] px-2 py-0.5 font-bold">
-                          Primary
+                        <span className="text-xs rounded-full bg-[var(--color-mint)]/40 text-[var(--color-forest)] px-2 py-0.5 font-bold">
+                          Main bike
                         </span>
                       )}
                     </p>
-                    <p className="text-sm text-muted">
-                      {b.registration_number} · {b.year}
+                    <div className="mt-1.5">
+                      <NumberPlate registration={b.registration_number} />
+                    </div>
+                    <p className="m-0 mt-1.5 text-sm text-muted">
+                      {b.year}
                       {b.color ? ` · ${b.color}` : ""}
                     </p>
                   </div>
@@ -100,7 +101,7 @@ export default function BikesPage() {
       </section>
 
       <Card className="p-5 h-fit surface-elevated">
-        <PageSection title="Add a bike" description="Register a two-wheeler for faster booking.">
+        <PageSection title="Add a bike" description="You only do this once.">
         <form onSubmit={onSubmit} className="space-y-3">
           <Field label="Brand" {...register("brand", { required: true })} />
           <Field label="Model" {...register("model", { required: true })} />
@@ -112,7 +113,7 @@ export default function BikesPage() {
           />
           <Field label="Color" {...register("color")} />
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" {...register("is_primary")} /> Primary bike
+            <input type="checkbox" {...register("is_primary")} /> This is my main bike
           </label>
           <Button type="submit" className="w-full" disabled={saving}>
             {saving ? "Saving…" : "Save bike"}
