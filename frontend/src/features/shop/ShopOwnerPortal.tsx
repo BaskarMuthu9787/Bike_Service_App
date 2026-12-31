@@ -237,7 +237,7 @@ export default function ShopOwnerPortal() {
   ];
 
   return (
-    <div className="page-stack animate-fade-up">
+    <div className="page-stack">
       <PageHeader
         title={profile.shop.name}
         subtitle={`Shop portal · ${profile.approval_status}`}
@@ -527,7 +527,7 @@ function OverviewTab({
         )}
       </Card>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         {metricCards.map(({ key, label, value, hint, panel, disabled }) => {
           const selected = panel != null && activePanel === panel;
           const clickable = !disabled && panel != null;
@@ -547,7 +547,7 @@ function OverviewTab({
                     : "border-[var(--color-border)] bg-[var(--color-surface)]"
               }`}
             >
-              <p className="text-xs text-muted uppercase font-semibold">{label}</p>
+              <p className="text-xs text-muted font-semibold">{label}</p>
               <p className="font-display text-2xl sm:text-3xl font-bold mt-1">{value}</p>
               <p className="text-xs text-muted mt-2">
                 {disabled ? "Available after approval" : hint}
@@ -583,7 +583,7 @@ function OverviewTab({
                     className="ui-card p-3 flex flex-wrap items-center justify-between gap-2 text-sm"
                   >
                     <div className="min-w-0">
-                      <p className="font-mono text-[10px] text-muted uppercase">{row.sku}</p>
+                      <p className="font-mono text-xs text-muted uppercase">{row.sku}</p>
                       <p className="font-semibold truncate">{row.name}</p>
                     </div>
                     <span
@@ -761,11 +761,11 @@ function OverviewTab({
           <Card className="p-4 space-y-3">
             <div className="grid sm:grid-cols-2 gap-3 text-sm">
               <div>
-                <p className="text-xs text-muted uppercase font-semibold">Owner</p>
+                <p className="text-xs text-muted font-semibold">Owner</p>
                 <p>{profile.user_name}</p>
               </div>
               <div>
-                <p className="text-xs text-muted uppercase font-semibold">Coordinates</p>
+                <p className="text-xs text-muted font-semibold">Coordinates</p>
                 <p>{profile.shop.latitude}, {profile.shop.longitude}</p>
               </div>
             </div>
@@ -817,15 +817,15 @@ function OverviewTab({
             ) : (
               <div className="grid sm:grid-cols-2 gap-3 text-sm">
                 <div>
-                  <p className="text-xs text-muted uppercase font-semibold">Shop name</p>
+                  <p className="text-xs text-muted font-semibold">Shop name</p>
                   <p>{profile.shop.name}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted uppercase font-semibold">Phone</p>
+                  <p className="text-xs text-muted font-semibold">Phone</p>
                   <p>{profile.shop.phone || "—"}</p>
                 </div>
                 <div className="sm:col-span-2">
-                  <p className="text-xs text-muted uppercase font-semibold">Address</p>
+                  <p className="text-xs text-muted font-semibold">Address</p>
                   <p>
                     {profile.shop.address_line}
                     {profile.shop.city ? `, ${profile.shop.city}` : ""}
@@ -940,7 +940,7 @@ function UploadedFilesPanel({
           )}
 
           <div className="space-y-1">
-            <p className="text-xs font-semibold text-muted uppercase tracking-wide">Recent uploads</p>
+            <p className="text-xs font-semibold text-muted">Recent uploads</p>
             <ul className="space-y-1 max-h-56 overflow-y-auto">
               {fileImports.map((imp) => (
                 <li key={imp.id}>
@@ -1397,7 +1397,7 @@ function StockTab({
 
         {!isReviewMode && (
         <div ref={savedCatalogRef} id="saved-sku-catalog" className="scroll-mt-4 space-y-2">
-          <p className="text-xs font-semibold text-muted uppercase tracking-wide">
+          <p className="text-xs font-semibold text-muted">
             Your saved SKU catalog
           </p>
           {inventory.length > 0 && (
@@ -1564,7 +1564,7 @@ function StockTab({
               <li key={row.id} className="ui-card p-3 flex flex-wrap gap-3 items-end justify-between">
                 <div className="min-w-0">
                   {row.sku && (
-                    <p className="font-mono text-[10px] text-muted uppercase tracking-wide">{row.sku}</p>
+                    <p className="font-mono text-xs text-muted">{row.sku}</p>
                   )}
                   <p className="font-semibold text-sm">{row.product.brand} {row.product.name}</p>
                   <p className="text-xs text-muted">{row.product.category?.name}</p>

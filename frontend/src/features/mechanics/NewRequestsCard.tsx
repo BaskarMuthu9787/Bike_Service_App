@@ -29,8 +29,8 @@ export default function NewRequestsCard() {
   };
 
   return (
-    <Card className="p-5 space-y-3 border-2 border-[var(--color-amber)]">
-      <h2 className="font-display text-lg font-semibold m-0">
+    <Card className="space-y-3 !border-2 !border-[var(--color-amber)] p-4 md:p-5">
+      <h2 className="m-0 text-xl font-bold">
         {requests.length} new request{requests.length === 1 ? "" : "s"} waiting
       </h2>
       <ul className="space-y-3 m-0 p-0 list-none">
@@ -39,16 +39,16 @@ export default function NewRequestsCard() {
             key={b.id}
             className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3"
           >
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold capitalize m-0">
+            <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+              <p className="m-0 text-lg font-bold leading-tight first-letter:uppercase">
                 {b.service_type.replace(/_/g, " ")}
-                {b.distance_km != null ? ` · ${b.distance_km} km away` : ""}
+                {b.distance_km != null ? `, ${b.distance_km} km away` : ""}
               </p>
               <p className="text-sm opacity-75 m-0 line-clamp-2">{b.issue_description}</p>
               <p className="text-xs text-muted m-0">
                 {b.booking_number}
                 {b.request_expires_at
-                  ? ` · answer by ${new Date(b.request_expires_at).toLocaleTimeString("en-IN", {
+                  ? `, answer by ${new Date(b.request_expires_at).toLocaleTimeString("en-IN", {
                       hour: "numeric",
                       minute: "2-digit",
                     })}`

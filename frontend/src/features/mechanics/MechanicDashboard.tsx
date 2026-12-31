@@ -37,6 +37,8 @@ import {
   PageHeader,
 } from "../../components/ui";
 import type { BookingStatus } from "../../types";
+import NumberPlate from "../../components/brand/NumberPlate";
+import { ratingText } from "../../lib/numberPlate";
 import NewRequestsCard from "./NewRequestsCard";
 
 const GPS_FRESH_MS = 30 * 60_000;
@@ -91,7 +93,7 @@ export default function MechanicDashboard() {
 
   if (error && (error as { status?: number }).status === 404) {
     return (
-      <div className="max-w-lg animate-fade-up space-y-4">
+      <div className="max-w-lg space-y-4">
         <PageHeader
           title="Complete mechanic profile"
           subtitle="Admin approval is required before you can go online."
@@ -159,15 +161,15 @@ export default function MechanicDashboard() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-up">
+    <div className="space-y-6">
       <PageHeader
-        title={isWorkshopColleague ? "My runs" : "Field console"}
+        title={isWorkshopColleague ? "My runs" : "My workshop"}
         subtitle={
           isWorkshopColleague
             ? `Workshop colleague · ${workshopCtx?.owner_name || "assigned runs only"}${
                 availableForRuns ? "" : " · unavailable for new runs today"
               }`
-            : `Approval: ${profile.approval_status} · ★ ${profile.rating_avg} (${profile.rating_count})`
+            : `${profile.approval_status === "approved" ? "Approved" : `Approval: ${profile.approval_status}`}. ${ratingText(profile.rating_avg, profile.rating_count)}`
         }
         actions={
           isWorkshopColleague ? (
@@ -184,7 +186,7 @@ export default function MechanicDashboard() {
                       }).unwrap();
                       enqueueSnackbar(
                         availableForRuns
-                          ? "You will not receive new leg requests until you turn this back on"
+                          ? "You will not receive new runs until you turn this back on"
                           : "You are available for pickup/return assignments",
                         { variant: "info" },
                       );
@@ -196,16 +198,16 @@ export default function MechanicDashboard() {
                 Available for runs today
               </label>
               <ButtonLink to="/bookings" variant="secondary">
-                Assigned jobs
+                My jobs
               </ButtonLink>
             </div>
           ) : (
             <Button
               disabled={toggling || profile.approval_status !== "approved"}
-              className={profile.is_online ? "!bg-emerald-700" : "!bg-slate-500"}
+              className={profile.is_online ? "" : "!bg-[var(--color-amber)] !text-[#16241d]"}
               onClick={toggleOnline}
             >
-              {toggling ? "Updating…" : profile.is_online ? "Go Offline" : "Go Online"}
+              {toggling ? "Updating…" : profile.is_online ? "Go offline" : "Go online"}
             </Button>
           )
         }
@@ -213,7 +215,7 @@ export default function MechanicDashboard() {
 
       {workshopCtx && !isWorkshopColleague && <NewRequestsCard />}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {isWorkshopColleague ? (
           <>
             <Stat
@@ -221,17 +223,17 @@ export default function MechanicDashboard() {
               value={String(openLegRows.length)}
               onClick={() => setDashPanel((p) => (p === "active" ? null : "active"))}
               active={dashPanel === "active"}
-              hint={dashPanel === "active" ? "Tap to hide" : "Pending & active legs"}
+              hint={dashPanel === "active" ? "Tap to hide" : "Waiting and active"}
             />
             <Stat
-              label="Completed legs"
+              label="Completed runs"
               value={String(completedLegRows.length)}
               onClick={() => setDashPanel((p) => (p === "history" ? null : "history"))}
               active={dashPanel === "history"}
               hint={dashPanel === "history" ? "Tap to hide" : "Finished pickup/return runs"}
             />
             <Stat
-              label="Leg earnings"
+              label="Run earnings"
               value={`₹${legSummary?.total_earnings ?? "0"}`}
               hint="From completed colleague runs"
             />
@@ -297,7 +299,7 @@ export default function MechanicDashboard() {
           {isWorkshopColleague ? (
             openLegRows.length === 0 ? (
               <EmptyState
-                title="No open leg tasks"
+                title="No open runs"
                 description="Your owner will send pickup or return requests."
               />
             ) : (
@@ -334,6 +336,8 @@ export default function MechanicDashboard() {
                     <BookingListCard
                       to={`/bookings/${b.id}`}
                       bookingNumber={b.booking_number}
+                      service={b.service_type}
+                      plate={b.bike_detail?.registration_number || b.car_detail?.registration_number}
                       title={b.service_type.replace(/_/g, " ")}
                       subtitle={`${jobListSubtitle(b)} · ${b.issue_description.slice(0, 80)}${b.issue_description.length > 80 ? "…" : ""}`}
                       status={b.status as BookingStatus}
@@ -350,11 +354,11 @@ export default function MechanicDashboard() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-semibold">
-                {isWorkshopColleague ? "Completed leg tasks" : "Job history"}
+                {isWorkshopColleague ? "Completed runs" : "Job history"}
               </h2>
               <p className="text-sm opacity-60">
                 {isWorkshopColleague
-                  ? `Handoff completed · ₹${legSummary?.total_earnings ?? "0"} leg earnings`
+                  ? `Handoff completed · ₹${legSummary?.total_earnings ?? "0"} earned from runs`
                   : `Paid and closed jobs · ${profile.jobs_completed} completed on profile`}
               </p>
             </div>
@@ -365,7 +369,7 @@ export default function MechanicDashboard() {
           {isWorkshopColleague ? (
             completedLegRows.length === 0 ? (
               <EmptyState
-                title="No completed legs yet"
+                title="No completed runs yet"
                 description="Each finished pickup or return run appears here with payout."
               />
             ) : (
@@ -401,6 +405,8 @@ export default function MechanicDashboard() {
                     <BookingListCard
                       to={`/bookings/${b.id}`}
                       bookingNumber={b.booking_number}
+                      service={b.service_type}
+                      plate={b.bike_detail?.registration_number || b.car_detail?.registration_number}
                       title={b.service_type.replace(/_/g, " ")}
                       subtitle={jobListSubtitle(b)}
                       status={b.status as BookingStatus}
@@ -415,7 +421,7 @@ export default function MechanicDashboard() {
       {isWorkshopColleague ? (
         openLegRows[0] ? (
           <Card className="p-5 border-[var(--color-leaf)]/40">
-            <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)]">
+            <p className="text-xs font-bold text-[var(--color-leaf)]">
               Next run
             </p>
             <div className="flex flex-wrap items-start justify-between gap-3 mt-2">
@@ -439,26 +445,31 @@ export default function MechanicDashboard() {
         ) : (
           <EmptyState
             title="No open runs"
-            description="When your owner assigns a pickup or return leg, it will appear here."
+            description="When your owner assigns a pickup or return run, it will appear here."
           />
         )
       ) : nextJob ? (
         <Card className="p-5 border-[var(--color-leaf)]/40">
-          <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)]">
+          <p className="text-xs font-bold text-[var(--color-leaf)]">
             Next job
           </p>
           <div className="flex flex-wrap items-start justify-between gap-3 mt-2">
             <div>
-              <p className="font-display text-xl font-semibold">{nextJob.booking_number}</p>
-              <p className="text-sm opacity-70 capitalize mt-0.5">
+              <h2 className="m-0 text-2xl font-bold leading-tight first-letter:uppercase">
                 {nextJob.service_type.replace(/_/g, " ")}
-              </p>
+              </h2>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <NumberPlate
+                  registration={nextJob.bike_detail?.registration_number || nextJob.car_detail?.registration_number}
+                />
+                <span className="text-sm text-muted">{nextJob.booking_number}</span>
+              </div>
             </div>
             <StatusBadge status={nextJob.status} />
           </div>
           <p className="text-sm mt-2 opacity-75 line-clamp-2">{nextJob.issue_description}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <ButtonLink to={`/bookings/${nextJob.id}`}>Open job workspace</ButtonLink>
+            <ButtonLink to={`/bookings/${nextJob.id}`}>Open job</ButtonLink>
           </div>
         </Card>
       ) : (
@@ -634,7 +645,7 @@ export function NearbyRequestsPage() {
   if (isLoading) return <LoadingState label="Loading nearby requests" />;
 
   return (
-    <div className="animate-fade-up space-y-4">
+    <div className=" space-y-4">
       <PageHeader
         title="Nearby requests"
         subtitle={
@@ -717,12 +728,12 @@ export function NearbyRequestsPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="font-semibold">{b.booking_number}</p>
                             {b.mechanic_detail && (
-                              <span className="text-[10px] font-bold uppercase tracking-wide rounded bg-[var(--color-amber)]/25 px-2 py-0.5">
+                              <span className="text-xs font-bold rounded bg-[var(--color-amber)]/25 px-2 py-0.5">
                                 Preferred for you
                               </span>
                             )}
                           </div>
-                          <p className="text-sm opacity-70 capitalize mt-0.5">
+                          <p className="text-sm opacity-70 first-letter:uppercase mt-0.5">
                             {b.service_type.replace(/_/g, " ")} ·{" "}
                             {b.service_mode === "workshop_visit" ? "Workshop visit" : "Pickup"} ·{" "}
                             {b.distance_km ?? "—"} km
@@ -914,14 +925,14 @@ function Stat({
   hint?: string;
 }) {
   const base =
-    "rounded-xl border border-[var(--color-border)] p-4 text-left w-full transition-shadow";
+    "rounded-xl border border-[var(--color-border)] p-4 text-left w-full";
   const themed = accent
     ? "bg-[var(--color-forest)] text-white border-transparent"
     : "bg-[var(--color-surface)]";
   const interactive = Boolean(onClick);
   const ring =
     active && !accent ? "ring-2 ring-[var(--color-leaf)] ring-offset-2 ring-offset-[var(--color-bg)]" : "";
-  const hover = interactive && !disabled ? "hover:shadow-md cursor-pointer" : "";
+  const hover = interactive && !disabled ? "hover:border-[var(--color-leaf)] cursor-pointer" : "";
   const disabledCls = disabled ? "opacity-60 cursor-not-allowed" : "";
 
   if (interactive) {
@@ -934,18 +945,18 @@ function Stat({
         aria-pressed={active}
         aria-label={`${label}: ${value}${hint ? `. ${hint}` : ""}`}
       >
-        <p className="text-xs uppercase opacity-50">{label}</p>
-        <p className="font-display text-2xl font-bold mt-1">{value}</p>
-        {hint ? <p className={`text-[10px] mt-2 ${accent ? "opacity-80" : "opacity-55"}`}>{hint}</p> : null}
+        <p className="m-0 text-sm opacity-75">{label}</p>
+        <p className="font-display mb-0 mt-1 text-3xl font-bold leading-none">{value}</p>
+        {hint ? <p className={`mb-0 mt-1.5 text-sm ${accent ? "opacity-90" : "opacity-70"}`}>{hint}</p> : null}
       </button>
     );
   }
 
   return (
     <div className={`${base} ${themed}`}>
-      <p className="text-xs uppercase opacity-50">{label}</p>
-      <p className="font-display text-2xl font-bold mt-1">{value}</p>
-      {hint ? <p className="text-[10px] mt-2 opacity-55">{hint}</p> : null}
+      <p className="m-0 text-sm opacity-75">{label}</p>
+      <p className="font-display mb-0 mt-1 text-3xl font-bold leading-none">{value}</p>
+      {hint ? <p className="text-xs mt-2 opacity-55">{hint}</p> : null}
     </div>
   );
 }

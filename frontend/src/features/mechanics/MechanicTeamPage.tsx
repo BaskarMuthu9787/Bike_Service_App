@@ -67,7 +67,7 @@ export default function MechanicTeamPage() {
   };
 
   return (
-    <div className="max-w-2xl space-y-4 animate-fade-up">
+    <div className="max-w-2xl space-y-4">
       <PageHeader
         title="Workshop team"
         subtitle="Add colleagues for pickup and return runs (pickup service bookings only)."
