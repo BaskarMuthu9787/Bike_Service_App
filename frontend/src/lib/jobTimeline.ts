@@ -13,7 +13,7 @@ export const JOB_STEP_LABELS: Record<JobTimelineStep, string> = {
   on_the_way: "On the way",
   vehicle_picked_up: "Vehicle picked up",
   on_the_way_to_workshop: "On the way to workshop",
-  in_service: "In Service",
+  in_service: "In service",
   awaiting_repair_approval: "Repair approval",
   repair_finished: "Repair finished",
   waiting_approval: "Bill approval",

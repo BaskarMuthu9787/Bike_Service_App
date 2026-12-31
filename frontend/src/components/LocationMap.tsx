@@ -57,7 +57,7 @@ export default function LocationMap({
 
   return (
     <div style={{ height }} className="overflow-hidden rounded-xl border border-black/10">
-      <MapContainer center={[lat, lng]} zoom={13} scrollWheelZoom style={{ height: "100%", width: "100%" }}>
+      <MapContainer center={[lat, lng]} zoom={13} scrollWheelZoom={false} style={{ height: "100%", width: "100%" }}>
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -75,7 +75,7 @@ export default function LocationMap({
         {route && (
           <Polyline
             positions={route}
-            pathOptions={{ color: "#2d6a4f", weight: 5, opacity: 0.85 }}
+            pathOptions={{ color: "#0b5d3b", weight: 5, opacity: 0.85 }}
           />
         )}
       </MapContainer>

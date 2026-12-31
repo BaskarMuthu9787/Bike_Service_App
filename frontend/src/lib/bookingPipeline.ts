@@ -1,9 +1,9 @@
 import type { BookingStatus } from "../types";
 
 export const PIPELINE_STEPS = [
-  { key: "assigned", label: "Assigned" },
+  { key: "assigned", label: "Booked" },
   { key: "en_route", label: "On the way" },
-  { key: "working", label: "In progress" },
+  { key: "working", label: "Repair" },
   { key: "pay", label: "Pay" },
 ] as const;
 

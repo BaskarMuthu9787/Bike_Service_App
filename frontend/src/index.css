@@ -1,37 +1,71 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+/* Anek Latin by Ek Type, SIL Open Font License. Served from the app itself. */
+@font-face {
+  font-family: "Anek Latin";
+  src: url("/fonts/anek-latin.woff2") format("woff2");
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+1FA-1FB, U+22A-22D, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+327, U+1E08-1E09, U+1E2E-1E2F, U+1E4C-1E4F, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215;
+}
+
+@font-face {
+  font-family: "Anek Latin";
+  src: url("/fonts/anek-latin-ext.woff2") format("woff2");
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+  unicode-range: U+D, U+20, U+A0, U+100-130, U+134-148, U+14A-151, U+154-17E, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1C4-1CC, U+1E6-1E7, U+1EA-1EB, U+1F1-1F3, U+1FA-21B, U+22A-22D, U+230-233, U+237, U+259, U+2B9-2BA, U+2BC, U+2BE-2BF, U+2C7-2CC, U+2DD, U+300-301, U+303-304, U+306-309, U+30B-30C, U+30F, U+311, U+31B, U+323, U+326, U+328, U+32E, U+331, U+1E08-1E09, U+1E0C-1E0F, U+1E14-1E17, U+1E1C-1E1D, U+1E20-1E21, U+1E24-1E25, U+1E2A-1E2B, U+1E2E-1E2F, U+1E36-1E37, U+1E3A-1E3B, U+1E42-1E49, U+1E4C-1E53, U+1E5A-1E5B, U+1E5E-1E69, U+1E6C-1E6F, U+1E78-1E7B, U+1E80-1E85, U+1E8E-1E8F, U+1E92-1E93, U+1E97, U+1E9E, U+1EF2-1EF9, U+2020, U+20A1, U+20A3-20A4, U+20A6-20A7, U+20A9-20AB, U+20AD-20AE, U+20B1-20B2, U+20B5, U+20B9-20BA, U+20BC-20BD, U+2113;
+}
+
+/* Small text was hard to read on phones. */
+@theme {
+  --text-xs: 0.875rem;
+  --text-sm: 0.9375rem;
+}
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --color-ink: #0f1c18;
-  --color-forest: #1b4332;
-  --color-leaf: #2d6a4f;
-  --color-mint: #95d5b2;
-  --color-sand: #f3efe6;
-  --color-amber: #e9a825;
+  color-scheme: light;
+  --color-ink: #16241d;
+  --color-forest: #0b5d3b;
+  --color-leaf: #0f7a4e;
+  --color-mint: #a9dcc0;
+  --color-sand: #f4f7f4;
+  --color-amber: #ffc61a;
   --color-surface: #ffffff;
-  --color-muted: rgba(15, 28, 24, 0.55);
-  --color-border: rgba(15, 28, 24, 0.1);
-  --font-display: "Space Grotesk", system-ui, sans-serif;
-  --font-body: "DM Sans", system-ui, sans-serif;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-  --shadow-sm: 0 1px 2px rgba(15, 28, 24, 0.06);
-  --shadow-md: 0 8px 24px rgba(15, 28, 24, 0.08);
-  --shadow-dash-lift: 0 20px 48px rgba(15, 28, 24, 0.14);
-  --shadow-dash-hero: 0 24px 56px rgba(27, 67, 50, 0.35);
+  --color-tint: #e6f2ea;
+  --color-danger: #b8301b;
+  --color-muted: #55655c;
+  --color-border: #d5ded8;
+  --font-display: "Anek Latin", system-ui, sans-serif;
+  --font-body: "Anek Latin", system-ui, sans-serif;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: none;
+  --shadow-md: 0 6px 20px rgba(11, 60, 38, 0.12);
 }
 
 html.dark {
+  color-scheme: dark;
   --color-ink: #e8f0eb;
-  --color-sand: #0d1612;
-  --color-surface: #132019;
-  --color-muted: rgba(232, 240, 235, 0.55);
-  --color-border: rgba(232, 240, 235, 0.12);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
-  --shadow-dash-lift: 0 20px 48px rgba(0, 0, 0, 0.45);
-  --shadow-dash-hero: 0 24px 56px rgba(0, 0, 0, 0.5);
+  --color-leaf: #6fcf9f;
+  --color-sand: #0f1a15;
+  --color-surface: #17251e;
+  --color-tint: #1f3429;
+  --color-danger: #ff8d78;
+  --color-muted: #a5b5ab;
+  --color-border: #2d4036;
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* The brand green is too dark to read as text on a dark page. */
+html.dark .text-\[var\(--color-forest\)\],
+html.dark .ui-btn-ghost {
+  color: var(--color-mint);
 }
 
 * {
@@ -42,20 +76,21 @@ html {
   overflow-x: hidden;
 }
 
-body {
+html body {
   margin: 0;
   min-height: 100vh;
   overflow-x: hidden;
   font-family: var(--font-body);
   color: var(--color-ink);
-  background:
-    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(45, 106, 79, 0.18), transparent),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(233, 168, 37, 0.12), transparent),
-    var(--color-sand);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  background: var(--color-sand);
 }
 
 h1, h2, h3, .font-display {
   font-family: var(--font-display);
+  font-stretch: 88%;
+  text-wrap: balance;
 }
 
 #root {
@@ -79,7 +114,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--color-amber);
+  outline: 3px solid var(--color-leaf);
   outline-offset: 2px;
 }
 
@@ -94,10 +129,15 @@ textarea:focus-visible {
   width: 100%;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  min-height: 46px;
   padding: 10px 12px;
-  background: transparent;
+  background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
+}
+
+.ui-field:hover:not(:disabled) {
+  border-color: var(--color-leaf);
 }
 
 .ui-field:disabled {
@@ -288,12 +328,14 @@ html.chat-camera-open body {
   gap: 0.4rem;
   border: none;
   border-radius: var(--radius-md);
-  padding: 10px 16px;
+  min-height: 44px;
+  padding: 9px 18px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 650;
+  line-height: 1.2;
   cursor: pointer;
   text-decoration: none;
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .ui-btn:disabled {
@@ -306,15 +348,27 @@ html.chat-camera-open body {
   color: #fff;
 }
 
+.ui-btn-primary:hover:not(:disabled) {
+  background: #084a2f;
+}
+
 .ui-btn-secondary {
-  background: transparent;
+  background: var(--color-surface);
   color: var(--color-ink);
   border: 1px solid var(--color-border);
 }
 
+.ui-btn-secondary:hover:not(:disabled) {
+  border-color: var(--color-leaf);
+}
+
 .ui-btn-amber {
   background: var(--color-amber);
-  color: #0f1c18;
+  color: #16241d;
+}
+
+.ui-btn-amber:hover:not(:disabled) {
+  background: #f2b700;
 }
 
 .ui-btn-danger {
@@ -350,15 +404,6 @@ html.dark .skeleton {
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
-}
-
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.animate-fade-up {
-  animation: fade-up 0.5s ease-out both;
 }
 
 .page-stack {
@@ -411,194 +456,149 @@ html.dark .skeleton {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.dash-hero {
-  box-shadow: var(--shadow-dash-hero);
-  transform-style: preserve-3d;
-}
-
-.dash-hero-glow {
-  pointer-events: none;
-  position: absolute;
-  border-radius: 999px;
-  filter: blur(48px);
-  opacity: 0.45;
-}
-
-.dash-tilt-surface {
-  transform-style: preserve-3d;
-  transition: transform 0.15s ease, box-shadow 0.2s ease;
-  will-change: transform;
-}
-
-.dash-active-booking {
-  border-color: color-mix(in srgb, var(--color-leaf) 45%, var(--color-border));
-  box-shadow: var(--shadow-md);
-}
-
-.dash-live-strip {
-  display: grid;
-  gap: 0;
+/* A vehicle's registration, drawn the way it is on the vehicle. */
+.number-plate {
+  display: inline-flex;
+  align-items: stretch;
   overflow: hidden;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-sm);
-}
-
-@media (min-width: 640px) {
-  .dash-live-strip {
-    grid-template-columns: 1.15fr 1fr;
-  }
-}
-
-.dash-live-strip-map {
-  min-height: 140px;
-  height: 100%;
-}
-
-.dash-live-strip-map .leaflet-container {
-  border-radius: 0;
-  min-height: 140px;
-}
-
-.dash-live-strip-meta {
-  padding: 1rem 1.15rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.booking-pipeline {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.35rem;
-}
-
-.booking-pipeline-step {
-  text-align: center;
-  padding: 0.45rem 0.25rem;
-  border-radius: 10px;
-  font-size: 0.65rem;
+  border: 2px solid #16241d;
+  border-radius: 6px;
+  background: #fff;
+  color: #16241d;
+  font-stretch: 82%;
   font-weight: 700;
-  line-height: 1.2;
-  border: 1px dashed var(--color-border);
-  opacity: 0.45;
-  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease, opacity 0.25s ease;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
-.booking-pipeline-step.is-done {
-  background: color-mix(in srgb, var(--color-forest) 12%, var(--color-surface));
-  border: 1px solid color-mix(in srgb, var(--color-leaf) 35%, var(--color-border));
-  color: var(--color-forest);
-  opacity: 1;
+.number-plate__ind {
+  display: flex;
+  align-items: flex-end;
+  padding: 0.3em 0.35em;
+  background: #1d4fa0;
+  color: #fff;
+  font-size: 0.5em;
+  letter-spacing: 0;
 }
 
-.booking-pipeline-step.is-active {
+.number-plate__no {
+  padding: 0.34em 0.5em 0.24em;
+}
+
+/* Too small to read the letters, so only the blue strip stays. */
+.number-plate--sm .number-plate__ind { width: 7px; padding: 0; font-size: 0; }
+.number-plate--sm { font-size: 0.95rem; border-width: 1.5px; border-radius: 5px; }
+.number-plate--md { font-size: 1.35rem; }
+.number-plate--lg { font-size: 2rem; border-width: 3px; border-radius: 8px; }
+
+.brand-plate {
+  display: inline-block;
+  padding: 0.36em 0.55em 0.26em;
+  border: 2px solid #16241d;
+  border-radius: 6px;
   background: var(--color-amber);
-  border: 1px solid var(--color-amber);
-  color: #0f1c18;
-  opacity: 1;
-  animation: pipeline-pulse 2.4s ease-in-out infinite;
+  color: #16241d;
+  font-stretch: 82%;
+  font-weight: 750;
+  font-size: 1.15rem;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-.booking-pipeline-step.is-pending {
-  border-style: dashed;
+.brand-plate--on-yellow { background: #fff; }
+
+/* Tiles that behave like radio buttons or links: services, vehicles, mechanics. */
+.choice {
+  display: flex;
+  cursor: pointer;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-@keyframes pipeline-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(233, 168, 37, 0.35); }
-  50% { box-shadow: 0 0 0 4px rgba(233, 168, 37, 0.12); }
+.choice:hover { border-color: var(--color-leaf); }
+
+.choice:has(input:checked),
+.choice[aria-pressed="true"] {
+  border-color: var(--color-forest);
+  background: var(--color-tint);
+  box-shadow: inset 0 0 0 1px var(--color-forest);
 }
 
-.dash-kpi-tilt {
-  display: block;
-  height: 100%;
+html.dark .choice:has(input:checked),
+html.dark .choice[aria-pressed="true"] {
+  border-color: var(--color-mint);
+  box-shadow: inset 0 0 0 1px var(--color-mint);
 }
 
-.dash-kpi-tilt > a,
-.dash-kpi-tilt > div {
-  height: 100%;
+.choice:has(input:focus-visible) {
+  outline: 3px solid var(--color-leaf);
+  outline-offset: 2px;
 }
 
-.dash-quick-tilt .ui-card {
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+.choice__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--color-tint);
+  color: var(--color-forest);
 }
 
-.dash-quick-tilt:hover .ui-card,
-.dash-quick-tilt:focus-within .ui-card {
-  border-color: color-mix(in srgb, var(--color-leaf) 50%, var(--color-border));
+html.dark .choice__icon { color: var(--color-mint); }
+
+/* Progress: one bar per step, so length and position are both readable. */
+.steps-bar {
+  display: flex;
+  gap: 4px;
 }
 
-.dash-stagger > * {
-  animation: fade-up 0.55s ease-out both;
+.steps-bar > span {
+  flex: 1;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--color-border);
 }
 
-.dash-stagger > *:nth-child(1) { animation-delay: 0.02s; }
-.dash-stagger > *:nth-child(2) { animation-delay: 0.06s; }
-.dash-stagger > *:nth-child(3) { animation-delay: 0.1s; }
-.dash-stagger > *:nth-child(4) { animation-delay: 0.14s; }
-.dash-stagger > *:nth-child(5) { animation-delay: 0.18s; }
-.dash-stagger > *:nth-child(6) { animation-delay: 0.22s; }
+.steps-bar > .is-done { background: var(--color-forest); }
+.steps-bar > .is-active { background: var(--color-amber); }
+html.dark .steps-bar > .is-done { background: var(--color-leaf); }
 
-.auth-showroom-vignette {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background:
-    radial-gradient(ellipse 70% 60% at 30% 70%, transparent 0%, rgba(0, 0, 0, 0.55) 100%),
-    radial-gradient(ellipse 90% 80% at 100% 50%, rgba(27, 67, 50, 0.25), transparent 55%);
+/* No actions right now: no empty box. */
+.actions-card:has(> .actions-row:empty):not(:has(> .actions-row ~ *)) {
+  display: none;
 }
 
-.auth-glass-panel {
-  border: 2px solid var(--color-amber);
-  background: rgba(8, 12, 10, 0.55);
-  box-shadow:
-    0 24px 70px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(233, 168, 37, 0.15) inset;
-  backdrop-filter: blur(14px);
-  transform-style: preserve-3d;
-  transition: transform 0.12s ease-out;
+/* The home page's one moment of motion: the scooter arrives. */
+@keyframes ride-in {
+  from { transform: translateX(-460px); }
+  to { transform: translateX(0); }
 }
 
-.auth-glass-panel-scroll {
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(233, 168, 37, 0.45) transparent;
+@keyframes wheel-spin {
+  from { transform: rotate(-900deg); }
+  to { transform: rotate(0); }
 }
 
-.auth-glass-panel-scroll::-webkit-scrollbar {
-  width: 6px;
-}
+.ride-in { animation: ride-in 1.5s cubic-bezier(0.2, 0.75, 0.25, 1) both; }
 
-.auth-glass-panel-scroll::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: rgba(233, 168, 37, 0.45);
-}
-
-.auth-hero-copy {
-  text-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
-  transform-style: preserve-3d;
-}
-
-.auth-page-grid {
-  perspective: 1400px;
+.ride-in .wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wheel-spin 1.5s cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth-glass-panel {
-    transition: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-fade-up,
-  .skeleton,
-  .dash-stagger > *,
-  .booking-pipeline-step.is-active {
+  .ride-in,
+  .ride-in .wheel,
+  .skeleton {
     animation: none !important;
-  }
-
-  .dash-tilt-surface {
-    transition: none;
   }
 }
