@@ -304,7 +304,7 @@ export default function AppLayout() {
           </div>
         </div>
         {!isShopOwner && (
-          <nav className={`${isCustomer ? "hidden md:flex" : "flex"} lg:hidden gap-1 overflow-x-auto px-3 pb-2`} aria-label="Sections">
+          <nav className={`${isCustomer ? "hidden md:flex" : "flex"} lg:hidden gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none]`} aria-label="Sections">
             {links.map((l) => (
               <NavLink
                 key={l.to}

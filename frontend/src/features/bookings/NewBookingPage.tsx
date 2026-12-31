@@ -66,6 +66,9 @@ function mechanicInitials(name: string) {
     .toUpperCase();
 }
 
+/** Where the map pin starts before the customer moves it. */
+const CITY_CENTRE = { lat: 13.0827, lng: 80.2707 };
+
 const BIKE_STEPS = ["Your bike", "The problem", "Your address", "Choose a mechanic", "Check and book"];
 const CAR_STEPS = ["Your car", "The problem", "Your address", "Choose a garage", "Check and book"];
 
@@ -84,7 +87,7 @@ export default function NewBookingPage() {
   const [step, setStep] = useState(0);
   // A service tile on the home screen opens this page with that service already chosen.
   const wantedService = searchParams.get("service");
-  const { register, handleSubmit, setValue, watch, getValues } = useForm({
+  const { register, handleSubmit, setValue, watch, getValues, setFocus } = useForm({
     defaultValues: {
       bike: "",
       car: "",
@@ -99,12 +102,13 @@ export default function NewBookingPage() {
       landmark: "",
       service_mode: "pickup" as BookingServiceMode,
       is_immediate: true,
-      latitude: 13.0827,
-      longitude: 80.2707,
+      latitude: CITY_CENTRE.lat,
+      longitude: CITY_CENTRE.lng,
       scheduled_at: "",
     },
   });
   const lat = Number(watch("latitude"));
+  const pinNotMoved = lat === CITY_CENTRE.lat && Number(watch("longitude")) === CITY_CENTRE.lng;
   const lng = Number(watch("longitude"));
   const serviceMode = watch("service_mode") as BookingServiceMode;
   // Mechanics come online and leave while the customer is filling this in.
@@ -287,6 +291,9 @@ export default function NewBookingPage() {
   const next = () => {
     if (!canNext()) {
       enqueueSnackbar(missing(), { variant: "warning" });
+      // Bring the empty box into view; it can be above the Continue button.
+      if (step === 1 && !getValues("issue_description").trim()) setFocus("issue_description");
+      if (step === 2) setFocus("address_line");
       return;
     }
     setStep((s) => Math.min(s + 1, STEPS.length - 1));
@@ -449,12 +456,12 @@ export default function NewBookingPage() {
               <legend className="mb-3 p-0 text-xl font-bold">What does it need?</legend>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {serviceTypeOptions.map((s) => (
-                  <label key={s.value} className="choice items-center gap-2.5 p-2.5">
+                  <label key={s.value} className="choice items-center gap-1.5 p-2 sm:gap-2.5 sm:p-2.5">
                     <input type="radio" value={s.value} className="sr-only" {...register("service_type")} />
-                    <span className="choice__icon !h-10 !w-10">
+                    <span className="choice__icon !h-8 !w-8 sm:!h-10 sm:!w-10">
                       <ServiceIcon service={s.value} fontSize="small" />
                     </span>
-                    <span className="min-w-0 font-semibold leading-tight">{s.label}</span>
+                    <span className="min-w-0 text-sm font-semibold leading-tight sm:text-base">{s.label}</span>
                   </label>
                 ))}
               </div>
@@ -546,6 +553,12 @@ export default function NewBookingPage() {
                 {geocodeLoading ? "Looking up…" : "Use GPS"}
               </Button>
             </div>
+            {pinNotMoved && !geocodeLoading && (
+              <p className="m-0 rounded-lg bg-[var(--color-amber)] px-3.5 py-2.5 font-semibold leading-snug text-[#16241d]">
+                The pin is still at the city centre. Tap Use GPS or tap your street on the map, so we
+                can find mechanics near you.
+              </p>
+            )}
             {geocodeLoading && (
               <p className="text-xs text-muted">Fetching address from map…</p>
             )}
@@ -582,16 +595,22 @@ export default function NewBookingPage() {
                 mechanic for the same vehicle and issue.
               </p>
             )}
-            <p className="m-0 text-muted">
-              {visibleNearby.length} online now.{" "}
-              {serviceMode === "workshop_visit"
-                ? "The nearest workshop is first."
-                : "The nearest mechanic is first."}
-            </p>
+            {visibleNearby.length > 0 && (
+              <p className="m-0 text-muted">
+                {visibleNearby.length} online now.{" "}
+                {serviceMode === "workshop_visit"
+                  ? "The nearest workshop is first."
+                  : "The nearest mechanic is first."}
+              </p>
+            )}
             {visibleNearby.length === 0 && (
               <EmptyState
-                title="No mechanics online nearby"
-                description="Adjust your location or try again shortly."
+                title={isCar ? "No garage is online near your pin" : "No mechanic is online near your pin"}
+                description={
+                  pinNotMoved
+                    ? "Your pin is still at the city centre. Go back and move it to your street."
+                    : "Go back to check the pin, or try again in a few minutes."
+                }
               />
             )}
             <ul className="space-y-2">

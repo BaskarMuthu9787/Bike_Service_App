@@ -352,7 +352,7 @@ export function Stepper({
       </div>
       <div className="steps-bar" aria-hidden>
         {steps.map((step, i) => (
-          <span key={step} className={i < current ? "is-done" : i === current ? "is-active" : ""} />
+          <span key={step} className={i < current || (expandable && i === steps.length - 1 && i === current) ? "is-done" : i === current ? "is-active" : ""} />
         ))}
       </div>
       {next && <p className="mb-0 mt-2 text-sm text-muted">Next: {next}</p>}

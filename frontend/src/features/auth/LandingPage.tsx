@@ -48,9 +48,9 @@ export default function LandingPage() {
         </header>
 
         <section className="mx-auto max-w-6xl px-4 pt-6 md:pt-10">
-          <div className="grid items-end gap-6 lg:grid-cols-[1fr_1.15fr]">
-            <div className="lg:pb-14">
-              <h1 className="m-0 text-[2.75rem] font-extrabold leading-[0.98] tracking-tight sm:text-6xl lg:text-7xl">
+          <div className="grid items-end gap-6 md:grid-cols-[1fr_1.15fr]">
+            <div className="md:pb-10 lg:pb-14">
+              <h1 className="m-0 text-[2.75rem] font-extrabold leading-[0.98] tracking-tight sm:text-6xl md:text-5xl lg:text-7xl">
                 We pick up your bike, fix it and bring it back
               </h1>
               <p className="mt-5 max-w-md text-lg leading-snug">
