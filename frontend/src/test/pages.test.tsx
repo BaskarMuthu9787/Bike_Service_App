@@ -60,7 +60,7 @@ describe("app pages", () => {
     renderPage(<BookingsPage />, { role: "customer" });
     expect(await screen.findByText("Bookings")).toBeInTheDocument();
     renderPage(<NewBookingPage />, { role: "customer" });
-    expect(await screen.findByText("Raise service request")).toBeInTheDocument();
+    expect(await screen.findByText("Book bike service")).toBeInTheDocument();
     renderPage(<PaymentsPage />, { role: "customer" });
     expect(await screen.findByText("Payment history")).toBeInTheDocument();
     renderPage(<PartsSearchPage />, { role: "customer" });
@@ -82,7 +82,7 @@ describe("app pages", () => {
 
   it("renders mechanic console, nearby requests, and team pages", async () => {
     renderPage(<MechanicDashboard />, { role: "mechanic" });
-    expect(await screen.findByText("Field console")).toBeInTheDocument();
+    expect(await screen.findByText("My workshop")).toBeInTheDocument();
     renderPage(<NearbyRequestsPage />, { role: "mechanic" });
     expect(await screen.findByText("Nearby requests")).toBeInTheDocument();
     renderPage(<MechanicTeamPage />, { role: "mechanic" });
