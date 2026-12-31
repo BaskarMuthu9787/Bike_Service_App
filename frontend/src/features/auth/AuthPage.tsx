@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { useSnackbar } from "notistack";
 import { useLoginMutation, useRegisterMutation, useRequestOtpMutation, useVerifyOtpMutation } from "../../app/api";
@@ -8,25 +8,21 @@ import { useAppDispatch } from "../../hooks/redux";
 import { customerHome } from "../../lib/verticalPaths";
 import { setVertical } from "../vertical/verticalSlice";
 import type { ServiceVertical } from "../../types";
-import AuthGlassPanel from "./AuthGlassPanel";
-import AuthPhotoFallback, { AuthBackdropGradients } from "./AuthPhotoFallback";
+import ScooterScene from "../../components/brand/ScooterScene";
+import { Button, Field, SelectField } from "../../components/ui";
 
 type Mode = "login" | "register" | "otp";
 
-const BIKE_SLIDES = [
-  { src: "/images/bikes/royal-enfield.jpg", label: "Royal Enfield" },
-  { src: "/images/bikes/ktm-duke.jpg", label: "KTM Duke" },
-  { src: "/images/bikes/sport-mt.jpg", label: "Yamaha MT / Sport" },
-  { src: "/images/bikes/adventure.jpg", label: "Adventure & car care" },
-] as const;
+const SIGNUP_ROLES = ["customer", "mechanic", "shop_owner"];
 
 export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
   const [mode, setMode] = useState<Mode>(initial);
-  const [showAuth, setShowAuth] = useState(initial === "register");
+  const [searchParams] = useSearchParams();
+  const wantedRole = searchParams.get("role") || "";
+  const signupRole = SIGNUP_ROLES.includes(wantedRole) ? wantedRole : "customer";
   const [otpPhone, setOtpPhone] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [debugOtp, setDebugOtp] = useState("");
-  const [slide, setSlide] = useState(0);
   const [apiReachable, setApiReachable] = useState<boolean | null>(null);
   const { register, handleSubmit } = useForm();
   const [login, { isLoading: loggingIn }] = useLoginMutation();
@@ -40,24 +36,6 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
   useEffect(() => {
     dispatch(logout());
   }, [dispatch]);
-
-  useEffect(() => {
-    const prevHtml = document.documentElement.style.overflow;
-    const prevBody = document.body.style.overflow;
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.documentElement.style.overflow = prevHtml;
-      document.body.style.overflow = prevBody;
-    };
-  }, []);
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setSlide((s) => (s + 1) % BIKE_SLIDES.length);
-    }, 4500);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     const base = (import.meta.env.VITE_API_URL || "/api/v1").replace(/\/$/, "");
@@ -96,7 +74,7 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
         err && typeof err === "object" && "status" in err ? (err as { status?: string | number }).status : undefined;
       if (status === "FETCH_ERROR" || status === "TIMEOUT_ERROR") {
         enqueueSnackbar(
-          "Cannot reach the API. Start the backend: cd backend && python manage.py runserver",
+          "We can't reach the server. Check your internet connection and try again.",
           { variant: "error" },
         );
         return;
@@ -166,244 +144,186 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
     }
   });
 
-  const panelTitle = mode === "login" ? "Sign in" : mode === "register" ? "Create account" : "Mobile OTP";
+  const heading =
+    mode === "login" ? "Sign in" : mode === "register" ? "Create your account" : "Sign in with OTP";
 
   return (
-    <div className="relative h-dvh max-h-dvh min-h-0 overflow-hidden bg-[#050807]">
-      <AuthPhotoFallback slides={[...BIKE_SLIDES]} activeSlide={slide} />
-
-      <AuthBackdropGradients />
-
-      {!showAuth && (
-        <nav className="absolute top-4 right-4 z-20 flex flex-col items-end gap-2 sm:top-6 sm:right-6">
-          <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("login");
-                setShowAuth(true);
-              }}
-              className="rounded-lg bg-[var(--color-amber)] px-5 py-2 text-sm font-bold text-[var(--color-ink)] shadow hover:brightness-105 transition"
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("register");
-                setShowAuth(true);
-              }}
-              className="rounded-lg bg-[var(--color-amber)] px-5 py-2 text-sm font-bold text-[var(--color-ink)] shadow hover:brightness-105 transition"
-            >
-              Create account
-            </button>
-          </div>
-          <Link
-            to="/"
-            className="rounded-lg px-3 py-2 text-sm font-medium text-white/90 hover:bg-white/10 transition"
-          >
-            ← Back to home
-          </Link>
-        </nav>
-      )}
-
-      <div className="auth-page-grid relative z-[3] grid h-full min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-2">
-        <div className="auth-hero-copy flex min-h-0 flex-col justify-end overflow-hidden p-6 sm:p-10 xl:p-14 text-white pt-16 lg:pt-10">
-          <p className="mb-2 text-sm font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">
-            {BIKE_SLIDES[slide].label}
-          </p>
-          <p className="font-display text-4xl sm:text-5xl xl:text-6xl font-bold leading-tight mb-3">
+    <div className="grid min-h-dvh bg-[var(--color-surface)] lg:grid-cols-[1.1fr_1fr]">
+      <div className="flex flex-col justify-between overflow-hidden bg-[var(--color-amber)] text-[#16241d]">
+        <div className="px-5 pt-5 sm:px-8 lg:px-12 lg:pt-10">
+          <Link to="/" className="brand-plate brand-plate--on-yellow no-underline" aria-label="Chennai BikeCare home">
             Chennai BikeCare
+          </Link>
+          <p className="mb-0 mt-12 hidden max-w-lg text-6xl font-extrabold leading-none tracking-tight [font-stretch:88%] lg:block">
+            We pick up your bike, fix it and bring it back
           </p>
-          <p className="text-base sm:text-lg text-white/90 max-w-md mb-4">
-            Doorstep bike service and workshop car care — Royal Enfield, KTM, city cars, and more across Chennai.
-          </p>
-          <div className="flex items-center gap-2" role="tablist" aria-label="Vehicle showcase">
-            {BIKE_SLIDES.map((bike, i) => (
-              <button
-                key={bike.label}
-                type="button"
-                role="tab"
-                aria-selected={i === slide}
-                aria-label={bike.label}
-                onClick={() => setSlide(i)}
-                className={`h-1.5 rounded-full transition-all ${
-                  i === slide ? "w-10 bg-[var(--color-amber)]" : "w-3 bg-white/45 hover:bg-white/70"
-                }`}
-              />
-            ))}
-          </div>
         </div>
-
-        <div className="flex h-full min-h-0 items-center justify-center overflow-hidden p-4 sm:p-6 lg:justify-end lg:pr-10 xl:pr-16">
-          {showAuth && (
-            <AuthGlassPanel title={panelTitle} onClose={() => setShowAuth(false)}>
-              <h1 className="font-display text-2xl font-bold mb-1 text-white pr-10">{panelTitle}</h1>
-              <p className="text-sm text-white/65 mb-6">
-                Customers, mechanics, and admins use the same portal.
-              </p>
-
-              {apiReachable === false && (
-                <div
-                  className="mb-4 rounded-lg border border-red-400/60 bg-red-950/80 px-3 py-2.5 text-xs text-red-100 leading-relaxed"
-                  role="alert"
-                >
-                  Cannot reach the API at{" "}
-                  <code className="text-red-50">{import.meta.env.VITE_API_URL || "/api/v1"}</code>.
-                  Start the backend:{" "}
-                  <code className="text-red-50">cd backend &amp;&amp; python manage.py runserver</code>
-                  , then hard-refresh this page (Ctrl+Shift+R).
-                </div>
-              )}
-
-              <div className="flex gap-1.5 mb-6 p-1.5 rounded-xl bg-black/25 border border-white/15">
-                {(["login", "register", "otp"] as Mode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMode(m)}
-                    className={`flex-1 rounded-lg py-2.5 text-sm font-bold capitalize transition ${
-                      mode === m
-                        ? "bg-[var(--color-amber)] text-[var(--color-ink)] shadow-[0_4px_14px_rgba(233,168,37,0.45)]"
-                        : "text-white/60 hover:text-white hover:bg-white/10"
-                    }`}
-                  >
-                    {m === "otp" ? "OTP" : m}
-                  </button>
-                ))}
-              </div>
-
-              {mode === "login" && (
-                <form onSubmit={onLogin} className="space-y-3">
-                  <input
-                    className="auth-input"
-                    placeholder="Email or phone"
-                    type="text"
-                    autoComplete="username"
-                    {...register("email", { required: true })}
-                  />
-                  <input
-                    className="auth-input"
-                    placeholder="Password"
-                    type="password"
-                    {...register("password", { required: true })}
-                  />
-                  <button className="auth-btn-primary w-full" disabled={loggingIn}>
-                    {loggingIn ? "Signing in…" : "Sign in"}
-                  </button>
-                </form>
-              )}
-
-              {mode === "register" && (
-                <form onSubmit={onRegister} className="space-y-3">
-                  <input className="auth-input" placeholder="First name" {...register("first_name", { required: true })} />
-                  <input className="auth-input" placeholder="Last name" {...register("last_name")} />
-                  <input className="auth-input" placeholder="Email" type="email" {...register("email", { required: true })} />
-                  <input className="auth-input" placeholder="Phone" {...register("phone")} />
-                  <input
-                    className="auth-input"
-                    placeholder="Password"
-                    type="password"
-                    {...register("password", { required: true })}
-                  />
-                  <label className="block text-xs text-white/70">
-                    Account type
-                    <select className="auth-input mt-1" {...register("role")} defaultValue="customer">
-                      <option value="customer">Customer</option>
-                      <option value="mechanic">Mechanic</option>
-                      <option value="shop_owner">Shop owner</option>
-                    </select>
-                  </label>
-                  <button className="auth-btn-primary w-full" disabled={registering}>
-                    {registering ? "Creating…" : "Create account"}
-                  </button>
-                </form>
-              )}
-
-              {mode === "otp" && (
-                <div className="space-y-3">
-                  <input
-                    className="auth-input"
-                    placeholder="Phone e.g. 9876543210"
-                    value={otpPhone}
-                    onChange={(e) => setOtpPhone(e.target.value)}
-                  />
-                  {!otpSent ? (
-                    <button className="auth-btn-primary w-full" type="button" onClick={sendOtp} disabled={requesting}>
-                      Send OTP
-                    </button>
-                  ) : (
-                    <form onSubmit={onVerifyOtp} className="space-y-3">
-                      {debugOtp && (
-                        <p className="text-xs text-[var(--color-ink)] bg-[var(--color-amber)] p-2.5 rounded-lg font-semibold">
-                          Dev OTP: {debugOtp}
-                        </p>
-                      )}
-                      <input className="auth-input" placeholder="OTP" {...register("otp", { required: true })} />
-                      <input className="auth-input" placeholder="First name (new users)" {...register("first_name")} />
-                      <button className="auth-btn-primary w-full" disabled={verifying}>
-                        Verify & continue
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
-
-              {import.meta.env.DEV && <p className="mt-6 text-xs text-white/50 leading-relaxed">
-                Demo: customer@demo.com / Customer@123 · mechanic@demo.com / Mechanic@123 · shop@demo.com / Shop@123 ·
-                admin@bikeservice.chennai / Admin@12345
-              </p>}
-              <button
-                type="button"
-                onClick={() => setShowAuth(false)}
-                className="mt-4 inline-flex items-center text-sm font-bold text-[var(--color-amber)] hover:underline"
-              >
-                ← Back
-              </button>
-            </AuthGlassPanel>
-          )}
-        </div>
+        <ScooterScene className="mx-auto mt-3 block w-full max-w-md lg:max-w-none" />
       </div>
 
-      <style>{`
-        .auth-input {
-          width: 100%;
-          border: 1.5px solid rgba(255, 255, 255, 0.18);
-          border-radius: 10px;
-          padding: 12px 14px;
-          background: rgba(0, 0, 0, 0.28);
-          color: #fff;
-          font: inherit;
-        }
-        .auth-input::placeholder { color: rgba(255, 255, 255, 0.42); }
-        .auth-input:focus {
-          outline: none;
-          border-color: var(--color-amber);
-          box-shadow: 0 0 0 3px rgba(233, 168, 37, 0.28);
-          background: rgba(0, 0, 0, 0.4);
-        }
-        .auth-btn-primary {
-          background: var(--color-amber);
-          color: var(--color-ink);
-          border: none;
-          border-radius: 10px;
-          padding: 13px 14px;
-          font-weight: 700;
-          font-size: 0.95rem;
-          cursor: pointer;
-          box-shadow: 0 8px 24px rgba(233, 168, 37, 0.4);
-        }
-        .auth-btn-primary:hover { filter: brightness(1.06); }
-        .auth-btn-primary:disabled { opacity: .6; }
-        @keyframes auth-kenburns {
-          from { transform: scale(1) translate(0, 0); }
-          to { transform: scale(1.12) translate(-1.5%, -1%); }
-        }
-        .auth-kenburns {
-          animation: auth-kenburns 4.5s ease-out forwards;
-          will-change: transform;
-        }
-      `}</style>
+      <main className="flex items-start justify-center px-5 py-8 sm:px-8 lg:items-center">
+        <div className="w-full max-w-md">
+          <h1 className="m-0 text-4xl font-bold leading-tight">{heading}</h1>
+          <p className="mb-6 mt-1 text-muted">
+            {mode === "register"
+              ? "It takes about a minute. You can book right after."
+              : "Customers, mechanics and shops all sign in here."}
+          </p>
+
+          {apiReachable === false && (
+            <div
+              className="mb-5 rounded-lg border border-[var(--color-danger)] px-4 py-3 text-[var(--color-danger)]"
+              role="alert"
+            >
+              We can't reach the server right now. Check your internet connection and reload this page.
+              {import.meta.env.DEV && (
+                <span className="mt-1 block text-sm">
+                  For developers: run <code>python manage.py runserver</code> in the backend folder.
+                </span>
+              )}
+            </div>
+          )}
+
+          {mode === "login" && (
+            <form onSubmit={onLogin} className="space-y-4">
+              <Field
+                label="Email or phone"
+                type="text"
+                autoComplete="username"
+                required
+                {...register("email", { required: true })}
+              />
+              <Field
+                label="Password"
+                type="password"
+                autoComplete="current-password"
+                required
+                {...register("password", { required: true })}
+              />
+              <Button type="submit" className="w-full !min-h-[50px] text-lg" disabled={loggingIn}>
+                {loggingIn ? "Signing in…" : "Sign in"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full !min-h-[50px]"
+                onClick={() => setMode("otp")}
+              >
+                Use a mobile OTP instead
+              </Button>
+            </form>
+          )}
+
+          {mode === "register" && (
+            <form onSubmit={onRegister} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="First name"
+                  autoComplete="given-name"
+                  required
+                  {...register("first_name", { required: true })}
+                />
+                <Field label="Last name" autoComplete="family-name" {...register("last_name")} />
+              </div>
+              <Field
+                label="Email"
+                type="email"
+                autoComplete="email"
+                required
+                {...register("email", { required: true })}
+              />
+              <Field
+                label="Phone"
+                type="tel"
+                autoComplete="tel"
+                hint="Your mechanic calls this number about pickup."
+                {...register("phone")}
+              />
+              <Field
+                label="Password"
+                type="password"
+                autoComplete="new-password"
+                required
+                {...register("password", { required: true })}
+              />
+              <SelectField label="I am a" {...register("role")} defaultValue={signupRole}>
+                <option value="customer">Customer</option>
+                <option value="mechanic">Mechanic</option>
+                <option value="shop_owner">Parts shop owner</option>
+              </SelectField>
+              <Button type="submit" className="w-full !min-h-[50px] text-lg" disabled={registering}>
+                {registering ? "Creating…" : "Create account"}
+              </Button>
+            </form>
+          )}
+
+          {mode === "otp" && (
+            <div className="space-y-4">
+              <Field
+                label="Mobile number"
+                type="tel"
+                autoComplete="tel"
+                placeholder="9876543210"
+                value={otpPhone}
+                onChange={(e) => setOtpPhone(e.target.value)}
+              />
+              {!otpSent ? (
+                <Button className="w-full !min-h-[50px] text-lg" type="button" onClick={sendOtp} disabled={requesting}>
+                  {requesting ? "Sending…" : "Send OTP"}
+                </Button>
+              ) : (
+                <form onSubmit={onVerifyOtp} className="space-y-4">
+                  {debugOtp && (
+                    <p className="m-0 rounded-lg bg-[var(--color-amber)] p-3 font-semibold text-[#16241d]">
+                      Test OTP: {debugOtp}
+                    </p>
+                  )}
+                  <Field
+                    label="OTP"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    required
+                    {...register("otp", { required: true })}
+                  />
+                  <Field label="First name" hint="Only needed if you are new here." {...register("first_name")} />
+                  <Button type="submit" className="w-full !min-h-[50px] text-lg" disabled={verifying}>
+                    {verifying ? "Checking…" : "Verify and continue"}
+                  </Button>
+                </form>
+              )}
+              <Button type="button" variant="secondary" className="w-full" onClick={() => setMode("login")}>
+                Use email and password
+              </Button>
+            </div>
+          )}
+
+          <div className="mt-7 flex flex-wrap items-center gap-x-3 border-t border-[var(--color-border)] pt-5">
+            <span className="text-muted">
+              {mode === "register" ? "Already have an account?" : "New to Chennai BikeCare?"}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              className="underline underline-offset-4"
+              onClick={() => setMode(mode === "register" ? "login" : "register")}
+            >
+              {mode === "register" ? "Sign in" : "Create account"}
+            </Button>
+          </div>
+
+          {import.meta.env.DEV && (
+            <details className="mt-4 text-sm text-muted">
+              <summary className="cursor-pointer">Demo accounts (testing only)</summary>
+              <ul className="mt-2 space-y-1 pl-4">
+                <li>customer@demo.com / Customer@123</li>
+                <li>mechanic@demo.com / Mechanic@123</li>
+                <li>shop@demo.com / Shop@123</li>
+                <li>admin@bikeservice.chennai / Admin@12345</li>
+              </ul>
+            </details>
+          )}
+        </div>
+      </main>
     </div>
   );
 }
