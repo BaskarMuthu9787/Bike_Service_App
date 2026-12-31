@@ -70,7 +70,7 @@ export default function BookingWorkApprovalPage() {
     pendingOptions.length > 0 && pendingOptions.every((o) => customerChoices[o.id] === "defer");
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-6 space-y-4 animate-fade-up">
+    <div className="mx-auto max-w-5xl px-4 py-6 space-y-4">
       <PageHeader
         title="Repair approval"
         subtitle={`${booking.booking_number} — choose what to fix now`}

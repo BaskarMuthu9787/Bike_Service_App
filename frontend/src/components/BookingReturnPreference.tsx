@@ -142,7 +142,7 @@ export default function BookingReturnPreference({ booking, onSaved }: Props) {
   return (
     <Card className="p-4 space-y-4">
       <div>
-        <h3 className="font-semibold">After service — how do you get your vehicle?</h3>
+        <h3 className="font-semibold">How do you want your vehicle back?</h3>
         <p className="text-xs text-muted mt-1">
           Pickup and return delivery each cost {TRIP_PRICE_TEXT}. Choose an option before paying the final bill.
         </p>
@@ -161,7 +161,7 @@ export default function BookingReturnPreference({ booking, onSaved }: Props) {
             <span>
               <span className="font-medium block">{DROP_MODE_LABELS[mode]}</span>
               {mode === "workshop_pickup" && (
-                <span className="text-xs text-muted">No drop fee — you visit the workshop.</span>
+                <span className="text-xs text-muted">No delivery fee. You go to the workshop.</span>
               )}
               {mode === "return_to_pickup" && (
                 <span className="text-xs text-muted">Mechanic returns to your pickup address.</span>

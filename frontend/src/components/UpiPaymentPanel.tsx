@@ -124,7 +124,7 @@ export default function UpiPaymentPanel({ bookingId, purpose, amountLabel, onPai
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wide opacity-60">Via UPI transaction</p>
+            <p className="text-xs font-bold opacity-60">Via UPI transaction</p>
             <div className="flex flex-wrap gap-2">
               {(["gpay", "phonepe", "paytm"] as UpiChannel[]).map((ch) => (
                 <Button
@@ -160,7 +160,7 @@ export default function UpiPaymentPanel({ bookingId, purpose, amountLabel, onPai
           )}
 
           <div className="space-y-2 opacity-50 pointer-events-none select-none">
-            <p className="text-xs font-bold uppercase tracking-wide">Via card transaction</p>
+            <p className="text-xs font-bold">Via card transaction</p>
             <Button type="button" variant="secondary" disabled className="w-full">
               Card (coming soon)
             </Button>

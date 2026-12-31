@@ -32,7 +32,7 @@ export function billingJourneySteps(booking: Booking): BillingJourneyStep[] {
     {
       id: "final_bill",
       label: "1. Final bill",
-      description: "Labour, parts, pickup fee, taxes — owner sends estimate to customer.",
+      description: "The mechanic sends the bill: labour, parts, pickup fee and tax.",
     },
   ];
   if (serviceMode === "pickup") {
@@ -40,19 +40,19 @@ export function billingJourneySteps(booking: Booking): BillingJourneyStep[] {
       id: "delivery_method",
       label: "2. Delivery method",
       description:
-        "Customer chooses workshop pickup or doorstep return; return km fee is added to the bill.",
+        "The customer collects the vehicle or asks for delivery. A delivery fee is added to the bill.",
     });
   }
   steps.push({
     id: "payment",
     label: serviceMode === "pickup" ? "3. Payment" : "2. Payment",
-    description: "Customer pays amount due via UPI; owner confirms receipt.",
+    description: "The customer pays by UPI and the mechanic confirms it arrived.",
   });
   if (serviceMode === "pickup") {
     steps.push({
       id: "return_execution",
       label: "4. Return handover",
-      description: "After pay: collect at workshop or run return delivery legs.",
+      description: "The vehicle is collected or delivered.",
     });
   }
   return steps;
