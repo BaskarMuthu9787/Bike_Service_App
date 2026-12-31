@@ -94,7 +94,7 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
   };
 
   return (
-    <div className="space-y-4 animate-fade-up">
+    <div className="space-y-4">
       <PageHeader
         title={standalone ? "Billing & estimate" : "Billing"}
         subtitle={booking.booking_number}

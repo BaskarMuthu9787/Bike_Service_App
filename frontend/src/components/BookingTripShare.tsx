@@ -108,7 +108,7 @@ export default function BookingTripShare({
             <p className="text-sm text-muted">Waiting for mechanic to share the trip link…</p>
           )}
           {booking.trip_share_updated_at && (
-            <p className="text-[10px] text-muted">
+            <p className="text-xs text-muted">
               Last updated {new Date(booking.trip_share_updated_at).toLocaleString()}
             </p>
           )}

@@ -86,7 +86,7 @@ export default function SuperAdminDashboard() {
   }
 
   return (
-    <div className="page-stack animate-fade-up">
+    <div className="page-stack">
       <PageHeader
         title="Super admin — platform monitor"
         subtitle="End-to-end visibility: customers, mechanics, shops, bookings, and lifecycle updates"
@@ -340,7 +340,7 @@ function BookingsTable({ rows }: { rows: SuperAdminBookingRow[] }) {
                 <Link to={`/bookings/${b.id}`} className="font-mono text-xs text-[var(--color-leaf)]">
                   {b.booking_number}
                 </Link>
-                <div className="text-[10px] opacity-60">{b.service_type}</div>
+                <div className="text-xs opacity-60">{b.service_type}</div>
               </td>
               <td>
                 <OutcomeBadge outcome={b.outcome} status={b.status} />
@@ -371,7 +371,7 @@ function OutcomeBadge({ outcome, status }: { outcome: string; status: string }) 
         ? "bg-red-100 text-red-800"
         : "bg-slate-100 text-slate-700";
   return (
-    <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${cls}`}>
+    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold uppercase ${cls}`}>
       {outcome === "in_progress" ? status.replace(/_/g, " ") : outcome}
     </span>
   );

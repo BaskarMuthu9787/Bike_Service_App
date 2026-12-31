@@ -58,7 +58,7 @@ export default function AdminDashboard() {
   const maxStatus = Math.max(1, ...(k.status_breakdown || []).map((s) => s.count));
 
   return (
-    <div className="space-y-8 animate-fade-up">
+    <div className="space-y-8">
       <PageHeader
         title="Admin dashboard"
         subtitle={`Operations overview${isFetching ? " · refreshing…" : ""}`}
@@ -100,7 +100,7 @@ export default function AdminDashboard() {
         </Card>
       )}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi
           label="Bookings today"
           value={k.bookings_today}
@@ -294,7 +294,7 @@ export function AdminMechanicsPage() {
   }
 
   return (
-    <div className="animate-fade-up space-y-4">
+    <div className=" space-y-4">
       <PageHeader
         title="Mechanic management"
         subtitle="Approve profiles, review bios, and filter by status"
@@ -507,9 +507,9 @@ function Kpi({
 }) {
   const body = (
     <>
-      <p className="text-xs uppercase tracking-wide opacity-50">{label}</p>
+      <p className="text-xs opacity-50">{label}</p>
       <p className="font-display text-2xl font-bold mt-1">{value}</p>
-      {hint && <p className="text-[11px] opacity-45 mt-1">{hint}</p>}
+      {hint && <p className="text-xs opacity-45 mt-1">{hint}</p>}
     </>
   );
   const className = `rounded-xl border p-4 block no-underline text-[var(--color-ink)] ${

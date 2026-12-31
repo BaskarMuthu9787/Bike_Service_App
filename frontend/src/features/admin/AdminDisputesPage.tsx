@@ -30,7 +30,7 @@ export default function AdminDisputesPage() {
   }
 
   return (
-    <div className="space-y-8 animate-fade-up">
+    <div className="space-y-8">
       <section>
         <PageHeader
           title="Payment disputes"

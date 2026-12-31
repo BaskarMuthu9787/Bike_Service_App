@@ -110,7 +110,7 @@ function ChatAttachmentBubble({
 
       {msg.message_type === "audio" && (
         <div className={mediaShell}>
-          <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70 mb-1">
+          <p className="text-xs font-semibold opacity-70 mb-1">
             Voice message
           </p>
           {mediaUrl ? (
@@ -695,7 +695,7 @@ export default function BookingChatPanel({ bookingId }: Props) {
   return (
     <>
       <h3 className="font-semibold mb-3">Chat</h3>
-      <p className="text-[10px] text-muted mb-2">
+      <p className="text-xs text-muted mb-2">
         Text, camera photos/videos, PDFs, documents, and voice notes (customer ↔ mechanic).
       </p>
       <div
@@ -738,7 +738,7 @@ export default function BookingChatPanel({ bookingId }: Props) {
                     : "bg-[var(--color-border)]/40 rounded-bl-md"
                 }`}
               >
-                {!mine && <p className="text-[10px] opacity-70 mb-0.5">{m.sender_name}</p>}
+                {!mine && <p className="text-xs opacity-70 mb-0.5">{m.sender_name}</p>}
                 {hasMedia ? (
                   <ChatAttachmentBubble msg={m} bookingId={bookingId} mine={mine} />
                 ) : (
@@ -957,7 +957,7 @@ export default function BookingChatPanel({ bookingId }: Props) {
           )}
         </button>
       </form>
-      <p id="chat-message-hint" className="text-[10px] text-muted m-0 mt-1.5 shrink-0">
+      <p id="chat-message-hint" className="text-xs text-muted m-0 mt-1.5 shrink-0">
         Enter to send · Shift+Enter for new line
       </p>
     </>

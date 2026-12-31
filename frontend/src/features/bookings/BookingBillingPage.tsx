@@ -11,8 +11,8 @@ export default function BookingBillingPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[var(--color-surface)]">
-      <div className="mx-auto max-w-2xl px-4 py-6">
+    <div>
+      <div className="mx-auto max-w-2xl">
         <BookingBillingPanel bookingId={bookingId} standalone />
       </div>
     </div>

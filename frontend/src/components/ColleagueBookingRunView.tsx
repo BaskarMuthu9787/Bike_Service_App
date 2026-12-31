@@ -77,7 +77,7 @@ export default function ColleagueBookingRunView({
       : null;
 
   return (
-    <div className="grid min-w-0 max-w-full gap-6 lg:grid-cols-1 animate-fade-up">
+    <div className="grid min-w-0 max-w-full gap-6 lg:grid-cols-1">
       <div className="space-y-4">
         <PageHeader
           title={booking.booking_number}
@@ -92,7 +92,7 @@ export default function ColleagueBookingRunView({
               </p>
             )}
             <p className="text-sm m-0">
-              <strong>Leg request:</strong> {assignment.leg_label}. You only need to complete this
+              <strong>New run for you:</strong> {assignment.leg_label}. You only need to complete this
               run — not repair, billing, or full job status.
             </p>
             <div className="flex flex-wrap gap-2">
@@ -117,13 +117,13 @@ export default function ColleagueBookingRunView({
 
         {(assignment.status === "active" || runDone) && (
           <Card className="p-4">
-            <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-leaf)] mb-2">
+            <p className="text-xs font-bold text-[var(--color-leaf)] mb-2">
               Your steps
             </p>
             <Stepper
               steps={[...labels]}
               current={runDone ? labels.length : Math.min(stepIdx, labels.length - 1)}
-              compactLabel
+              expandable
             />
             {!runDone && assignment.expected_payout && (
               <p className="text-sm font-semibold text-[var(--color-forest)] mt-3 mb-0">

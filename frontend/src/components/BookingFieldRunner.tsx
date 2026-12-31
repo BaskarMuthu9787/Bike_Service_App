@@ -19,7 +19,7 @@ export default function BookingFieldRunner({ runner, bookingStatus, tripShareUrl
 
   return (
     <Card className="p-4 space-y-2 border border-[var(--color-amber)]/40 bg-[var(--color-surface-muted)]/50">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-amber)] m-0">
+      <p className="text-xs font-semibold text-[var(--color-amber)] m-0">
         Workshop pickup team
       </p>
       <p className="text-sm font-medium m-0">

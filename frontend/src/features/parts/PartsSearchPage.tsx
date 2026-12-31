@@ -27,7 +27,7 @@ function OfferRow({ offer }: { offer: PartSearchOffer }) {
             <>
               <p className="text-xs text-muted line-through">₹{offer.list_price}</p>
               <p className="font-display text-xl font-bold text-[var(--color-forest)]">₹{offer.price}</p>
-              <p className="text-[10px] font-semibold text-[var(--color-amber)]">{offer.discount_percent}% off</p>
+              <p className="text-xs font-semibold text-[var(--color-amber)]">{offer.discount_percent}% off</p>
             </>
           ) : (
             <p className="font-display text-xl font-bold text-[var(--color-forest)]">₹{offer.price}</p>
@@ -99,17 +99,17 @@ export default function PartsSearchPage() {
   }, [initialQ]);
 
   return (
-    <div className="animate-fade-up space-y-4 max-w-3xl">
+    <div className="space-y-4">
       <PageHeader
         title="Parts nearby"
         subtitle={
           booking
             ? `Comparing shops near booking ${booking.booking_number}`
-            : "Search spare parts by price and distance (Chennai pilot)"
+            : "Search spare parts by price and distance"
         }
       />
 
-      <Card className="p-4 space-y-3 surface-elevated">
+      <Card className="p-4 space-y-3">
         <Field
           label="Search"
           placeholder="e.g. engine oil, brake shoes"
@@ -185,7 +185,7 @@ export default function PartsSearchPage() {
           description="Try a broader search term, increase radius, or run seed_parts on the backend."
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid gap-3 p-0 md:grid-cols-2 lg:grid-cols-3">
           {results.map((offer) => (
             <OfferRow key={`${offer.shop_id}-${offer.product_id}`} offer={offer} />
           ))}

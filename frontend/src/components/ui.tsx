@@ -1,5 +1,7 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { Link } from "react-router-dom";
+import NumberPlate from "./brand/NumberPlate";
+import ServiceIcon from "./brand/ServiceIcon";
 import StatusBadge from "./StatusBadge";
 import type { BookingStatus } from "../types";
 
@@ -61,8 +63,8 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
       <div>
-        <h1 className="font-display text-3xl font-bold">{title}</h1>
-        {subtitle && <p className="text-sm mt-1" style={{ color: "var(--color-muted)" }}>{subtitle}</p>}
+        <h1 className="m-0 text-3xl font-bold leading-tight md:text-4xl">{title}</h1>
+        {subtitle && <p className="mt-1 mb-0" style={{ color: "var(--color-muted)" }}>{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
@@ -80,9 +82,9 @@ export function EmptyState({
 }) {
   return (
     <Card className="p-8 text-center border-dashed">
-      <p className="font-display text-lg font-semibold mb-1">{title}</p>
+      <p className="font-display text-xl font-bold mb-1">{title}</p>
       {description && (
-        <p className="text-sm mb-4" style={{ color: "var(--color-muted)" }}>
+        <p className="mx-auto mb-4 max-w-md" style={{ color: "var(--color-muted)" }}>
           {description}
         </p>
       )}
@@ -110,9 +112,9 @@ export function Field({
   const fieldId = id || props.name;
   return (
     <label className="block space-y-1.5" htmlFor={fieldId}>
-      <span className="text-sm font-medium">{label}</span>
+      <span className="font-semibold">{label}</span>
       <input id={fieldId} className="ui-field" {...props} />
-      {hint && <span className="text-xs" style={{ color: "var(--color-muted)" }}>{hint}</span>}
+      {hint && <span className="text-sm" style={{ color: "var(--color-muted)" }}>{hint}</span>}
     </label>
   );
 }
@@ -126,7 +128,7 @@ export function SelectField({
   const fieldId = id || props.name;
   return (
     <label className="block space-y-1.5" htmlFor={fieldId}>
-      <span className="text-sm font-medium">{label}</span>
+      <span className="font-semibold">{label}</span>
       <select id={fieldId} className="ui-field" {...props}>
         {children}
       </select>
@@ -142,7 +144,7 @@ export function TextAreaField({
   const fieldId = id || props.name;
   return (
     <label className="block space-y-1.5" htmlFor={fieldId}>
-      <span className="text-sm font-medium">{label}</span>
+      <span className="font-semibold">{label}</span>
       <textarea id={fieldId} className="ui-field min-h-24" {...props} />
     </label>
   );
@@ -163,24 +165,16 @@ export function KpiCard({
 }) {
   const inner = (
     <>
-      <p
-        className={`text-[11px] uppercase tracking-wide font-semibold ${
-          accent || to ? "text-[var(--color-amber)]" : "opacity-55"
-        }`}
-      >
-        {label}
-      </p>
-      <p className="font-display text-3xl font-bold mt-1">{value}</p>
-      {hint && <p className="text-xs opacity-50 mt-1 truncate">{hint}</p>}
+      <p className={`m-0 text-sm ${accent ? "text-white/85" : "text-muted"}`}>{label}</p>
+      <p className="font-display mb-0 mt-1 text-3xl font-bold leading-none">{value}</p>
+      {hint && (
+        <p className={`mb-0 mt-1.5 truncate text-sm ${accent ? "text-white/85" : "text-muted"}`}>{hint}</p>
+      )}
     </>
   );
-  const className = `block rounded-2xl px-4 py-4 no-underline ${
-    accent
-      ? "bg-[var(--color-forest)] text-white"
-      : to
-        ? "bg-[var(--color-ink)] text-white"
-        : "ui-card text-[var(--color-ink)]"
-  }`;
+  const className = `block rounded-xl px-4 py-4 no-underline ${
+    accent ? "bg-[var(--color-forest)] text-white" : "ui-card text-[var(--color-ink)]"
+  } ${to ? "hover:border-[var(--color-leaf)]" : ""}`;
 
   if (to) {
     return (
@@ -209,7 +203,7 @@ export function PageSection({
     <section className={className}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-display text-lg font-semibold">{title}</h2>
+          <h2 className="m-0 text-xl font-bold">{title}</h2>
           {description && <p className="text-sm text-muted mt-0.5">{description}</p>}
         </div>
         {actions}
@@ -239,10 +233,10 @@ export function FilterChips<T extends string>({
           role="tab"
           aria-selected={value === f.key}
           onClick={() => onChange(f.key)}
-          className={`rounded-full px-3 py-1.5 text-xs font-semibold border cursor-pointer transition ${
+          className={`min-h-10 rounded-full px-4 py-1.5 text-sm font-semibold border cursor-pointer transition ${
             value === f.key
               ? "bg-[var(--color-forest)] text-white border-[var(--color-forest)]"
-              : "border-[var(--color-border)] text-muted hover:bg-[var(--color-border)]/30"
+              : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink)] hover:border-[var(--color-leaf)]"
           }`}
         >
           {f.label}
@@ -258,26 +252,36 @@ export function BookingListCard({
   title,
   subtitle,
   status,
+  service,
+  plate,
 }: {
   to: string;
   bookingNumber: string;
   title: string;
   subtitle?: string;
   status: BookingStatus;
+  /** Service code, for the icon. */
+  service?: string;
+  /** Registration number of the vehicle. */
+  plate?: string | null;
 }) {
   return (
-    <Link
-      to={to}
-      className="ui-card flex items-center justify-between gap-3 p-4 no-underline text-[var(--color-ink)] hover:shadow-md transition-shadow"
-    >
+    <Link to={to} className="choice items-start gap-3 p-4">
+      {service && (
+        <span className="choice__icon">
+          <ServiceIcon service={service} />
+        </span>
+      )}
       <div className="min-w-0 flex-1">
-        <p className="font-semibold capitalize">{title}</p>
-        <p className="text-xs text-muted font-mono mt-0.5">{bookingNumber}</p>
-        {subtitle && <p className="text-sm text-muted mt-1 line-clamp-2">{subtitle}</p>}
-      </div>
-      <div className="flex flex-col items-end gap-2 shrink-0">
-        <StatusBadge status={status} />
-        <span className="text-[var(--color-leaf)] text-lg" aria-hidden>›</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="m-0 text-lg font-bold leading-tight first-letter:uppercase">{title}</p>
+          <StatusBadge status={status} />
+        </div>
+        {subtitle && <p className="mb-0 mt-1 line-clamp-2 leading-snug text-muted">{subtitle}</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {plate && <NumberPlate registration={plate} />}
+          <span className="text-sm text-muted">{bookingNumber}</span>
+        </div>
       </div>
     </Link>
   );
@@ -289,11 +293,11 @@ export function SummaryGrid({
   items: { label: string; value: ReactNode }[];
 }) {
   return (
-    <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+    <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3">
       {items.map((item) => (
         <div key={item.label} className="border-b border-[var(--color-border)] pb-2 sm:border-0 sm:pb-0">
-          <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{item.label}</dt>
-          <dd className="mt-0.5 font-medium">{item.value}</dd>
+          <dt className="text-sm text-muted">{item.label}</dt>
+          <dd className="m-0 font-semibold break-words">{item.value}</dd>
         </div>
       ))}
     </dl>
@@ -314,12 +318,12 @@ export function WizardShell({
   footer?: ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-2xl animate-fade-up">
+    <div className="mx-auto max-w-2xl">
       <PageHeader title={title} subtitle={subtitle} />
       {stepper}
       <Card className="p-5 md:p-6 mb-4">{children}</Card>
       {footer && (
-        <div className="sticky bottom-0 z-10 -mx-4 px-4 py-3 md:static md:mx-0 md:px-0 md:py-0 border-t md:border-0 border-[var(--color-border)] bg-[var(--color-sand)]/95 md:bg-transparent backdrop-blur-sm md:backdrop-blur-none">
+        <div className="sticky bottom-[56px] z-10 -mx-4 px-4 py-3 md:static md:mx-0 md:px-0 md:py-0 md:pb-0 border-t md:border-0 border-[var(--color-border)] bg-[var(--color-sand)]/95 md:bg-transparent backdrop-blur-sm md:backdrop-blur-none">
           <div className="flex flex-wrap gap-2 justify-between">{footer}</div>
         </div>
       )}
@@ -330,54 +334,65 @@ export function WizardShell({
 export function Stepper({
   steps,
   current,
-  compactLabel,
+  expandable = false,
 }: {
   steps: string[];
   current: number;
-  compactLabel?: boolean;
+  /** Long lists stay folded; the bar and the current step are always visible. */
+  expandable?: boolean;
 }) {
-  const pct = steps.length > 1 ? ((current + 1) / steps.length) * 100 : 100;
+  const next = steps[current + 1];
   return (
-    <div className="mb-4 space-y-2">
-      {compactLabel && (
-        <p className="text-xs font-semibold text-muted">
-          Step {current + 1} of {steps.length}: <span className="text-[var(--color-ink)]">{steps[current]}</span>
+    <div className="mb-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+        <p className="m-0 text-lg font-bold leading-tight">{steps[current]}</p>
+        <p className="m-0 text-sm text-muted">
+          Step {current + 1} of {steps.length}
         </p>
-      )}
-      <div className="h-1.5 rounded-full bg-[var(--color-border)] overflow-hidden" aria-hidden>
-        <div
-          className="h-full rounded-full bg-[var(--color-forest)] transition-all duration-300"
-          style={{ width: `${pct}%` }}
-        />
       </div>
-      <ol className="flex flex-wrap gap-2" aria-label="Progress">
-        {steps.map((step, i) => {
-          const active = i === current;
-          const done = i < current;
-          return (
-            <li
-              key={step}
-              className={`rounded-full px-3 py-1 text-xs font-semibold border ${
-                active
-                  ? "bg-[var(--color-forest)] text-white border-[var(--color-forest)]"
-                  : done
-                    ? "bg-[var(--color-mint)]/30 border-[var(--color-leaf)] text-[var(--color-forest)]"
-                    : "border-[var(--color-border)] opacity-60"
-              }`}
-              aria-current={active ? "step" : undefined}
-            >
-              {i + 1}. {step}
-            </li>
-          );
-        })}
-      </ol>
+      <div className="steps-bar" aria-hidden>
+        {steps.map((step, i) => (
+          <span key={step} className={i < current || (expandable && i === steps.length - 1 && i === current) ? "is-done" : i === current ? "is-active" : ""} />
+        ))}
+      </div>
+      {next && <p className="mb-0 mt-2 text-sm text-muted">Next: {next}</p>}
+      {expandable && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-sm font-semibold text-[var(--color-leaf)]">
+            See all {steps.length} steps
+          </summary>
+          <ol className="mt-3 space-y-1.5 p-0" aria-label="Progress">
+            {steps.map((step, i) => (
+              <li
+                key={step}
+                className={`flex list-none items-center gap-2.5 ${i > current ? "text-muted" : ""} ${i === current ? "font-bold" : ""}`}
+                aria-current={i === current ? "step" : undefined}
+              >
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    i < current
+                      ? "bg-[var(--color-forest)] text-white"
+                      : i === current
+                        ? "bg-[var(--color-amber)] text-[#16241d]"
+                        : "border border-[var(--color-border)]"
+                  }`}
+                  aria-hidden
+                >
+                  {i < current ? "✓" : i + 1}
+                </span>
+                {step}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }
 
 export function PageRouteSkeleton() {
   return (
-    <div className="page-stack animate-fade-up" aria-hidden>
+    <div className="page-stack" aria-hidden>
       <div className="skeleton h-10 w-2/5 max-w-xs" />
       <div className="skeleton h-4 w-3/5 max-w-md" />
       <div className="skeleton h-36 w-full rounded-2xl" />

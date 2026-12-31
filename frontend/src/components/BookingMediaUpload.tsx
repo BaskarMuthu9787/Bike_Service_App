@@ -1,3 +1,4 @@
+import { AddAPhoto } from "@mui/icons-material";
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   BOOKING_MEDIA_MAX_FILES,
@@ -182,7 +183,7 @@ export default function BookingMediaUpload({
   return (
     <>
       <section
-        className="booking-media-upload rounded-xl border-2 border-dashed border-[var(--color-amber)]/55 bg-gradient-to-br from-[var(--color-amber)]/[0.08] to-[var(--color-forest)]/[0.06] p-4 sm:p-5"
+        className="booking-media-upload rounded-xl border-2 border-dashed border-[var(--color-border)] p-4"
         aria-labelledby={`${inputId}-legend`}
       >
         <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
@@ -191,7 +192,7 @@ export default function BookingMediaUpload({
               Photos / video / PDF <span className="font-normal text-muted">(optional)</span>
             </h3>
             <p className="text-xs text-muted mt-0.5 leading-relaxed">
-              Up to {maxFiles} files, multiple selection OK. Per file: photos/PDF ≤{" "}
+              Up to {maxFiles} files. Photos and PDF ≤{" "}
               {formatMegabytes(BOOKING_MEDIA_MAX_IMAGE_BYTES)}, video ≤{" "}
               {formatMegabytes(BOOKING_MEDIA_MAX_VIDEO_BYTES)}. Total ≤{" "}
               {formatMegabytes(BOOKING_MEDIA_MAX_TOTAL_BYTES)}.
@@ -249,9 +250,7 @@ export default function BookingMediaUpload({
               htmlFor={inputId}
               className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]/80 px-4 py-6 text-center transition hover:border-[var(--color-leaf)] hover:bg-[var(--color-surface)]"
             >
-              <span className="text-2xl" aria-hidden>
-                📷
-              </span>
+              <AddAPhoto className="text-[var(--color-forest)]" aria-hidden />
               <span className="text-sm font-semibold text-[var(--color-forest)]">Choose photos, video, or PDF</span>
               <span className="text-xs text-muted">Select multiple files at once</span>
             </label>

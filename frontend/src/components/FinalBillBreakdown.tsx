@@ -21,7 +21,7 @@ function Section({
           : "border-[var(--color-border)] bg-[var(--color-sand)]/40"
       }`}
     >
-      <h4 className="text-xs font-bold uppercase tracking-wide text-muted m-0">{title}</h4>
+      <h4 className="text-xs font-bold text-muted m-0">{title}</h4>
       <ul className="m-0 p-0 list-none space-y-1.5 text-sm">
         {lines.map((line) => (
           <li
@@ -58,7 +58,7 @@ export default function FinalBillBreakdown({ booking, showReturnReminder = true 
       <div>
         <h3 className="font-semibold m-0">Final bill breakdown</h3>
         <p className="text-xs text-muted mt-1 mb-0">
-          All charges that make up your total — logistics, approved work, taxes, and fees.
+          Everything in your total: pickup and return, approved work, tax and fees.
         </p>
       </div>
 
@@ -73,7 +73,7 @@ export default function FinalBillBreakdown({ booking, showReturnReminder = true 
           <strong>Return type {returnChosen ? "locked" : "required"}: </strong>
           {returnChosen
             ? DROP_MODE_LABELS[booking.drop_mode as DropMode] ?? booking.drop_mode
-            : "Choose workshop pickup or doorstep delivery below before paying."}
+            : "Choose workshop pickup or doorstep delivery above before paying."}
           {returnChosen && serviceMode === "pickup" && (
             <span className="block text-xs mt-1 text-muted">
               Return journey: ₹{Number(booking.drop_fee ?? 0).toFixed(2)}

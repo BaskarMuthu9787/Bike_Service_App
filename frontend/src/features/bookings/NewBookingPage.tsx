@@ -27,6 +27,9 @@ import { googleMapsDirectionsUrl, googleMapsSearchUrl } from "../../lib/maps";
 import { formatRupees, pickupFeeNote } from "../../lib/pricePreview";
 import { TRIP_PRICE_TEXT } from "../../lib/tripFee";
 import LocationMap from "../../components/LocationMap";
+import NumberPlate from "../../components/brand/NumberPlate";
+import ServiceIcon from "../../components/brand/ServiceIcon";
+import { formatPlate, jobsText, ratingText } from "../../lib/numberPlate";
 import BookingMediaUpload, {
   getBookingMediaFiles,
   validateBookingMediaItems,
@@ -40,7 +43,6 @@ import {
   LoadingState,
   Field,
   PageHeader,
-  SelectField,
   Stepper,
   SummaryGrid,
   TextAreaField,
@@ -64,8 +66,11 @@ function mechanicInitials(name: string) {
     .toUpperCase();
 }
 
-const BIKE_STEPS = ["Bike", "Issue", "Location", "Mechanic", "Confirm"];
-const CAR_STEPS = ["Car", "Issue", "Location", "Garage", "Confirm"];
+/** Where the map pin starts before the customer moves it. */
+const CITY_CENTRE = { lat: 13.0827, lng: 80.2707 };
+
+const BIKE_STEPS = ["Your bike", "The problem", "Your address", "Choose a mechanic", "Check and book"];
+const CAR_STEPS = ["Your car", "The problem", "Your address", "Choose a garage", "Check and book"];
 
 export default function NewBookingPage() {
   const vertical = useServiceVertical();
@@ -80,12 +85,15 @@ export default function NewBookingPage() {
   const [createBooking, { isLoading }] = useCreateBookingMutation();
   const [searchParams] = useSearchParams();
   const [step, setStep] = useState(0);
-  const { register, handleSubmit, setValue, watch, getValues } = useForm({
+  // A service tile on the home screen opens this page with that service already chosen.
+  const wantedService = searchParams.get("service");
+  const { register, handleSubmit, setValue, watch, getValues, setFocus } = useForm({
     defaultValues: {
       bike: "",
       car: "",
       vertical,
-      service_type: isCar ? "periodic_service" : "general_service",
+      service_type: (serviceTypeOptions.find((s) => s.value === wantedService)?.value ??
+        (isCar ? "periodic_service" : "general_service")) as string,
       estimated_days: isCar ? 2 : undefined,
       issue_description: "",
       address_line: "",
@@ -94,12 +102,13 @@ export default function NewBookingPage() {
       landmark: "",
       service_mode: "pickup" as BookingServiceMode,
       is_immediate: true,
-      latitude: 13.0827,
-      longitude: 80.2707,
+      latitude: CITY_CENTRE.lat,
+      longitude: CITY_CENTRE.lng,
       scheduled_at: "",
     },
   });
   const lat = Number(watch("latitude"));
+  const pinNotMoved = lat === CITY_CENTRE.lat && Number(watch("longitude")) === CITY_CENTRE.lng;
   const lng = Number(watch("longitude"));
   const serviceMode = watch("service_mode") as BookingServiceMode;
   // Mechanics come online and leave while the customer is filling this in.
@@ -244,6 +253,29 @@ export default function NewBookingPage() {
     );
   };
 
+  const mainVehicle = isCar ? cars.find((c) => c.is_primary) || cars[0] : bikes.find((b) => b.is_primary) || bikes[0];
+  const mainVehicleId = mainVehicle?.id;
+  useEffect(() => {
+    const field = isCar ? "car" : "bike";
+    if (mainVehicleId && !getValues(field)) setValue(field, String(mainVehicleId));
+  }, [isCar, mainVehicleId, getValues, setValue]);
+
+  // Each step starts at its top, not where the last one was scrolled to.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [step]);
+
+  const missing = () => {
+    const v = getValues();
+    if (step === 0) return isCar ? "Choose a car first" : "Choose a bike first";
+    if (step === 1) {
+      if (!v.issue_description.trim()) return "Tell the mechanic what is wrong";
+      return "Choose a date and time";
+    }
+    if (step === 2) return "Enter the address, or pin it on the map";
+    return isCar ? "Choose a garage" : "Choose a mechanic";
+  };
+
   const canNext = () => {
     const v = getValues();
     if (step === 0) return Boolean(isCar ? v.car : v.bike);
@@ -258,7 +290,10 @@ export default function NewBookingPage() {
 
   const next = () => {
     if (!canNext()) {
-      enqueueSnackbar("Please complete this step", { variant: "warning" });
+      enqueueSnackbar(missing(), { variant: "warning" });
+      // Bring the empty box into view; it can be above the Continue button.
+      if (step === 1 && !getValues("issue_description").trim()) setFocus("issue_description");
+      if (step === 2) setFocus("address_line");
       return;
     }
     setStep((s) => Math.min(s + 1, STEPS.length - 1));
@@ -318,9 +353,9 @@ export default function NewBookingPage() {
   if (garage.isError && !garage.data) return <LoadError onRetry={garage.refetch} />;
   if (vehicles.length === 0) {
     return (
-      <div className="max-w-xl animate-fade-up">
+      <div className="max-w-xl">
         <PageHeader
-          title="Raise service request"
+          title={isCar ? "Book car service" : "Book bike service"}
           subtitle={isCar ? "Add a car before booking" : "Add a bike before booking"}
         />
         <EmptyState
@@ -360,10 +395,10 @@ export default function NewBookingPage() {
       ) : (
         <Button type="button" disabled={isLoading} onClick={() => onSubmit()}>
           {isLoading
-            ? "Submitting…"
+            ? "Sending…"
             : selectedMechanic
               ? `Request ${selectedMechanic.user.full_name}`
-              : "Submit request"}
+              : "Send request"}
         </Button>
       )}
     </>
@@ -371,103 +406,120 @@ export default function NewBookingPage() {
 
   return (
     <WizardShell
-      title="Raise service request"
+      title={isCar ? "Book car service" : "Book bike service"}
       subtitle={
         isCar
-          ? "Car booking · choose a specialist garage (often multi-day)"
-          : "Guided booking · pick a mechanic after viewing ratings"
+          ? "Five short steps. Garage jobs often take more than a day."
+          : "Five short steps. You choose the mechanic."
       }
-      stepper={<Stepper steps={STEPS} current={step} compactLabel />}
+      stepper={<Stepper steps={STEPS} current={step} />}
       footer={footer}
     >
-      <div className="space-y-4">
-        {step === 0 && !isCar && (
-          <SelectField label="Select bike" {...register("bike", { required: true })}>
-            <option value="">Choose bike</option>
-            {bikes.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.brand} {b.model} ({b.registration_number})
-              </option>
-            ))}
-          </SelectField>
-        )}
-
-        {step === 0 && isCar && (
-          <SelectField label="Select car" {...register("car", { required: true })}>
-            <option value="">Choose car</option>
-            {cars.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.brand} {c.model} {c.variant ? `· ${c.variant}` : ""} ({c.registration_number})
-              </option>
-            ))}
-          </SelectField>
+      <div className="flex flex-col gap-5">
+        {step === 0 && (
+          <fieldset className="m-0 border-0 p-0">
+            <legend className="mb-3 p-0 text-xl font-bold">
+              {isCar ? "Which car needs service?" : "Which bike needs service?"}
+            </legend>
+            <div className="grid gap-3">
+              {vehicles.map((v) => (
+                <label key={v.id} className="choice items-center gap-4 p-4">
+                  <input
+                    type="radio"
+                    value={String(v.id)}
+                    className="sr-only"
+                    {...register(isCar ? "car" : "bike", { required: true })}
+                  />
+                  <span className="choice__icon">
+                    <ServiceIcon service={vertical} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-lg font-bold leading-tight">
+                      {v.brand} {v.model}
+                    </span>
+                    <span className="mt-1.5 block">
+                      <NumberPlate registration={v.registration_number} />
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <ButtonLink to={verticalPaths.vehicles(vertical)} variant="ghost" className="mt-2">
+              {isCar ? "Add another car" : "Add another bike"}
+            </ButtonLink>
+          </fieldset>
         )}
 
         {step === 1 && (
           <>
-            <SelectField label="Service type" {...register("service_type")}>
-              {serviceTypeOptions.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </SelectField>
+            <fieldset className="m-0 border-0 p-0">
+              <legend className="mb-3 p-0 text-xl font-bold">What does it need?</legend>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {serviceTypeOptions.map((s) => (
+                  <label key={s.value} className="choice items-center gap-1.5 p-2 sm:gap-2.5 sm:p-2.5">
+                    <input type="radio" value={s.value} className="sr-only" {...register("service_type")} />
+                    <span className="choice__icon !h-8 !w-8 sm:!h-10 sm:!w-10">
+                      <ServiceIcon service={s.value} fontSize="small" />
+                    </span>
+                    <span className="min-w-0 text-sm font-semibold leading-tight sm:text-base">{s.label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <TextAreaField
-              label="Describe the issue"
-              placeholder={isCar ? "Describe symptoms, noises, or service package needed" : "What's wrong with the bike?"}
+              label="Tell the mechanic what is wrong"
+              placeholder={isCar ? "For example: AC is not cooling, noise from the front left wheel" : "For example: back tyre is flat, bike is parked at the gate"}
               {...register("issue_description", { required: true })}
             />
             {isCar && (
               <Field
-                label="Expected turnaround (days)"
+                label="How many days can the garage keep it?"
                 type="number"
                 min={1}
                 max={14}
                 {...register("estimated_days", { valueAsNumber: true })}
               />
             )}
-            <fieldset className="space-y-2 text-sm">
-              <legend className="font-medium">How should service happen?</legend>
-              {(["pickup", "workshop_visit"] as BookingServiceMode[]).map((mode) => (
-                <label key={mode} className="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    value={mode}
-                    className="mt-1"
-                    {...register("service_mode")}
-                  />
-                  <span>
-                    <span className="font-medium block">
-                      {mode === "pickup" ? "Pickup from my location" : "Visit mechanic workshop"}
+            <fieldset className="m-0 border-0 p-0">
+              <legend className="mb-2 p-0 font-semibold">
+                {isCar ? "How does your car reach the garage?" : "How does your bike reach the workshop?"}
+              </legend>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {(["pickup", "workshop_visit"] as BookingServiceMode[]).map((mode) => (
+                  <label key={mode} className="choice flex-col p-3.5">
+                    <input type="radio" value={mode} className="sr-only" {...register("service_mode")} />
+                    <span className="font-bold">{mode === "pickup" ? "Pick it up from me" : "I'll take it there"}</span>
+                    <span className="mt-0.5 text-sm leading-snug text-muted">
+                      {mode === "pickup"
+                        ? `Pickup costs ${TRIP_PRICE_TEXT}, measured from the workshop. Return delivery costs the same way.`
+                        : "No pickup fee. You go to the mechanic's workshop."}
                     </span>
-                    <span className="text-muted text-xs">{SERVICE_MODE_LABELS[mode]}</span>
-                    {mode === "pickup" && (
-                      <span className="text-muted text-xs block mt-0.5">
-                        Pickup costs {TRIP_PRICE_TEXT}, measured from the workshop. Return
-                        delivery costs the same way.
-                      </span>
-                    )}
-                  </span>
-                </label>
-              ))}
+                  </label>
+                ))}
+              </div>
             </fieldset>
-            <fieldset className="space-y-2 text-sm">
-              <legend className="font-medium">When?</legend>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="radio" checked={watch("is_immediate")} onChange={() => setValue("is_immediate", true)} />
-                As soon as possible
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  checked={!watch("is_immediate")}
-                  onChange={() => setValue("is_immediate", false)}
-                />
-                Schedule for later
-              </label>
+            <fieldset className="m-0 border-0 p-0">
+              <legend className="mb-2 p-0 font-semibold">When?</legend>
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { now: true, label: "As soon as possible" },
+                  { now: false, label: "Choose a time" },
+                ].map((o) => (
+                  <label key={o.label} className="choice items-center p-3.5 font-bold leading-tight">
+                    <input
+                      type="radio"
+                      name="when"
+                      className="sr-only"
+                      checked={watch("is_immediate") === o.now}
+                      onChange={() => setValue("is_immediate", o.now)}
+                    />
+                    {o.label}
+                  </label>
+                ))}
+              </div>
             </fieldset>
             {!watch("is_immediate") && (
-              <Field label="Schedule" type="datetime-local" {...register("scheduled_at", { required: true })} />
+              <Field label="Date and time" type="datetime-local" {...register("scheduled_at", { required: true })} />
             )}
             <BookingMediaUpload
               items={mediaItems}
@@ -501,6 +553,12 @@ export default function NewBookingPage() {
                 {geocodeLoading ? "Looking up…" : "Use GPS"}
               </Button>
             </div>
+            {pinNotMoved && !geocodeLoading && (
+              <p className="m-0 rounded-lg bg-[var(--color-amber)] px-3.5 py-2.5 font-semibold leading-snug text-[#16241d]">
+                The pin is still at the city centre. Tap Use GPS or tap your street on the map, so we
+                can find mechanics near you.
+              </p>
+            )}
             {geocodeLoading && (
               <p className="text-xs text-muted">Fetching address from map…</p>
             )}
@@ -529,7 +587,7 @@ export default function NewBookingPage() {
         )}
 
         {step === 3 && (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-3">
             {previousBooking && (
               <p className="text-sm m-0">
                 Previous request {previousBooking.booking_number} was{" "}
@@ -537,16 +595,22 @@ export default function NewBookingPage() {
                 mechanic for the same vehicle and issue.
               </p>
             )}
-            <p className="text-sm opacity-70">
-              {serviceMode === "workshop_visit"
-                ? "Sorted by distance to each mechanic's workshop."
-                : "Sorted by distance to each mechanic's live location."}{" "}
-              {visibleNearby.length} online nearby.
-            </p>
+            {visibleNearby.length > 0 && (
+              <p className="m-0 text-muted">
+                {visibleNearby.length} online now.{" "}
+                {serviceMode === "workshop_visit"
+                  ? "The nearest workshop is first."
+                  : "The nearest mechanic is first."}
+              </p>
+            )}
             {visibleNearby.length === 0 && (
               <EmptyState
-                title="No mechanics online nearby"
-                description="Adjust your location or try again shortly."
+                title={isCar ? "No garage is online near your pin" : "No mechanic is online near your pin"}
+                description={
+                  pinNotMoved
+                    ? "Your pin is still at the city centre. Go back and move it to your street."
+                    : "Go back to check the pin, or try again in a few minutes."
+                }
               />
             )}
             <ul className="space-y-2">
@@ -557,29 +621,27 @@ export default function NewBookingPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedMechanicId(m.id)}
-                      className={`w-full text-left rounded-xl border px-4 py-3 transition-all bg-transparent cursor-pointer ${
-                        active
-                          ? "border-[var(--color-forest)] ring-2 ring-[var(--color-forest)]/30 bg-[var(--color-forest)]/8"
-                          : "border-[var(--color-border)] hover:border-[var(--color-leaf)]"
-                      }`}
+                      className="choice w-full flex-col px-4 py-3.5 text-left"
                       aria-pressed={active}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex gap-3 min-w-0">
+                      <div className="flex w-full items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
                           <span
-                            className="shrink-0 flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[var(--color-forest)] to-[var(--color-leaf)] text-white text-sm font-bold"
+                            className="shrink-0 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--color-forest)] text-white font-bold"
                             aria-hidden
                           >
                             {mechanicInitials(m.user.full_name || "?")}
                           </span>
                           <div className="min-w-0">
-                            <p className="font-semibold text-sm">{m.user.full_name}</p>
-                            <p className="text-xs text-muted mt-0.5">
-                              ★ {m.rating_avg} ({m.rating_count}) · {m.jobs_completed} jobs
+                            <p className="m-0 text-lg font-bold leading-tight">{m.user.full_name}</p>
+                            <p className="m-0 mt-0.5 text-sm text-muted">
+                              {[ratingText(m.rating_avg, m.rating_count), jobsText(m.jobs_completed)]
+                                .filter(Boolean)
+                                .join(", ")}
                             </p>
                           </div>
                         </div>
-                        <span className="shrink-0 rounded-md bg-[var(--color-border)]/50 px-2 py-1 text-xs font-bold">
+                        <span className="shrink-0 text-lg font-bold">
                           {m.distance_km ?? "—"} km
                         </span>
                       </div>
@@ -604,14 +666,14 @@ export default function NewBookingPage() {
                   {!routeLoading && routeError && (
                     <p className="text-xs text-muted">
                       {routeHttpStatus === 404
-                        ? "Route API not found — restart the backend server and try again."
+                        ? "The road route is not available right now"
                         : "Could not load driving route"}{" "}
-                      · straight-line {selectedMechanic?.distance_km ?? "—"} km
+                      ({selectedMechanic?.distance_km ?? "—"} km in a straight line)
                     </p>
                   )}
                   {!routeLoading && !routeError && drivingRoute && !drivingRoute.found && (
                     <p className="text-xs text-muted">
-                      No road route found · straight-line {selectedMechanic?.distance_km ?? "—"} km
+                      No road route found ({selectedMechanic?.distance_km ?? "—"} km in a straight line)
                     </p>
                   )}
                 </div>
@@ -663,9 +725,9 @@ export default function NewBookingPage() {
             {selectedMechanicId && (
               <Card className="p-4 space-y-2 bg-black/[0.02] dark:bg-white/[0.03]">
                 <div className="flex justify-between gap-2 text-sm">
-                  <p className="font-semibold">Reviews · {selectedMechanic?.user.full_name}</p>
-                  <p className="text-[var(--color-forest)] font-semibold text-xs">
-                    ★ {selectedMechanic?.rating_avg}
+                  <p className="m-0 font-semibold">Reviews of {selectedMechanic?.user.full_name}</p>
+                  <p className="m-0 text-muted">
+                    {ratingText(selectedMechanic?.rating_avg, selectedMechanic?.rating_count)}
                   </p>
                 </div>
                 {reviewsLoading && <p className="text-xs opacity-50">Loading…</p>}
@@ -687,18 +749,18 @@ export default function NewBookingPage() {
         )}
 
         {step === 4 && (
-          <div className="space-y-3">
-            <h3 className="font-display text-lg font-semibold">Confirm request</h3>
+          <div className="flex flex-col gap-4">
+            <h2 className="m-0 text-xl font-bold">Check your booking</h2>
             <SummaryGrid
               items={[
                 {
                   label: isCar ? "Car" : "Bike",
                   value: isCar
                     ? selectedCar
-                      ? `${selectedCar.brand} ${selectedCar.model}`
+                      ? `${selectedCar.brand} ${selectedCar.model} (${formatPlate(selectedCar.registration_number)})`
                       : "—"
                     : selectedBike
-                      ? `${selectedBike.brand} ${selectedBike.model}`
+                      ? `${selectedBike.brand} ${selectedBike.model} (${formatPlate(selectedBike.registration_number)})`
                       : "—",
                 },
                 {
@@ -708,14 +770,14 @@ export default function NewBookingPage() {
                 ...(isCar
                   ? [
                       {
-                        label: "Turnaround",
-                        value: `${watch("estimated_days") || 1} day(s) est.`,
+                        label: "Days needed",
+                        value: `${watch("estimated_days") || 1} day(s), estimated`,
                       },
                     ]
                   : []),
-                { label: "Issue", value: watch("issue_description") || "—" },
+                { label: "Problem", value: watch("issue_description") || "—" },
                 {
-                  label: "Service mode",
+                  label: "Pickup",
                   value: SERVICE_MODE_LABELS[serviceMode],
                 },
                 {
@@ -730,7 +792,7 @@ export default function NewBookingPage() {
                 },
                 { label: "Mechanic", value: selectedMechanic?.user.full_name || "—" },
                 {
-                  label: "Attachments",
+                  label: "Photos and videos",
                   value:
                     mediaItems.length === 0
                       ? "None"
@@ -738,8 +800,8 @@ export default function NewBookingPage() {
                 },
               ]}
             />
-            <Card className="p-4 space-y-2">
-              <h4 className="font-semibold text-sm m-0">Price preview</h4>
+            <Card className="!border-[var(--color-forest)] bg-[var(--color-tint)] p-4 space-y-2">
+              <h3 className="m-0 text-lg font-bold">Price before repairs</h3>
               {previewLoading && <p className="text-sm text-muted m-0">Calculating pickup fee and advance…</p>}
               {previewError && (
                 <p className="text-sm text-muted m-0">Could not load the price preview. You can still submit.</p>
@@ -762,7 +824,9 @@ export default function NewBookingPage() {
                       {formatRupees(pricePreview.cancellation_fee)}.
                     </p>
                   )}
-                  <p className="text-xs text-muted m-0">{pickupFeeNote(pricePreview)}</p>
+                  <p className="m-0 text-sm text-muted">
+                    {pickupFeeNote(pricePreview)} GST and the platform fee are added on the final bill.
+                  </p>
                 </>
               )}
             </Card>

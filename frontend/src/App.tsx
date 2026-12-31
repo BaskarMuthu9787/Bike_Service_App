@@ -39,11 +39,11 @@ const SuperAdminDashboard = lazy(() => import("./features/superadmin/SuperAdminD
 
 const theme = createTheme({
   typography: {
-    fontFamily: '"DM Sans", system-ui, sans-serif',
+    fontFamily: '"Anek Latin", system-ui, sans-serif',
   },
   palette: {
-    primary: { main: "#1b4332" },
-    secondary: { main: "#e9a825" },
+    primary: { main: "#0b5d3b" },
+    secondary: { main: "#ffc61a" },
   },
 });
 
@@ -56,7 +56,11 @@ export default function App() {
     <Provider store={store}>
       <ThemeProvider theme={theme}>
         <CssBaseline />
-        <SnackbarProvider maxSnack={3} autoHideDuration={3500}>
+        <SnackbarProvider
+          maxSnack={3}
+          autoHideDuration={3500}
+          anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        >
           <BrowserRouter>
             <Suspense fallback={<FallBack />}>
               <Routes>

@@ -25,7 +25,7 @@ const colors: Record<string, string> = {
 export default function StatusBadge({ status }: { status: BookingStatus | string }) {
   return (
     <span
-      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${colors[status] || "bg-gray-500/20"}`}
+      className={`inline-flex items-center rounded-md px-2.5 py-1 text-sm font-semibold leading-none ${colors[status] || "bg-gray-500/20"}`}
     >
       {STATUS_LABELS[status as BookingStatus] || String(status).replace(/_/g, " ")}
     </span>
