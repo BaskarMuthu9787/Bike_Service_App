@@ -82,7 +82,9 @@ import BookingUnavailable from "../../components/BookingUnavailable";
 import FinalBillForm from "../../components/FinalBillForm";
 import { bookingGone } from "../../lib/apiError";
 import CarPartsPanel, { CarPartsStatus } from "../../components/CarPartsPanel";
+import ShowroomMap from "../../components/ShowroomMap";
 import SettleBill from "../../components/SettleBill";
+import { partsOnTheWay, showDate } from "../../lib/carParts";
 import { advanceCoversBill } from "../../lib/finalBill";
 import { colleagueLeg } from "../../lib/colleagueLegSteps";
 import { paidLabel } from "../../lib/finalBill";
@@ -322,6 +324,8 @@ export default function BookingDetailPage() {
   if (booking.bill_change_pending) nextStatus = undefined;
 
   const payBlocked = payBlockReason(booking);
+  // A day or two no longer holds once the repair waits for a showroom.
+  const partsExpected = showDate(partsOnTheWay(booking).map((p) => p.expected_on ?? "").sort().at(-1));
   const handoverDue = handoverPending(booking);
 
   const mechanicCanAccept =
@@ -440,7 +444,10 @@ export default function BookingDetailPage() {
           </Card>
         )}
 
-        <CarPartsStatus booking={booking} />
+        <CarPartsStatus booking={booking} isCustomer={user?.role === "customer"} />
+        {user?.role === "customer" && ["in_service", "awaiting_repair_approval"].includes(status) && (
+          <ShowroomMap booking={booking} />
+        )}
         {isBookingOwner && hasApprovedRepairs(booking) && <CarPartsPanel booking={booking} />}
 
         {isBookingOwner && mechanicNeedsRepairProposal(booking) && (
@@ -1139,7 +1146,7 @@ export default function BookingDetailPage() {
                   </p>
                 )}
                 {booking.leg_assignments
-                  ?.filter((a) => a.status === "completed")
+                  ?.filter((a) => a.status === "completed" && a.leg !== "parts_collect")
                   .map((a) => (
                     <div
                       key={a.id}
@@ -1284,7 +1291,11 @@ export default function BookingDetailPage() {
                     : "—",
               },
               ...(booking.vertical === "car" && booking.estimated_days
-                ? [{ label: "Est. turnaround", value: `${booking.estimated_days} day(s)` }]
+                ? [
+                    partsExpected
+                      ? { label: "Parts expected", value: partsExpected }
+                      : { label: "Est. turnaround", value: `${booking.estimated_days} day(s)` },
+                  ]
                 : []),
               { label: "Total", value: `₹${booking.total_amount}` },
               { label: "Due", value: `₹${booking.amount_due}` },

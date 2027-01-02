@@ -76,10 +76,13 @@ def assign_booking_leg(booking: Booking, owner_user, *, leg: str, member_id: int
     return assignment
 
 
-def _runner_payout_for_leg(booking: Booking, leg: str) -> Decimal:
+def _runner_payout_for_leg(assignment: BookingLegAssignment) -> Decimal:
     """Half of the trip's fee, but never less than the minimum for one run."""
-    if leg == BookingLegAssignment.Leg.PICKUP_INBOUND:
+    booking = assignment.booking
+    if assignment.leg == BookingLegAssignment.Leg.PICKUP_INBOUND:
         base = Decimal(booking.pickup_fee or 0)
+    elif assignment.leg == BookingLegAssignment.Leg.PARTS_COLLECT:
+        base = sum((p.collect_fee for p in assignment.car_parts.all()), Decimal("0"))
     else:
         base = Decimal(booking.drop_fee or 0)
     minimum = Decimal(str(settings.COLLEAGUE_MIN_PAYOUT))
@@ -90,7 +93,7 @@ def expected_payout(assignment: BookingLegAssignment) -> Decimal:
     """What this run pays: the recorded amount once finished, the current rate before that."""
     if assignment.payout_amount > 0:
         return assignment.payout_amount
-    return _runner_payout_for_leg(assignment.booking, assignment.leg)
+    return _runner_payout_for_leg(assignment)
 
 
 def active_colleague_leg(booking: Booking, leg: str):
@@ -230,11 +233,16 @@ def maybe_complete_leg_assignment(booking: Booking, new_status: str, user) -> No
         done = True
     if assignment.leg == BookingLegAssignment.Leg.RETURN_OUTBOUND and new_status == Booking.Status.RETURN_DELIVERED:
         done = True
-    if not done:
-        return
+    if done:
+        complete_leg(assignment)
+
+
+def complete_leg(assignment: BookingLegAssignment) -> None:
+    """The run is done: fix what the colleague earns and tell both."""
+    booking = assignment.booking
     assignment.status = BookingLegAssignment.Status.COMPLETED
     assignment.completed_at = timezone.now()
-    assignment.payout_amount = _runner_payout_for_leg(booking, assignment.leg)
+    assignment.payout_amount = _runner_payout_for_leg(assignment)
     assignment.save(update_fields=["status", "completed_at", "payout_amount", "updated_at"])
     if assignment.assigned_by_id:
         from django.contrib.auth import get_user_model
@@ -277,7 +285,7 @@ def confirm_leg_payout(booking: Booking, owner_user, *, assignment_id: int) -> B
     if assignment.payout_paid_at:
         raise ValueError("Already marked paid")
     if assignment.payout_amount <= 0:
-        assignment.payout_amount = _runner_payout_for_leg(booking, assignment.leg)
+        assignment.payout_amount = _runner_payout_for_leg(assignment)
     assignment.payout_paid_at = timezone.now()
     assignment.payout_paid_by = owner_user
     assignment.save(

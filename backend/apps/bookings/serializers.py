@@ -191,6 +191,7 @@ class RepairDecideItemSerializer(serializers.Serializer):
 
 class RepairDecideSerializer(serializers.Serializer):
     decisions = RepairDecideItemSerializer(many=True, min_length=1)
+    self_collect_part_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
 
 
 class HandoverRecordSerializer(serializers.ModelSerializer):
@@ -415,11 +416,21 @@ class BookingSerializer(serializers.ModelSerializer):
                 return status
         return None
 
+    def _on_parts_run(self, obj) -> bool:
+        user = self.context["request"].user
+        return any(
+            leg.assigned_user_id == user.id
+            and leg.leg == BookingLegAssignment.Leg.PARTS_COLLECT
+            and leg.status in (BookingLegAssignment.Status.PENDING, BookingLegAssignment.Status.ACTIVE)
+            and not leg.is_deleted
+            for leg in obj.leg_assignments.all()
+        )
+
     def get_customer_contact(self, obj):
         """For the colleague on a run: the name at once, the phone only while the run is active."""
         status = self._colleague_leg_status(obj)
-        if status is None:
-            return None
+        if status is None or self._on_parts_run(obj):
+            return None  # the showroom trip has nothing to do with the customer
         active = status == BookingLegAssignment.Status.ACTIVE
         return {
             "name": obj.customer.full_name,

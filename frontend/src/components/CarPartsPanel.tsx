@@ -1,9 +1,17 @@
 import { useState } from "react";
 import { useSnackbar } from "notistack";
-import { useCarPartsQuery, useChangeCarPartMutation } from "../app/api";
-import { chosenQuote, partApproved, partStatusText, showDate, today } from "../lib/carParts";
+import {
+  useCarPartsQuery,
+  useChangeCarPartMutation,
+  useConfirmLegPayoutMutation,
+  useGetWorkshopTeamQuery,
+  useMoveCarPartMutation,
+  useShowroomsQuery,
+} from "../app/api";
+import { googleMapsSearchUrl } from "../lib/maps";
+import { COLLECT_TEXT, chosenQuote, partApproved, partStatusText, showDate, today } from "../lib/carParts";
 import { formatRupees } from "../lib/pricePreview";
-import type { Booking, GaragePart } from "../types";
+import type { Booking, CollectBy, GaragePart } from "../types";
 import { Button, Card, Field, SelectField } from "./ui";
 
 type Change = (args: { path?: string; method?: "POST" | "DELETE"; body?: Record<string, unknown> }, done?: string) => Promise<boolean>;
@@ -88,10 +96,12 @@ export default function CarPartsPanel({ booking }: { booking: Booking }) {
       {data.parts.length > 0 && (
         <ul className="m-0 list-none flex flex-col gap-3 p-0">
           {data.parts.map((part) => (
-            <PartRow key={part.id} part={part} open={open} repairing={booking.status === "in_service"} saving={saving} change={change} />
+            <PartRow key={part.id} booking={booking} part={part} open={open} repairing={booking.status === "in_service"} saving={saving} change={change} />
           ))}
         </ul>
       )}
+
+      <RunPay booking={booking} />
 
       {open && (
         <form
@@ -122,12 +132,14 @@ export default function CarPartsPanel({ booking }: { booking: Booking }) {
 }
 
 function PartRow({
+  booking,
   part,
   open,
   repairing,
   saving,
   change,
 }: {
+  booking: Booking;
   part: GaragePart;
   open: boolean;
   repairing: boolean;
@@ -147,7 +159,7 @@ function PartRow({
     : approved
       ? "Customer approved. You can order it."
       : part.decision === "approved"
-        ? "You changed the price. Send the repair list again."
+        ? "You changed the price or who brings it. Send the repair list again."
         : part.decision === "pending"
           ? "Waiting for the customer's answer"
           : part.decision === "deferred"
@@ -202,8 +214,24 @@ function PartRow({
         </ul>
       )}
 
+      {open && asking && chosen && (
+        <SelectField
+          id={`collect-${part.id}`}
+          label="Who brings the part?"
+          value={part.collect_by}
+          disabled={saving}
+          onChange={(e) => change({ path: `${part.id}/collect-by/`, body: { collect_by: e.target.value } })}
+        >
+          {(Object.keys(COLLECT_TEXT) as CollectBy[]).map((who) => (
+            <option key={who} value={who}>
+              {COLLECT_TEXT[who]}
+            </option>
+          ))}
+        </SelectField>
+      )}
+
       {open && asking && (adding ? (
-        <QuoteForm part={part} saving={saving} change={change} onSaved={() => setAdding(false)} />
+        <QuoteForm bookingId={booking.id} part={part} saving={saving} change={change} onSaved={() => setAdding(false)} />
       ) : (
         <Button type="button" variant="secondary" className="self-start text-sm" onClick={() => setAdding(true)}>
           Add another showroom price
@@ -223,7 +251,11 @@ function PartRow({
         </div>
       )}
 
-      {open && repairing && (part.status === "ordered" || (asking && approved)) && (
+      {open && part.status === "ordered" && part.collect_by === "garage" && (
+        <WhoGoes booking={booking} part={part} saving={saving} change={change} />
+      )}
+
+      {open && repairing && (part.status === "ordered" || part.status === "collected" || (asking && approved)) && (
         <div className="flex flex-wrap items-end gap-2">
           <Field id={`bill-${part.id}`} label="Showroom bill number (optional)" value={bill} onChange={(e) => setBill(e.target.value)} />
           <Button
@@ -237,7 +269,7 @@ function PartRow({
         </div>
       )}
 
-      {open && part.status === "ordered" && (
+      {open && (part.status === "ordered" || part.status === "collected") && (
         <div className="flex flex-wrap items-end gap-2">
           <Field id={`new-date-${part.id}`} label="Delayed? New date" type="date" min={today()} value={date} onChange={(e) => setDate(e.target.value)} />
           <Button
@@ -254,7 +286,10 @@ function PartRow({
   );
 }
 
-function QuoteForm({ part, saving, change, onSaved }: { part: GaragePart; saving: boolean; change: Change; onSaved: () => void }) {
+function QuoteForm({ bookingId, part, saving, change, onSaved }: { bookingId: number; part: GaragePart; saving: boolean; change: Change; onSaved: () => void }) {
+  const { data: near } = useShowroomsQuery(bookingId);
+  const [placeId, setPlaceId] = useState("");
+  const place = near?.showrooms.find((s) => String(s.id) === placeId);
   const [showroom, setShowroom] = useState("");
   const [phone, setPhone] = useState("");
   const [price, setPrice] = useState("");
@@ -268,11 +303,31 @@ function QuoteForm({ part, saving, change, onSaved }: { part: GaragePart; saving
         e.preventDefault();
         const ok = await change({
           path: `${part.id}/quotes/`,
-          body: { showroom: showroom.trim(), phone: phone.trim(), price, kind, ready_on: ready || null },
+          body: { place: place?.id ?? null, showroom: showroom.trim(), phone: phone.trim(), price, kind, ready_on: ready || null },
         });
         if (ok) onSaved();
       }}
     >
+      {(near?.showrooms.length ?? 0) > 0 && (
+        <SelectField
+          id={`place-${part.id}`}
+          label={`${near!.brand} showroom near you`}
+          value={placeId}
+          onChange={(e) => {
+            const next = near!.showrooms.find((s) => String(s.id) === e.target.value);
+            setPlaceId(e.target.value);
+            setShowroom(next?.name ?? "");
+            setPhone(next?.phone ?? "");
+          }}
+        >
+          <option value="">Another showroom</option>
+          {near!.showrooms.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}, {s.km} km
+            </option>
+          ))}
+        </SelectField>
+      )}
       <Field id={`showroom-${part.id}`} label="Showroom" placeholder="ABC Hyundai, Guindy" value={showroom} onChange={(e) => setShowroom(e.target.value)} />
       <Field id={`phone-${part.id}`} label="Phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
       <Field id={`price-${part.id}`} label="Price of one, with GST ₹" type="number" min={1} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
@@ -288,15 +343,112 @@ function QuoteForm({ part, saving, change, onSaved }: { part: GaragePart; saving
   );
 }
 
+/** An ordered part that the garage fetches: the owner goes, or sends a colleague. */
+function WhoGoes({ booking, part, saving, change }: { booking: Booking; part: GaragePart; saving: boolean; change: Change }) {
+  const { data: team = [] } = useGetWorkshopTeamQuery();
+  const [move, { isLoading: moving }] = useMoveCarPartMutation();
+  const { enqueueSnackbar } = useSnackbar();
+  const [member, setMember] = useState("");
+  const free = team.filter((m) => m.is_active && m.available_for_runs !== false);
+  const sent = part.run_status === "pending" || part.run_status === "active";
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg bg-[var(--color-surface-muted)] p-3">
+      {sent && (
+        <p className="m-0 text-sm font-medium">
+          {part.run_name} {part.run_status === "active" ? "is collecting it" : "was asked to collect it"}.
+        </p>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        {free.length > 0 && (
+          <>
+            <SelectField id={`member-${part.id}`} label="Send a colleague" value={member} onChange={(e) => setMember(e.target.value)}>
+              <option value="">Choose</option>
+              {free.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.display_name}
+                </option>
+              ))}
+            </SelectField>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={saving || !member}
+              onClick={() => change({ path: `${part.id}/colleague/`, body: { member: Number(member) } }, "Your colleague was asked")}
+            >
+              Send
+            </Button>
+          </>
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={moving}
+          onClick={async () => {
+            try {
+              await move({ id: booking.id, partId: part.id, step: "collected" }).unwrap();
+            } catch {
+              enqueueSnackbar("Could not save", { variant: "error" });
+            }
+          }}
+        >
+          I collected it myself
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** What the garage owes its colleagues for finished showroom trips. */
+function RunPay({ booking }: { booking: Booking }) {
+  const [pay, { isLoading }] = useConfirmLegPayoutMutation();
+  const { enqueueSnackbar } = useSnackbar();
+  const done = (booking.leg_assignments ?? []).filter((a) => a.leg === "parts_collect" && a.status === "completed");
+  if (done.length === 0) return null;
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+      {done.map((a) => (
+        <li key={a.id} className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {a.assigned_user_name} collected parts: ₹{a.payout_amount}
+          </span>
+          {a.payout_paid_at ? (
+            <span className="font-semibold text-[var(--color-leaf)]">Paid</span>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              className="text-sm"
+              disabled={isLoading}
+              onClick={async () => {
+                try {
+                  await pay({ id: booking.id, assignment_id: a.id }).unwrap();
+                  enqueueSnackbar("Marked as paid", { variant: "success" });
+                } catch {
+                  enqueueSnackbar("Could not save", { variant: "error" });
+                }
+              }}
+            >
+              Mark paid to colleague
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** For everybody on the booking: which parts are coming, and when. */
-export function CarPartsStatus({ booking }: { booking: Booking }) {
+export function CarPartsStatus({ booking, isCustomer = false }: { booking: Booking; isCustomer?: boolean }) {
+  const [move, { isLoading }] = useMoveCarPartMutation();
+  const { enqueueSnackbar } = useSnackbar();
   const parts = (booking.car_parts ?? []).filter(
     (p) =>
       p.status !== "cancelled" &&
       booking.repair_options?.some((o) => o.id === p.repair_option && o.customer_decision === "approved"),
   );
   if (parts.length === 0 || !["in_service", "repair_finished"].includes(booking.status)) return null;
-  const waiting = parts.some((p) => p.status === "ordered");
+  const waiting = parts.some((p) => p.status === "ordered" || p.status === "collected");
   return (
     <Card className={`p-4 ${waiting ? "!border-[var(--color-amber)]" : ""}`}>
       <p className="m-0 font-semibold">{waiting ? "Waiting for parts" : "Parts for your car"}</p>
@@ -308,6 +460,47 @@ export function CarPartsStatus({ booking }: { booking: Booking }) {
               {p.quantity > 1 ? ` × ${p.quantity}` : ""} <span className="text-muted">({p.kind_label})</span>
             </span>
             <span className="font-medium">{partStatusText(p)}</span>
+            {isCustomer && p.collect_by === "customer" && p.status === "ordered" && (
+              <div className="mt-1 flex w-full flex-col gap-2 rounded-lg bg-[var(--color-surface-muted)] p-3">
+                <span>
+                  You collect it from <strong>{p.showroom}</strong>
+                  {p.place?.address ? `, ${p.place.address}` : ""} and pay{" "}
+                  <strong>{formatRupees(Number(p.price) * p.quantity)}</strong> there.
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {p.phone && (
+                    <a href={`tel:${p.phone}`} className="ui-btn ui-btn-secondary text-sm no-underline">
+                      Call
+                    </a>
+                  )}
+                  {p.place && (
+                    <a
+                      href={googleMapsSearchUrl(p.place.lat, p.place.lng)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ui-btn ui-btn-secondary text-sm no-underline"
+                    >
+                      Open in maps
+                    </a>
+                  )}
+                  <Button
+                    type="button"
+                    className="text-sm"
+                    disabled={isLoading}
+                    onClick={async () => {
+                      try {
+                        await move({ id: booking.id, partId: p.id, step: "collected" }).unwrap();
+                        enqueueSnackbar("Thanks. The garage was told.", { variant: "success" });
+                      } catch {
+                        enqueueSnackbar("Could not save", { variant: "error" });
+                      }
+                    }}
+                  >
+                    I have the part
+                  </Button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
       </ul>

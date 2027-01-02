@@ -217,7 +217,7 @@ export type BookingStatus =
   | "timed_out"
   | "cancelled";
 
-export type BookingLeg = "pickup_inbound" | "return_outbound";
+export type BookingLeg = "pickup_inbound" | "return_outbound" | "parts_collect";
 
 export type LegAssignmentStatus = "pending" | "active" | "completed" | "cancelled";
 
@@ -288,7 +288,26 @@ export interface WorkshopTeamMember {
   created_at: string;
 }
 
-export type CarPartStatus = "asking" | "ordered" | "arrived" | "cancelled";
+export type CarPartStatus = "asking" | "ordered" | "collected" | "arrived" | "cancelled";
+
+/** Who brings the part. A car owner who collects it also pays the showroom. */
+export type CollectBy = "garage" | "customer" | "delivery";
+
+export interface NearbyShowrooms {
+  brand: string;
+  garage: { lat: number; lng: number } | null;
+  showrooms: {
+    id: number;
+    name: string;
+    phone: string;
+    address: string;
+    lat: number;
+    lng: number;
+    approximate: boolean;
+    km: number;
+    collect_fee: string;
+  }[];
+}
 
 /** A showroom part on the repair list, as everybody on the booking sees it. */
 export interface ListedCarPart {
@@ -307,10 +326,20 @@ export interface ListedCarPart {
   bill_description: string;
   ready_on: string | null;
   expected_on: string | null;
+  collect_by: CollectBy;
+  collect_km: string;
+  /** The garage's trip to the showroom, before GST. */
+  collect_fee: string;
+  trip_description: string;
+  phone: string;
+  place: { address: string; lat: number; lng: number } | null;
+  /** The colleague's run that brings it. */
+  run: number | null;
 }
 
 export interface CarPartQuote {
   id: number;
+  place: number | null;
   showroom: string;
   phone: string;
   price: string;
@@ -333,6 +362,11 @@ export interface GaragePart {
   decision: RepairCustomerDecision | null;
   expected_on: string | null;
   bill_number: string;
+  collect_by: CollectBy;
+  listed_collect_by: CollectBy | "";
+  collect_fee: string;
+  run_status: LegAssignmentStatus | null;
+  run_name: string;
   quotes: CarPartQuote[];
 }
 

@@ -71,7 +71,9 @@ def submit_repair_proposal(booking: Booking, items: list[dict], user) -> Booking
 
 
 @transaction.atomic
-def decide_repair_options(booking: Booking, decisions: list[dict], user) -> Booking:
+def decide_repair_options(
+    booking: Booking, decisions: list[dict], user, self_collect: list[int] | None = None
+) -> Booking:
     if booking.customer_id != user.id:
         raise ValueError("Only the customer can approve repair options")
     if booking.status != Booking.Status.AWAITING_REPAIR_APPROVAL:
@@ -82,6 +84,12 @@ def decide_repair_options(booking: Booking, decisions: list[dict], user) -> Book
     }
     if not option_map:
         raise ValueError("Nothing to approve — ask the mechanic to resend the list")
+    if self_collect:
+        from .car_parts import customer_collects
+
+        customer_collects(booking, self_collect)
+        for option in option_map.values():
+            option.refresh_from_db()
     approved = 0
     now = timezone.now()
     for row in decisions:

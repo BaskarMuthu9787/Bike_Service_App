@@ -2,6 +2,9 @@
 
 The garage writes down each showroom's answer, picks one, and puts the part on the repair
 list. After the customer agrees it orders the part, and the job waits until it arrives.
+
+Three people can bring the part: the garage (owner or colleague, a trip the customer pays
+for), the car owner (who then pays the showroom directly), or the showroom itself.
 """
 
 from datetime import date
@@ -9,15 +12,19 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from apps.notifications.services import notify_user
 
 from .access import can_submit_estimate
-from .models import Booking, BookingRepairOption, CarPart, CarPartQuote
+from .logistics import fee_from_km, mechanic_workshop_coords, road_distance_km
+from .models import Booking, BookingLegAssignment, BookingRepairOption, CarPart, CarPartQuote
 
 OPEN_STATUSES = (Booking.Status.IN_SERVICE, Booking.Status.AWAITING_REPAIR_APPROVAL)
 APPROVED = BookingRepairOption.Decision.APPROVED
+ON_THE_WAY = (CarPart.Status.ORDERED, CarPart.Status.COLLECTED)
+OPEN_RUN = (BookingLegAssignment.Status.PENDING, BookingLegAssignment.Status.ACTIVE)
 
 
 def price_before_gst(quote: CarPartQuote) -> Decimal:
@@ -42,11 +49,12 @@ def check_garage(booking: Booking, user) -> None:
         raise PermissionError("Only the garage owner can manage parts")
 
 
-def _open_part(booking: Booking, user, part_id: int) -> CarPart:
-    check_garage(booking, user)
+def _open_part(booking: Booking, user, part_id: int, *, garage_only: bool = True) -> CarPart:
+    if garage_only:
+        check_garage(booking, user)
     part = (
         CarPart.active.select_for_update(of=("self",))
-        .select_related("repair_option", "chosen_quote", "listed_quote")
+        .select_related("repair_option", "chosen_quote", "listed_quote__place", "run")
         .filter(pk=part_id, booking=booking)
         .first()
     )
@@ -102,6 +110,18 @@ def choose_quote(booking: Booking, user, part_id: int, quote_id: int) -> CarPart
     return part
 
 
+@transaction.atomic
+def set_collect_by(booking: Booking, user, part_id: int, collect_by: str) -> CarPart:
+    part = _open_part(booking, user, part_id)
+    if part.status != CarPart.Status.ASKING:
+        raise ValueError("This part is already ordered")
+    if collect_by not in CarPart.Collect.values:
+        raise ValueError("Choose who brings the part")
+    part.collect_by = collect_by
+    part.save(update_fields=["collect_by", "updated_at"])
+    return part
+
+
 def _tell_customer(booking: Booking, event: str, title: str, body: str) -> None:
     notify_user(
         booking.customer,
@@ -121,6 +141,8 @@ def _check_agreed(part: CarPart) -> None:
         raise ValueError("The customer has to approve this part first. Send it in the repair list.")
     if part.chosen_quote_id != part.listed_quote_id:
         raise ValueError("You chose another price after the customer approved. Send the repair list again.")
+    if part.collect_by != part.listed_collect_by:
+        raise ValueError("You changed who brings the part after the customer approved. Send the repair list again.")
 
 
 @transaction.atomic
@@ -138,14 +160,24 @@ def order_part(booking: Booking, user, part_id: int, expected_on: date | None = 
     part.ordered_at = timezone.now()
     part.save(update_fields=["status", "expected_on", "ordered_at", "updated_at"])
     when = f" It should come by {_show_date(part.expected_on)}." if part.expected_on else ""
-    _tell_customer(booking, "part_ordered", "Part ordered", f"{part.name} is ordered from the showroom.{when}")
+    if part.collect_by == CarPart.Collect.CUSTOMER:
+        quote = part.listed_quote
+        where = f", {quote.place.address}" if quote.place and quote.place.address else ""
+        call = f" Call {quote.phone} first." if quote.phone else ""
+        _tell_customer(
+            booking, "part_ordered", "Collect your part",
+            f"{part.name} is ordered.{when} Collect it from {quote.showroom}{where} and pay "
+            f"₹{quote.price * part.quantity} there.{call}",
+        )
+    else:
+        _tell_customer(booking, "part_ordered", "Part ordered", f"{part.name} is ordered from the showroom.{when}")
     return part
 
 
 @transaction.atomic
 def change_date(booking: Booking, user, part_id: int, expected_on: date) -> CarPart:
     part = _open_part(booking, user, part_id)
-    if part.status != CarPart.Status.ORDERED:
+    if part.status not in ON_THE_WAY:
         raise ValueError("This part is not on the way")
     if expected_on < timezone.localdate():
         raise ValueError("Choose today or a later date")
@@ -162,23 +194,207 @@ def change_date(booking: Booking, user, part_id: int, expected_on: date) -> CarP
 @transaction.atomic
 def part_arrived(booking: Booking, user, part_id: int, bill_number: str = "") -> CarPart:
     """Also for a part bought over the counter without ordering it first."""
-    part = _open_part(booking, user, part_id)
-    if part.status not in (CarPart.Status.ASKING, CarPart.Status.ORDERED):
+    part = _open_part(booking, user, part_id, garage_only=False)
+    if not (can_submit_estimate(user, booking) or _is_runner(part, user)):
+        raise PermissionError("Only the garage can say that the part is here")
+    if part.status not in (CarPart.Status.ASKING, *ON_THE_WAY):
         raise ValueError("This part has already arrived")
     _check_agreed(part)
     part.status = CarPart.Status.ARRIVED
     part.arrived_at = timezone.now()
     part.bill_number = bill_number
     part.save(update_fields=["status", "arrived_at", "bill_number", "updated_at"])
+    if part.run_id:
+        _finish_run(part.run)
     _tell_customer(booking, "part_arrived", "Part arrived", f"{part.name} reached the garage. The repair goes on.")
     return part
+
+
+def _is_runner(part: CarPart, user) -> bool:
+    run = part.run
+    return bool(run and run.assigned_user_id == user.id and run.status == BookingLegAssignment.Status.ACTIVE)
+
+
+@transaction.atomic
+def part_collected(booking: Booking, user, part_id: int) -> CarPart:
+    """Whoever went to the showroom has the part in hand."""
+    part = _open_part(booking, user, part_id, garage_only=False)
+    by_owner = part.collect_by == CarPart.Collect.CUSTOMER and booking.customer_id == user.id
+    by_garage = part.collect_by == CarPart.Collect.GARAGE and (
+        can_submit_estimate(user, booking) or _is_runner(part, user)
+    )
+    if not (by_owner or by_garage):
+        raise PermissionError("You are not the one who collects this part")
+    if part.status != CarPart.Status.ORDERED:
+        raise ValueError("This part is not waiting at the showroom")
+    part.status = CarPart.Status.COLLECTED
+    part.save(update_fields=["status", "updated_at"])
+    if by_owner:
+        notify_user(
+            booking.mechanic.user,
+            title="Car owner has the part",
+            body=f"{booking.booking_number}: {part.name} is collected and is coming to your garage.",
+            data={"booking_id": booking.id, "event": "part_collected", "screen": "booking"},
+        )
+    else:
+        _tell_customer(booking, "part_collected", "Part collected", f"{part.name} is on its way to the garage.")
+    return part
+
+
+def _same_showroom(part: CarPart, other: CarPart) -> bool:
+    a, b = part.listed_quote, other.listed_quote
+    if a.place_id or b.place_id:
+        return a.place_id == b.place_id
+    return a.showroom.strip().lower() == b.showroom.strip().lower()
+
+
+@transaction.atomic
+def send_colleague(booking: Booking, user, part_id: int, member_id: int) -> BookingLegAssignment:
+    """One trip brings every ordered part that waits at the same showroom."""
+    from apps.mechanics.models import MechanicWorkshopMember
+
+    from .leg_assignments import expected_payout
+
+    part = _open_part(booking, user, part_id)
+    if part.status != CarPart.Status.ORDERED or part.collect_by != CarPart.Collect.GARAGE:
+        raise ValueError("Send a colleague only for an ordered part that the garage collects")
+    member = MechanicWorkshopMember.active.filter(
+        pk=member_id, owner_profile=booking.mechanic, is_active=True
+    ).first()
+    if not member:
+        raise ValueError("Colleague not found in your team")
+    if not member.available_for_runs:
+        raise ValueError("This colleague is not available today")
+    if part.run_id and part.run.status in OPEN_RUN:
+        cancel_run(part.run, "The owner changed who collects the part.")
+    run = BookingLegAssignment.objects.create(
+        booking=booking,
+        leg=BookingLegAssignment.Leg.PARTS_COLLECT,
+        assigned_user=member.member_user,
+        assigned_by=user,
+        status=BookingLegAssignment.Status.PENDING,
+    )
+    waiting = booking.car_parts.filter(
+        is_deleted=False, status=CarPart.Status.ORDERED, listed_collect_by=CarPart.Collect.GARAGE
+    ).select_related("listed_quote")
+    ids = [p.id for p in waiting if _same_showroom(part, p)]
+    CarPart.objects.filter(pk__in=ids).update(run=run)
+    notify_user(
+        member.member_user,
+        title="New run: collect parts",
+        body=(
+            f"Collect {len(ids)} part(s) from {part.listed_quote.showroom} for {booking.booking_number}. "
+            f"You earn at least ₹{expected_payout(run)}. Accept to start."
+        ),
+        data={"booking_id": booking.id, "leg": run.leg, "assignment_id": run.id},
+    )
+    return run
+
+
+def cancel_run(run: BookingLegAssignment, why: str) -> None:
+    run.status = BookingLegAssignment.Status.CANCELLED
+    run.save(update_fields=["status", "updated_at"])
+    notify_user(
+        run.assigned_user,
+        title="Run cancelled",
+        body=f"{run.booking.booking_number}: you do not need to collect the parts. {why}",
+        data={"booking_id": run.booking_id, "leg": run.leg, "screen": "runs"},
+    )
+
+
+def _finish_run(run: BookingLegAssignment) -> None:
+    """The run is over when its last part is at the garage."""
+    from .leg_assignments import complete_leg
+
+    if run.status not in OPEN_RUN or run.car_parts.filter(is_deleted=False, status__in=ON_THE_WAY).exists():
+        return
+    if run.status == BookingLegAssignment.Status.PENDING:
+        cancel_run(run, "The parts are already at the garage.")
+    else:
+        complete_leg(run)
+
+
+def remind_due_parts() -> int:
+    """On the promised day, ask the garage whether the part has come. Once for each date."""
+    due = CarPart.active.filter(
+        status__in=ON_THE_WAY, expected_on__lte=timezone.localdate(), booking__is_deleted=False
+    ).exclude(reminded_for=F("expected_on")).select_related("booking__mechanic__user")
+    sent = 0
+    for part in due:
+        CarPart.objects.filter(pk=part.pk).update(reminded_for=part.expected_on)
+        if not part.booking.mechanic_id:
+            continue
+        notify_user(
+            part.booking.mechanic.user,
+            title="Is the part here?",
+            body=(
+                f"{part.booking.booking_number}: {part.name} was promised for {_show_date(part.expected_on)}. "
+                "Mark it as arrived, or give the customer a new date."
+            ),
+            data={"booking_id": part.booking_id, "event": "part_due", "screen": "booking"},
+        )
+        sent += 1
+    return sent
 
 
 # ------------------------------------------------------------ used by the repair list and the job
 
 
 def take_parts_off_list(booking: Booking) -> None:
-    booking.car_parts.filter(is_deleted=False).update(repair_option=None, listed_quote=None)
+    booking.car_parts.filter(is_deleted=False).update(
+        repair_option=None, listed_quote=None, listed_collect_by="", collect_fee=0, collect_km=0
+    )
+
+
+def _on_bill(part: CarPart) -> Decimal:
+    """What this part adds to the garage's bill, before GST."""
+    price = Decimal("0")
+    if part.listed_collect_by != CarPart.Collect.CUSTOMER:
+        price = price_before_gst(part.listed_quote) * part.quantity
+    return price + part.collect_fee
+
+
+def _trip_price(booking: Booking, part: CarPart) -> tuple[Decimal, Decimal]:
+    """(km, fee) from the garage to the showroom. Parts from one showroom share one trip."""
+    nothing = Decimal("0"), Decimal("0")
+    place = part.listed_quote.place
+    start = mechanic_workshop_coords(booking.mechanic)
+    if part.listed_collect_by != CarPart.Collect.GARAGE or not place or not start:
+        return nothing
+    if booking.car_parts.filter(
+        is_deleted=False, repair_option__isnull=False, listed_quote__place=place, collect_fee__gt=0
+    ).exclude(pk=part.pk).exists():
+        return nothing
+    km, _source = road_distance_km(
+        *start, float(place.latitude), float(place.longitude), context=f"booking-{booking.pk}-part"
+    )
+    km = round(km, 2)
+    return Decimal(str(km)), fee_from_km(km, booking.vertical)
+
+
+def customer_collects(booking: Booking, part_ids: list[int]) -> None:
+    """While answering the list, the car owner decides to fetch parts and pay the showroom.
+
+    It counts for every part from that showroom, so no trip is left half paid.
+    """
+    listed = list(
+        booking.car_parts.filter(
+            is_deleted=False, repair_option__is_deleted=False, status=CarPart.Status.ASKING
+        ).select_related("listed_quote", "repair_option")
+    )
+    wanted = [p for p in listed if p.id in part_ids]
+    if len(wanted) != len(set(part_ids)):
+        raise ValueError("A part was not found in this list")
+    for part in listed:
+        if part.listed_collect_by == CarPart.Collect.CUSTOMER or not any(_same_showroom(part, w) for w in wanted):
+            continue
+        before = _on_bill(part)
+        part.collect_by = part.listed_collect_by = CarPart.Collect.CUSTOMER
+        part.collect_km = part.collect_fee = Decimal("0")
+        part.save(update_fields=["collect_by", "listed_collect_by", "collect_km", "collect_fee", "updated_at"])
+        BookingRepairOption.objects.filter(pk=part.repair_option_id).update(
+            parts_amount=F("parts_amount") - before
+        )
 
 
 def put_parts_on_list(booking: Booking, option: BookingRepairOption, part_ids: list[int]) -> None:
@@ -193,8 +409,14 @@ def put_parts_on_list(booking: Booking, option: BookingRepairOption, part_ids: l
             raise ValueError(f"Add a showroom price for {part.name} first")
         part.repair_option = option
         part.listed_quote = part.chosen_quote
-        part.save(update_fields=["repair_option", "listed_quote", "updated_at"])
-        option.parts_amount += price_before_gst(part.chosen_quote) * part.quantity
+        part.listed_collect_by = part.collect_by
+        part.collect_km, part.collect_fee = _trip_price(booking, part)
+        part.save(
+            update_fields=[
+                "repair_option", "listed_quote", "listed_collect_by", "collect_km", "collect_fee", "updated_at",
+            ]
+        )
+        option.parts_amount += _on_bill(part)
     if part_ids:
         option.save(update_fields=["parts_amount", "updated_at"])
 
@@ -203,7 +425,7 @@ def assert_ordered_parts_listed(booking: Booking) -> None:
     left_out = booking.car_parts.filter(
         is_deleted=False,
         repair_option=None,
-        status__in=(CarPart.Status.ORDERED, CarPart.Status.ARRIVED),
+        status__in=(*ON_THE_WAY, CarPart.Status.ARRIVED),
     ).first()
     if left_out:
         raise ValueError(f"{left_out.name} is already ordered. Keep it in the repair list.")
@@ -228,10 +450,10 @@ def cancel_ordered_parts(booking: Booking) -> None:
     if booking.vertical != Booking.Vertical.CAR:
         return
     names = list(
-        booking.car_parts.filter(is_deleted=False, status=CarPart.Status.ORDERED).values_list("name", flat=True)
+        booking.car_parts.filter(is_deleted=False, status__in=ON_THE_WAY).values_list("name", flat=True)
     )
     booking.car_parts.filter(
-        is_deleted=False, status__in=(CarPart.Status.ASKING, CarPart.Status.ORDERED)
+        is_deleted=False, status__in=(CarPart.Status.ASKING, *ON_THE_WAY)
     ).update(status=CarPart.Status.CANCELLED)
     if names and booking.mechanic_id:
         notify_user(
@@ -249,20 +471,35 @@ def bill_description(part: CarPart) -> str:
     return f"{part.name} ({detail})"
 
 
+def trip_description(part: CarPart) -> str:
+    return f"Collecting parts from {part.listed_quote.showroom} ({part.collect_km} km)"
+
+
 def bill_lines(option: BookingRepairOption) -> list[dict]:
     """One bill line for each showroom part of an approved job."""
     lines = []
     for part in option.car_parts.filter(is_deleted=False, listed_quote__isnull=False).select_related("listed_quote"):
-        unit = price_before_gst(part.listed_quote)
-        lines.append(
-            {
-                "item_type": "part",
-                "description": bill_description(part),
-                "quantity": part.quantity,
-                "unit_price": unit,
-                "total_price": unit * part.quantity,
-            }
-        )
+        if part.listed_collect_by != CarPart.Collect.CUSTOMER:
+            unit = price_before_gst(part.listed_quote)
+            lines.append(
+                {
+                    "item_type": "part",
+                    "description": bill_description(part),
+                    "quantity": part.quantity,
+                    "unit_price": unit,
+                    "total_price": unit * part.quantity,
+                }
+            )
+        if part.collect_fee > 0:
+            lines.append(
+                {
+                    "item_type": "other",
+                    "description": trip_description(part),
+                    "quantity": 1,
+                    "unit_price": part.collect_fee,
+                    "total_price": part.collect_fee,
+                }
+            )
     return lines
 
 
@@ -283,6 +520,21 @@ def listed_part(part: CarPart) -> dict:
         "bill_price": str(price_before_gst(quote)),
         "bill_description": bill_description(part),
         "ready_on": quote.ready_on,
+        "collect_by": part.listed_collect_by,
+        "collect_km": str(part.collect_km),
+        "collect_fee": str(part.collect_fee),
+        "trip_description": trip_description(part),
+        "phone": quote.phone,
+        "place": (
+            {
+                "address": quote.place.address,
+                "lat": float(quote.place.latitude),
+                "lng": float(quote.place.longitude),
+            }
+            if quote.place
+            else None
+        ),
+        "run": part.run_id,
         "expected_on": part.expected_on,
         "arrived_at": part.arrived_at,
     }

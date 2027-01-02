@@ -330,14 +330,57 @@ class BookingRepairOption(TimeStampedModel):
         return self.get_work_type_display() + (f" — {self.description}" if self.description else "")
 
 
+class CarShowroom(TimeStampedModel):
+    """A brand's showroom or service centre that sells parts. Shown on the map of a car job."""
+
+    ref = models.CharField(max_length=60, unique=True, null=True, blank=True)
+    name = models.CharField(max_length=120)
+    brand = models.CharField(max_length=60)
+    brand_key = models.CharField(max_length=60, db_index=True, editable=False)
+    phone = models.CharField(max_length=20, blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    approximate = models.BooleanField(default=False, help_text="The pin is on the street or area, not the building")
+    added_by = models.ForeignKey(
+        "mechanics.MechanicProfile",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="added_showrooms",
+        help_text="Empty = every garage sees it",
+    )
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        ordering = ["brand", "name"]
+
+    def save(self, *args, **kwargs):
+        from .car_showrooms import brand_key
+
+        self.brand_key = brand_key(self.brand)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.brand}: {self.name}"
+
+
 class CarPart(TimeStampedModel):
     """A part the garage buys from a showroom for one car job."""
 
     class Status(models.TextChoices):
         ASKING = "asking", "Asking prices"
         ORDERED = "ordered", "Ordered"
+        COLLECTED = "collected", "Collected from the showroom"
         ARRIVED = "arrived", "Arrived"
         CANCELLED = "cancelled", "Cancelled"
+
+    class Collect(models.TextChoices):
+        GARAGE = "garage", "Garage collects it"
+        CUSTOMER = "customer", "Car owner collects and pays the showroom"
+        DELIVERY = "delivery", "Showroom delivers it"
 
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="car_parts")
     name = models.CharField(max_length=120)
@@ -358,7 +401,17 @@ class CarPart(TimeStampedModel):
         related_name="+",
         help_text="The quote in the repair list the customer saw.",
     )
+    collect_by = models.CharField(max_length=20, choices=Collect.choices, default=Collect.GARAGE)
+    listed_collect_by = models.CharField(max_length=20, choices=Collect.choices, blank=True)
+    collect_km = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    collect_fee = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0, help_text="One trip for all parts from one showroom"
+    )
+    run = models.ForeignKey(
+        "BookingLegAssignment", on_delete=models.SET_NULL, null=True, blank=True, related_name="car_parts"
+    )
     expected_on = models.DateField(null=True, blank=True)
+    reminded_for = models.DateField(null=True, blank=True)
     ordered_at = models.DateTimeField(null=True, blank=True)
     arrived_at = models.DateTimeField(null=True, blank=True)
     bill_number = models.CharField(max_length=60, blank=True, help_text="Number on the showroom's bill")
@@ -381,6 +434,9 @@ class CarPartQuote(TimeStampedModel):
         OTHER_BRAND = "other_brand", "Other brand"
 
     part = models.ForeignKey(CarPart, on_delete=models.CASCADE, related_name="quotes")
+    place = models.ForeignKey(
+        CarShowroom, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     showroom = models.CharField(max_length=120)
     phone = models.CharField(max_length=20, blank=True)
     price = models.DecimalField(max_digits=10, decimal_places=2, help_text="For one piece, GST included")
@@ -418,6 +474,7 @@ class BookingLegAssignment(TimeStampedModel):
     class Leg(models.TextChoices):
         PICKUP_INBOUND = "pickup_inbound", "Pickup from customer"
         RETURN_OUTBOUND = "return_outbound", "Return to customer"
+        PARTS_COLLECT = "parts_collect", "Collect parts from showroom"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

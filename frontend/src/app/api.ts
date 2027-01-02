@@ -3,6 +3,7 @@ import type {
   Bike,
   Car,
   GarageParts,
+  NearbyShowrooms,
   Booking,
   MechanicProfile,
   NotificationItem,
@@ -434,18 +435,37 @@ export const api = createApi({
       }),
       invalidatesTags: (_r, _e, { id }) => [{ type: "CarParts", id }, "Booking"],
     }),
+    /** The person who fetches the part: garage owner, colleague or car owner. */
+    moveCarPart: builder.mutation<
+      { id: number; status: string },
+      { id: number; partId: number; step: "collected" | "handed-over" }
+    >({
+      query: ({ id, partId, step }) => ({ url: `/bookings/${id}/car-parts/${partId}/${step}/`, method: "POST" }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: "CarParts", id }, "Booking", "MechanicTeam"],
+    }),
+    showrooms: builder.query<NearbyShowrooms, number>({
+      query: (id) => `/bookings/${id}/showrooms/`,
+      providesTags: (_r, _e, id) => [{ type: "CarParts", id: `places-${id}` }],
+    }),
+    addShowroom: builder.mutation<
+      NearbyShowrooms,
+      { id: number; name: string; phone: string; address: string; latitude: number; longitude: number }
+    >({
+      query: ({ id, ...body }) => ({ url: `/bookings/${id}/showrooms/`, method: "POST", body }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: "CarParts", id: `places-${id}` }],
+    }),
     settleBooking: builder.mutation<Booking, number>({
       query: (id) => ({ url: `/bookings/${id}/settle/`, method: "POST" }),
       invalidatesTags: ["Booking", "Payment"],
     }),
     decideRepairs: builder.mutation<
       Booking,
-      { id: number; decisions: { id: number; decision: "approve" | "defer" }[] }
+      { id: number; decisions: { id: number; decision: "approve" | "defer" }[]; self_collect_part_ids?: number[] }
     >({
-      query: ({ id, decisions }) => ({
+      query: ({ id, ...body }) => ({
         url: `/bookings/${id}/decide-repairs/`,
         method: "POST",
-        body: { decisions },
+        body,
       }),
       invalidatesTags: ["Booking", "CarParts"],
     }),
@@ -1068,6 +1088,9 @@ export const {
   useDecideRepairsMutation,
   useCarPartsQuery,
   useChangeCarPartMutation,
+  useMoveCarPartMutation,
+  useShowroomsQuery,
+  useAddShowroomMutation,
   useSettleBookingMutation,
   useSetMechanicVehiclesMutation,
   useDecideVehicleRequestMutation,

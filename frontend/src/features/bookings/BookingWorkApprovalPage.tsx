@@ -16,6 +16,7 @@ import { Button, Card, LoadingState, PageHeader } from "../../components/ui";
 import { hasApprovedRepairs } from "../../lib/repairApproval";
 import { repairWorkLabel, workTypesFor } from "../../lib/repairWorkTypes";
 import CarPartsPanel from "../../components/CarPartsPanel";
+import ShowroomMap from "../../components/ShowroomMap";
 import { chosenQuote, partsOfJob, partStatusText, showDate } from "../../lib/carParts";
 import type { Booking, BookingRepairOption } from "../../types";
 
@@ -47,6 +48,8 @@ export default function BookingWorkApprovalPage() {
   const [submitProposal, { isLoading: submitting }] = useSubmitRepairProposalMutation();
   const [decideRepairs, { isLoading: deciding }] = useDecideRepairsMutation();
   const [lines, setLines] = useState<DraftLine[]>([emptyLine(), emptyLine()]);
+  /** Showrooms the car owner wants to go to. One trip brings every part from there. */
+  const [selfCollect, setSelfCollect] = useState<string[]>([]);
   const [customerChoices, setCustomerChoices] = useState<Record<number, "approve" | "defer">>({});
 
   const isOwner =
@@ -80,6 +83,12 @@ export default function BookingWorkApprovalPage() {
   const status = booking.status;
   const mechanicDraft = status === "in_service" || status === "awaiting_repair_approval";
   const customerReview = status === "awaiting_repair_approval";
+  const offered = (booking.car_parts ?? []).filter(
+    (p) =>
+      p.status === "asking" &&
+      p.collect_by === "garage" &&
+      pendingOptions.some((o) => o.id === p.repair_option && customerChoices[o.id] !== "defer"),
+  );
   const allDeferred =
     pendingOptions.length > 0 && pendingOptions.every((o) => customerChoices[o.id] === "defer");
 
@@ -106,6 +115,7 @@ export default function BookingWorkApprovalPage() {
         </p>
       </Card>
 
+      {isOwner && mechanicDraft && isCar && <ShowroomMap booking={booking} canAdd />}
       {isOwner && mechanicDraft && <CarPartsPanel booking={booking} />}
 
       {isOwner && mechanicDraft && (
@@ -356,6 +366,36 @@ export default function BookingWorkApprovalPage() {
               ))}
             </tbody>
           </table>
+          {offered.length > 0 && (
+            <fieldset className="m-0 border-0 border-t border-[var(--color-border)] p-4 text-sm">
+              <legend className="float-left mb-2 w-full p-0 font-semibold">Who brings the part?</legend>
+              <div className="clear-both flex flex-col gap-3">
+                {[...new Set(offered.map((p) => p.showroom))].map((showroom) => {
+                  const there = offered.filter((p) => p.showroom === showroom);
+                  const fee = there.reduce((sum, p) => sum + Number(p.collect_fee), 0);
+                  const price = there.reduce((sum, p) => sum + Number(p.price) * p.quantity, 0);
+                  const own = selfCollect.includes(showroom);
+                  const choose = (mine: boolean) =>
+                    setSelfCollect((all) => (mine ? [...all.filter((s) => s !== showroom), showroom] : all.filter((s) => s !== showroom)));
+                  return (
+                    <div key={showroom} className="flex flex-col gap-1.5">
+                      <label className="flex items-start gap-2">
+                        <input type="radio" name={`who-${showroom}`} checked={!own} onChange={() => choose(false)} />
+                        <span>
+                          The garage collects it from {showroom}
+                          {fee > 0 ? `, ₹${fee.toFixed(2)} + GST for the trip` : ", no trip cost"}
+                        </span>
+                      </label>
+                      <label className="flex items-start gap-2">
+                        <input type="radio" name={`who-${showroom}`} checked={own} onChange={() => choose(true)} />
+                        <span>I collect it myself and pay ₹{price.toFixed(2)} at the showroom. It is then not on the garage's bill.</span>
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
           <div className="p-4">
             <Button
               type="button"
@@ -370,7 +410,11 @@ export default function BookingWorkApprovalPage() {
                   return;
                 }
                 try {
-                  await decideRepairs({ id: booking.id, decisions }).unwrap();
+                  await decideRepairs({
+                    id: booking.id,
+                    decisions,
+                    self_collect_part_ids: offered.filter((p) => selfCollect.includes(p.showroom)).map((p) => p.id),
+                  }).unwrap();
                   enqueueSnackbar(
                     allDeferred
                       ? "No repairs now — your inspection bill is ready"
@@ -445,6 +489,8 @@ function JobParts({ booking, optionId }: { booking: Booking; optionId: number })
           {p.name}
           {p.quantity > 1 ? ` × ${p.quantity}` : ""}, {p.kind_label.toLowerCase()}, ₹{p.price} with GST
           {p.quantity > 1 ? " each" : ""}.{" "}
+          {Number(p.collect_fee) > 0 && `Collecting it: ₹${p.collect_fee} (${p.collect_km} km). `}
+          {p.collect_by === "customer" && "The car owner collects it and pays the showroom. "}
           {p.status === "asking" ? (p.ready_on ? `Comes ${showDate(p.ready_on)}.` : "In stock.") : `${partStatusText(p)}.`}
         </li>
       ))}

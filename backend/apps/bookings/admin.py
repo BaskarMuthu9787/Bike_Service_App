@@ -5,6 +5,7 @@ from .models import (
     BookingLegAssignment,
     BookingMedia,
     BookingStatusHistory,
+    CarShowroom,
     EstimateLineItem,
     HandoverRecord,
 )
@@ -42,3 +43,10 @@ class HandoverRecordAdmin(admin.ModelAdmin):
 class BookingLegAssignmentAdmin(admin.ModelAdmin):
     list_display = ("booking", "leg", "assigned_user", "status", "created_at")
     list_filter = ("leg", "status")
+
+
+@admin.register(CarShowroom)
+class CarShowroomAdmin(admin.ModelAdmin):
+    list_display = ("name", "brand", "phone", "address", "approximate", "added_by")
+    list_filter = ("brand", "approximate")
+    search_fields = ("name", "brand", "address")

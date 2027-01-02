@@ -77,7 +77,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 "repair_options",
                 queryset=BookingRepairOption.objects.filter(is_deleted=False),
             ),
-            "car_parts__listed_quote",
+            "car_parts__listed_quote__place",
             "status_history",
             "handovers__photos",
             "refund_requests",
@@ -431,7 +431,12 @@ class BookingViewSet(viewsets.ModelViewSet):
         serializer = RepairDecideSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            decide_repair_options(booking, serializer.validated_data["decisions"], request.user)
+            decide_repair_options(
+                booking,
+                serializer.validated_data["decisions"],
+                request.user,
+                self_collect=serializer.validated_data.get("self_collect_part_ids") or [],
+            )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         booking = self.get_queryset().get(pk=pk)

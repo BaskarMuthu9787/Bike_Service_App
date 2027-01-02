@@ -71,6 +71,7 @@ export function colleagueNextAction(
 }
 
 export function colleagueRunTitle(leg: BookingLeg): string {
+  if (leg === "parts_collect") return "Collect parts from the showroom";
   return leg === "pickup_inbound" ? "Pickup run (to workshop)" : "Return run (to customer)";
 }
 

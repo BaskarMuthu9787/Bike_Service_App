@@ -28,6 +28,9 @@ RUN_STATUSES = {
             Booking.Status.RETURN_ON_THE_WAY,
         }
     ),
+    BookingLegAssignment.Leg.PARTS_COLLECT: frozenset(
+        {Booking.Status.IN_SERVICE, Booking.Status.AWAITING_REPAIR_APPROVAL}
+    ),
 }
 
 

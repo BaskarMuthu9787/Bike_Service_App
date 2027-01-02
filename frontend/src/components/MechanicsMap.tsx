@@ -77,6 +77,8 @@ export default function MechanicsMap({
   pins,
   selectedId,
   onSelect,
+  youText = "You are here",
+  pinText = "See reviews",
 }: {
   center: [number, number];
   /** The customer's saved place, if there is one. */
@@ -84,6 +86,9 @@ export default function MechanicsMap({
   pins: MechanicPin[];
   selectedId: number | null;
   onSelect: (id: number) => void;
+  youText?: string;
+  /** The link under a pin's name. */
+  pinText?: string;
 }) {
   const [pointedId, setPointedId] = useState<number | null>(null);
   const pointed = pins.find((p) => p.id === pointedId && p.id !== selectedId);
@@ -104,7 +109,7 @@ export default function MechanicsMap({
       <KeepShopsInView pins={pins} selected={pins.find((p) => p.id === selectedId)} fallback={center} />
       {you && (
         <Marker position={you} icon={youIcon} keyboard={false}>
-          <Popup>You are here</Popup>
+          <Popup>{youText}</Popup>
         </Marker>
       )}
       {pins.map((p) => (
@@ -131,7 +136,7 @@ export default function MechanicsMap({
           <button type="button" className="shop-name" onClick={() => choose(pointed.id)}>
             <strong>{pointed.name}</strong>
             <span>{pointed.summary}</span>
-            <u>See reviews</u>
+            <u>{pinText}</u>
           </button>
         </Popup>
       )}

@@ -1,4 +1,4 @@
-import type { Booking, CarPartQuote, GaragePart, ListedCarPart } from "../types";
+import type { Booking, CarPartQuote, CollectBy, GaragePart, ListedCarPart } from "../types";
 
 /** "2027-01-04" as "4 Jan 2027". */
 export function showDate(day: string | null | undefined): string {
@@ -18,24 +18,31 @@ export const chosenQuote = (part: GaragePart): CarPartQuote | undefined =>
 
 /** The customer agreed to exactly the price that is chosen now. */
 export const partApproved = (part: GaragePart): boolean =>
-  part.decision === "approved" && part.chosen_quote === part.listed_quote;
+  part.decision === "approved" && part.chosen_quote === part.listed_quote && part.collect_by === part.listed_collect_by;
 
 /** Ordered parts the repair is waiting for. */
 export function partsOnTheWay(booking: Pick<Booking, "status" | "car_parts">): ListedCarPart[] {
-  return booking.status === "in_service" ? (booking.car_parts ?? []).filter((p) => p.status === "ordered") : [];
+  return booking.status === "in_service" ? (booking.car_parts ?? []).filter((p) => p.status === "ordered" || p.status === "collected") : [];
 }
 
 export const partsOfJob = (booking: Pick<Booking, "car_parts">, optionId: number): ListedCarPart[] =>
   (booking.car_parts ?? []).filter((p) => p.repair_option === optionId && p.status !== "cancelled");
 
+export const COLLECT_TEXT: Record<CollectBy, string> = {
+  garage: "Our garage collects it",
+  customer: "Car owner collects it and pays the showroom",
+  delivery: "Showroom delivers it",
+};
+
 const PART_STATUS: Record<ListedCarPart["status"], string> = {
   asking: "Not ordered yet",
-  ordered: "On the way",
+  ordered: "Ordered",
+  collected: "Collected, coming to the garage",
   arrived: "At the garage",
   cancelled: "Cancelled",
 };
 export function partStatusText(part: Pick<ListedCarPart, "status" | "expected_on">): string {
   return part.status === "ordered" && part.expected_on
-    ? `On the way, expected ${showDate(part.expected_on)}`
+    ? `Ordered, expected ${showDate(part.expected_on)}`
     : PART_STATUS[part.status];
 }

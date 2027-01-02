@@ -14,6 +14,7 @@ import BookingTripShare from "./BookingTripShare";
 import { handoverPending } from "../lib/handover";
 import BookingJobAttachments from "./BookingJobAttachments";
 import HandoverPanel from "./HandoverPanel";
+import PartsRun from "./PartsRun";
 import { Button, Card, PageHeader, Stepper } from "./ui";
 
 type Props = {
@@ -54,11 +55,12 @@ export default function ColleagueBookingRunView({
       enqueueSnackbar(apiErrorDetail(e, "Could not save your answer"), { variant: "error" });
     }
   };
+  const partsRun = assignment.leg === "parts_collect";
   const labels = colleagueStepLabels(assignment.leg);
   const stepIdx = colleagueStepIndex(assignment.leg, status);
   const runDone = assignment.status === "completed";
   const action =
-    assignment.status === "active" ? colleagueNextAction(assignment.leg, status) : undefined;
+    assignment.status === "active" && !partsRun ? colleagueNextAction(assignment.leg, status) : undefined;
 
   const bikeLine = booking.bike_detail
     ? `${booking.bike_detail.brand} ${booking.bike_detail.model} (${booking.bike_detail.registration_number})`
@@ -95,6 +97,7 @@ export default function ColleagueBookingRunView({
               <strong>New run for you:</strong> {assignment.leg_label}. You only need to complete this
               run — not repair, billing, or full job status.
             </p>
+            {partsRun && <PartsRun booking={booking} assignment={assignment} onDone={() => {}} />}
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -120,11 +123,15 @@ export default function ColleagueBookingRunView({
             <p className="text-xs font-bold text-[var(--color-leaf)] mb-2">
               Your steps
             </p>
-            <Stepper
-              steps={[...labels]}
-              current={runDone ? labels.length : Math.min(stepIdx, labels.length - 1)}
-              expandable
-            />
+            {partsRun ? (
+              <PartsRun booking={booking} assignment={assignment} onDone={() => navigate("/mechanic")} />
+            ) : (
+              <Stepper
+                steps={[...labels]}
+                current={runDone ? labels.length : Math.min(stepIdx, labels.length - 1)}
+                expandable
+              />
+            )}
             {!runDone && assignment.expected_payout && (
               <p className="text-sm font-semibold text-[var(--color-forest)] mt-3 mb-0">
                 You earn at least ₹{assignment.expected_payout} for this run
@@ -226,7 +233,7 @@ export default function ColleagueBookingRunView({
           <BookingJobAttachments bookingId={booking.id} media={photos} />
         )}
 
-        {assignment.status === "active" && !action && (
+        {assignment.status === "active" && !action && !partsRun && (
           <Card className="p-4 text-sm">
             <p className="m-0">
               You accepted this run. Your first step appears here when the workshop owner taps{" "}
