@@ -101,7 +101,7 @@ export default function FinalBillForm({ booking, onSent }: Props) {
           before they can pay.
         </p>
       )}
-      <p className="m-0 text-xs text-muted">Trip fees, GST and platform fee are added to the total.</p>
+      <p className="m-0 text-xs text-muted">Trip fees and GST are added to the total.</p>
       <Button type="button" disabled={isLoading} onClick={send}>
         {isLoading ? "Sending…" : `Send bill (${formatRupees(approvedSum + extra)} + taxes)`}
       </Button>

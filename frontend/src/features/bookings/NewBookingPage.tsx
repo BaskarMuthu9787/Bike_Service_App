@@ -825,7 +825,7 @@ export default function NewBookingPage() {
                     </p>
                   )}
                   <p className="m-0 text-sm text-muted">
-                    {pickupFeeNote(pricePreview)} GST and the platform fee are added on the final bill.
+                    {pickupFeeNote(pricePreview)} GST is added on the final bill.
                   </p>
                 </>
               )}

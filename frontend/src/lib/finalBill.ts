@@ -2,7 +2,6 @@ import type { Booking, BookingRepairOption, EstimateItem } from "../types";
 import { tripFeeDetail } from "./tripFee";
 
 const GST_PCT = Number(import.meta.env.VITE_GST_PERCENT) || 18;
-const PLATFORM_PCT = Number(import.meta.env.VITE_PLATFORM_FEE_PERCENT) || 5;
 
 export type BillSectionLine = {
   id: string;
@@ -26,7 +25,6 @@ export type FinalBillSections = {
   total: number;
   due: number;
   gstPercent: number;
-  platformPercent: number;
 };
 
 function n(v: string | number | undefined | null): number {
@@ -128,7 +126,7 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
 
   const subtotal = labourSum + partsSum + otherSum + logisticsSum;
   const gstAmount = n(booking.gst_amount) || (subtotal * GST_PCT) / 100;
-  const platformFee = n(booking.platform_fee) || (subtotal * PLATFORM_PCT) / 100;
+  const platformFee = n(booking.platform_fee);
   const discount = n(booking.discount_amount);
   const advance = n(booking.advance_paid);
   const total = n(booking.total_amount);
@@ -148,7 +146,6 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
     total,
     due,
     gstPercent: GST_PCT,
-    platformPercent: PLATFORM_PCT,
   };
 }
 

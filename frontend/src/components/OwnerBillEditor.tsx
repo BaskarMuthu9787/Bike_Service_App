@@ -105,7 +105,7 @@ export default function OwnerBillEditor({ booking, onSaved }: Props) {
       <h3 className="font-semibold text-sm m-0">Owner — edit final bill</h3>
       <p className="text-xs text-muted m-0">{billEditPhaseMessage(phase)}</p>
       <p className="text-xs text-muted m-0">
-        Pickup fee, return delivery fee, labour, parts, discount — totals, GST, and platform fee
+        Pickup fee, return delivery fee, labour, parts, discount — totals and GST
         recalculate automatically.
       </p>
 

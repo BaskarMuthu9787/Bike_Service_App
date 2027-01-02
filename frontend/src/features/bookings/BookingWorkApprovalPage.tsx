@@ -241,7 +241,7 @@ export default function BookingWorkApprovalPage() {
             <h3 className="font-semibold m-0">Your choices</h3>
             <p className="text-xs text-muted m-0 mt-1">
               Mark each row Do now or Do later, then confirm. If you choose Do later for every job,
-              you pay only the inspection fee of ₹{booking.inspection_fee} plus GST, platform fee and
+              you pay only the inspection fee of ₹{booking.inspection_fee} plus GST and
               any pickup or return fee.
             </p>
           </div>

@@ -1,4 +1,4 @@
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status, viewsets
 from rest_framework.renderers import JSONRenderer
@@ -23,7 +23,7 @@ from .serializers import (
     UpiPaymentActionSerializer,
     VerifyPaymentSerializer,
 )
-from .pdf_reports import build_payment_history_report
+from .pdf_reports import build_invoice_pdf, build_payment_history_report
 from .refunds import (
     OPEN_STATUSES,
     confirm_refund_received,
@@ -263,22 +263,11 @@ class InvoiceDownloadView(APIView):
         if payment.status != Payment.Status.CAPTURED:
             return Response({"detail": "Invoice not available"}, status=status.HTTP_404_NOT_FOUND)
 
-        if not payment.invoice_pdf or not payment.invoice_pdf.name:
-            PaymentService.generate_invoice_pdf(payment)
-
-        try:
-            payment.invoice_pdf.open("rb")
-        except FileNotFoundError:
-            PaymentService.generate_invoice_pdf(payment)
-            payment.invoice_pdf.open("rb")
-
+        # Made fresh each time, so bills paid before a layout change also download in the new one.
         filename = f"{payment.invoice_number or f'invoice-{payment.id}'}.pdf"
-        return FileResponse(
-            payment.invoice_pdf.file,
-            as_attachment=True,
-            filename=filename,
-            content_type="application/pdf",
-        )
+        return HttpResponse(build_invoice_pdf(payment), content_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        })
 
 
 class RefundView(APIView):

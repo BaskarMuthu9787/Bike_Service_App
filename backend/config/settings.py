@@ -269,7 +269,18 @@ FCM_SERVER_KEY = config("FCM_SERVER_KEY", default="")
 
 # Business
 GST_PERCENT = config("GST_PERCENT", default=18, cast=float)
-PLATFORM_FEE_PERCENT = config("PLATFORM_FEE_PERCENT", default=5, cast=float)
+PLATFORM_FEE_PERCENT = config("PLATFORM_FEE_PERCENT", default=0, cast=float)
+# Printed on the PDF bills. The defaults are samples: put the real details in backend/.env.
+# Without a GSTIN the bill is not called a tax invoice.
+BUSINESS = {
+    "name": config("BUSINESS_NAME", default="Chennai BikeCare Services"),
+    "tagline": config("BUSINESS_TAGLINE", default="Bike and car service with pickup and return"),
+    "address": config("BUSINESS_ADDRESS", default="42, Lattice Bridge Road, Adyar, Chennai 600020"),
+    "phone": config("BUSINESS_PHONE", default="+91 44 4000 2211"),
+    "email": config("BUSINESS_EMAIL", default="billing@bikeservice.chennai"),
+    "gstin": config("BUSINESS_GSTIN", default=""),
+    "pan": config("BUSINESS_PAN", default=""),
+}
 CHENNAI_CENTER_LAT = 13.0827
 CHENNAI_CENTER_LNG = 80.2707
 DEFAULT_SEARCH_RADIUS_KM = config("DEFAULT_SEARCH_RADIUS_KM", default=10, cast=float)

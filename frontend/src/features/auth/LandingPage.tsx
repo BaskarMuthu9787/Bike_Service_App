@@ -122,7 +122,7 @@ export default function LandingPage() {
             <h2 className="m-0 text-3xl font-bold md:text-4xl">You know the cost before you say yes</h2>
             <dl className="mt-6 divide-y divide-[var(--color-border)] border-y border-[var(--color-border)]">
               {[
-                ["Pickup or return", TRIP_PRICE_TEXT, "GST and a platform fee are added on the bill. Visiting the workshop yourself has no trip fee."],
+                ["Pickup or return", TRIP_PRICE_TEXT, "GST is added on the bill. Visiting the workshop yourself has no trip fee."],
                 ["Repairs", "Priced by your mechanic", "You approve each job first, then accept the final bill."],
                 ["Cancelling", "Free until a mechanic accepts", "After that you see the exact charge before you confirm."],
               ].map(([term, price, note]) => (

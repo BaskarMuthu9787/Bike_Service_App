@@ -56,7 +56,7 @@ def test_bill_above_the_approved_amount_needs_a_new_yes(repaired, customer, mech
     assert sent.data["bill_change_pending"] is True
     assert pay(customer, repaired).status_code == 400
     alert = Notification.objects.filter(user=customer, data__event="bill_changed").get()
-    assert "799.50" in alert.body and alert.data["screen"] == "billing"
+    assert "767.00" in alert.body and alert.data["screen"] == "billing"
     accepted = auth_client(customer).post(f"/api/v1/bookings/{repaired.id}/approve-bill/")
     assert accepted.data["bill_change_pending"] is False
     assert pay(customer, repaired).status_code == 201

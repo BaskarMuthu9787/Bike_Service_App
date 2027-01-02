@@ -100,7 +100,7 @@ def decide(customer, booking, choices):
 
 @pytest.fixture
 def billed(booking, mechanic_user, customer):
-    """Workshop visit with a ₹1,000 labour bill sent to the customer (total ₹1,230)."""
+    """Workshop visit with a ₹1,000 labour bill sent to the customer (total ₹1,180)."""
     advance_workshop_visit_to_in_service(mechanic_user, booking)
     approve_repairs_and_finish(mechanic_user, customer, booking)
     sent = post(mechanic_user, f"bookings/{booking.id}/estimate/", {"items": [labour(1000)]})
@@ -108,7 +108,7 @@ def billed(booking, mechanic_user, customer):
     # ₹1,000 is above the ₹650 of approved repairs, so the customer accepts it first.
     assert post(customer, f"bookings/{booking.id}/approve-bill/").status_code == 200
     booking.refresh_from_db()
-    assert booking.total_amount == Decimal("1230.00")
+    assert booking.total_amount == Decimal("1180.00")
     return booking
 
 
@@ -208,7 +208,7 @@ def test_step4_all_deferred_visit_pays_inspection_and_closes(booking, customer, 
     assert done.data["status"] == "waiting_approval"
     assert done.data["inspection_only"] is True
     assert [row["description"] for row in done.data["estimate_items"]] == ["Inspection fee"]
-    assert Decimal(done.data["total_amount"]) == Decimal("121.77")  # 99 + 18% GST + 5% fee
+    assert Decimal(done.data["total_amount"]) == Decimal("116.82")  # 99 + 18% GST
     assert alert(customer, "inspection_bill_ready").data["screen"] == "billing"
 
     pay_upi(customer, mechanic_user, booking)
@@ -273,7 +273,7 @@ def test_step5_raised_bill_blocks_pay_until_customer_accepts(billed, customer, m
     assert accepted.status_code == 200, accepted.data
     pay_upi(customer, mechanic_user, billed)
     assert billed.status == Booking.Status.CLOSED
-    assert billed.advance_paid == Decimal("1845.00")
+    assert billed.advance_paid == Decimal("1770.00")
 
 
 def test_step5_payment_pending_goes_back_to_waiting_approval(billed, mechanic_user):
@@ -338,14 +338,14 @@ def test_step5_bill_is_frozen_while_a_payment_is_reported(billed, customer, mech
 
 
 def test_step5_old_amount_counts_as_part_payment(billed, customer, mechanic_user):
-    started = start_upi(customer, billed).data["payment"]  # QR for ₹1,230
+    started = start_upi(customer, billed).data["payment"]  # QR for ₹1,180
     post(mechanic_user, f"bookings/{billed.id}/adjust-bill/", {"items": [labour(1500)]})
     post(customer, f"bookings/{billed.id}/approve-bill/")
     post(customer, "payments/upi/report/", {"payment_id": started["id"]})
     post(mechanic_user, "payments/upi/confirm/", {"payment_id": started["id"]})
     billed.refresh_from_db()
     assert billed.status == Booking.Status.WAITING_APPROVAL
-    assert billed.amount_due == Decimal("615.00")
+    assert billed.amount_due == Decimal("590.00")
 
 
 def test_step5_bill_fields_cannot_be_patched_directly(billed, customer, mechanic_user):
@@ -695,7 +695,7 @@ def test_step5_removed_bill_lines_do_not_come_back(billed, customer, mechanic_us
         {k: item[k] for k in ("item_type", "description", "quantity")} | {"unit_price": "1200"}
         for item in seen
     ]
-    assert post(mechanic_user, path, {"items": lines}).data["total_amount"] == "1476.00"
+    assert post(mechanic_user, path, {"items": lines}).data["total_amount"] == "1416.00"
 
 
 @pytest.mark.parametrize("winner", ["cancelled", "timed_out", "rejected"])

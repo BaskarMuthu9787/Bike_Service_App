@@ -100,7 +100,7 @@ export default function FinalBillBreakdown({ booking, showReturnReminder = true 
       <div className="rounded-xl border border-[var(--color-border)] p-3 space-y-1 text-sm bg-[var(--color-forest)]/5">
         <TotalsRow label="Work + logistics subtotal" value={bill.subtotal} />
         <TotalsRow label={`GST (${bill.gstPercent}%)`} value={bill.gstAmount} />
-        <TotalsRow label={`Platform fee (${bill.platformPercent}%)`} value={bill.platformFee} />
+        {bill.platformFee > 0 && <TotalsRow label="Platform fee" value={bill.platformFee} />}
         {bill.discount > 0 && (
           <TotalsRow label="Discount" value={-bill.discount} className="text-[var(--color-leaf)]" />
         )}

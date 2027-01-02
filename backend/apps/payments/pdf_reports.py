@@ -1,217 +1,507 @@
-"""PDF invoice and payment history reports (ReportLab).
-
-Layout follows common Indian GST tax-invoice / Razorpay-style receipt patterns:
-company block, bill-to, line table, tax summary, payment reference footer.
-"""
+"""PDF bill and payment history (ReportLab)."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 from typing import Iterable
+from xml.sax.saxutils import escape
 
 from django.conf import settings
 from django.utils import timezone
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from apps.payments.models import Payment
 
-# Demo merchant details (pilot — replace in production)
-MERCHANT = {
-    "name": "Chennai BikeCare Services",
-    "tagline": "Doorstep two-wheeler service · Chennai & suburbs",
-    "address": "42, Lattice Bridge Road, Adyar, Chennai 600020",
-    "gstin": "33AABCU9603R1ZM",
-    "pan": "AABCU9603R",
-    "email": "billing@bikeservice.chennai",
-    "phone": "+91 44 4000 2211",
-    "website": "www.bikeservice.chennai",
-}
+# The fonts built into PDF have no rupee sign, so the app's own font is embedded.
+FONT, BOLD = "AnekLatin", "AnekLatin-Bold"
+_FONTS = Path(__file__).resolve().parent / "fonts"
+pdfmetrics.registerFont(TTFont(FONT, _FONTS / "AnekLatin-Regular.ttf"))
+pdfmetrics.registerFont(TTFont(BOLD, _FONTS / "AnekLatin-Bold.ttf"))
+pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=BOLD, italic=FONT, boldItalic=BOLD)
+
+GREEN = colors.HexColor("#0B5D3B")
+TINT = colors.HexColor("#E6F2EA")
+YELLOW = colors.HexColor("#FFC61A")
+INK = colors.HexColor("#16241D")
+GREY = colors.HexColor("#5B6B62")
+LINE = colors.HexColor("#CBD8D0")
+
+WIDTH = 174 * mm  # A4 less the side margins
+ZERO = Decimal("0.00")
+SERVICE_CODE = "998714"  # SAC: repair of vehicles
 
 
 def _inr(amount) -> str:
-    return f"₹{Decimal(amount):,.2f}"
+    """₹1,23,456.00: lakhs and crores, as written in India."""
+    amount = Decimal(amount or 0).quantize(Decimal("0.01"))
+    whole, paise = f"{abs(amount):.2f}".split(".")
+    head, tail = whole[:-3], whole[-3:]
+    while head:
+        tail = f"{head[-2:]},{tail}"
+        head = head[:-2]
+    return f"{'-' if amount < 0 else ''}₹{tail}.{paise}"
 
 
-def _styles():
-    base = getSampleStyleSheet()
-    return {
-        "title": ParagraphStyle(
-            "title",
-            parent=base["Heading1"],
-            fontSize=16,
-            textColor=colors.HexColor("#1B4332"),
-            spaceAfter=4,
+_ONES = (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen"
+).split()
+_TENS = "- - twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def _words(n: int) -> str:
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        return _TENS[n // 10] + (f" {_ONES[n % 10]}" if n % 10 else "")
+    for size, name in ((10_000_000, "crore"), (100_000, "lakh"), (1_000, "thousand"), (100, "hundred")):
+        if n >= size:
+            rest = n % size
+            joint = " and " if size == 100 else " "
+            return f"{_words(n // size)} {name}" + (f"{joint}{_words(rest)}" if rest else "")
+    return ""
+
+
+def amount_in_words(amount) -> str:
+    amount = Decimal(amount or 0).quantize(Decimal("0.01"))
+    rupees, paise = int(amount), int(amount * 100) % 100
+    text = f"{_words(rupees)} rupees"
+    if paise:
+        text += f" and {_words(paise)} paise"
+    return f"{text[0].upper()}{text[1:]} only"
+
+
+def _style(name, **kw) -> ParagraphStyle:
+    return ParagraphStyle(name, **{"fontName": FONT, "fontSize": 9, "leading": 12.5, "textColor": INK, **kw})
+
+
+STYLES = {
+    "brand": _style("brand", fontName=BOLD, fontSize=19, leading=23, textColor=GREEN),
+    "title": _style("title", fontName=BOLD, fontSize=14, leading=18, alignment=TA_RIGHT),
+    "normal": _style("normal"),
+    "right": _style("right", alignment=TA_RIGHT),
+    "muted": _style("muted", fontSize=8, leading=11, textColor=GREY),
+    "muted_right": _style("muted_right", fontSize=8, leading=11, textColor=GREY, alignment=TA_RIGHT),
+    "head": _style("head", fontName=BOLD, textColor=GREEN),
+    "th": _style("th", fontName=BOLD, fontSize=8.5, textColor=colors.white),
+    "th_right": _style("th_right", fontName=BOLD, fontSize=8.5, textColor=colors.white, alignment=TA_RIGHT),
+    "total": _style("total", fontName=BOLD, fontSize=12, leading=15),
+    "total_right": _style("total_right", fontName=BOLD, fontSize=12, leading=15, alignment=TA_RIGHT),
+}
+
+
+def _p(text, style="normal") -> Paragraph:
+    """Names and addresses are typed by people, so & and < must not be read as markup."""
+    return Paragraph(escape(str(text)), STYLES[style])
+
+
+def _lines(rows: list[str], style="normal") -> Paragraph:
+    return Paragraph("<br/>".join(escape(str(r)) for r in rows if r), STYLES[style])
+
+
+def _facts(rows: list[tuple[str, object]]) -> Paragraph:
+    return Paragraph(
+        "<br/>".join(
+            f'<font color="#5B6B62">{escape(label)}:</font> {escape(str(value))}' for label, value in rows if value
         ),
-        "muted": ParagraphStyle(
-            "muted",
-            parent=base["Normal"],
-            fontSize=8,
-            textColor=colors.grey,
-        ),
-        "normal": ParagraphStyle("normal", parent=base["Normal"], fontSize=9),
-        "bold": ParagraphStyle("bold", parent=base["Normal"], fontSize=9, fontName="Helvetica-Bold"),
-    }
-
-
-def _header_block(title: str, subtitle: str | None = None) -> list:
-    st = _styles()
-    flow = [
-        Paragraph(MERCHANT["name"], st["title"]),
-        Paragraph(MERCHANT["tagline"], st["muted"]),
-        Spacer(1, 4),
-        Paragraph(
-            f"{MERCHANT['address']}<br/>GSTIN: {MERCHANT['gstin']} · PAN: {MERCHANT['pan']}<br/>"
-            f"{MERCHANT['email']} · {MERCHANT['phone']}",
-            st["muted"],
-        ),
-        Spacer(1, 10),
-        Paragraph(f"<b>{title}</b>", st["bold"]),
-    ]
-    if subtitle:
-        flow.append(Paragraph(subtitle, st["muted"]))
-    flow.append(Spacer(1, 8))
-    return flow
-
-
-def build_invoice_pdf(payment: Payment) -> bytes:
-    booking = payment.booking
-    customer = booking.customer
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        leftMargin=18 * mm,
-        rightMargin=18 * mm,
-        topMargin=16 * mm,
-        bottomMargin=16 * mm,
+        STYLES["normal"],
     )
-    st = _styles()
-    paid_at = timezone.localtime(payment.updated_at)
-    inv_no = payment.invoice_number or f"INV-{payment.id}"
 
-    flow = _header_block(
-        "TAX INVOICE",
-        f"Invoice No. {inv_no} · Date: {paid_at.strftime('%d-%b-%Y')}",
-    )
 
-    bill_data = [
-        ["Bill To", "Service Details"],
+def _date(moment) -> str:
+    return timezone.localtime(moment).strftime("%d %b %Y, %I:%M %p") if moment else ""
+
+
+def _header(title: str, details: list[str]) -> list:
+    company = settings.BUSINESS
+    contact = [company["address"], ", ".join(filter(None, [company["phone"], company["email"]]))]
+    if company["gstin"]:
+        contact.append(f"GSTIN {company['gstin']}" + (f", PAN {company['pan']}" if company["pan"] else ""))
+    table = Table(
         [
-            f"{customer.full_name}\n{customer.phone or '—'}\n{customer.email}",
-            f"Booking: {booking.booking_number}\n"
-            f"Service: {booking.get_service_type_display()}\n"
-            f"Bike: {booking.bike}\n"
-            f"Location: {booking.address_line}, {booking.city} {booking.pincode}".strip(),
+            [
+                [_p(company["name"], "brand"), _lines([company["tagline"], *contact], "muted")],
+                [_p(title, "title"), _lines(details, "muted_right")],
+            ]
         ],
-    ]
-    bill_table = Table(bill_data, colWidths=[85 * mm, 85 * mm])
-    bill_table.setStyle(
+        colWidths=[104 * mm, 70 * mm],
+    )
+    table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8F5E9")),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, -1), 9),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
-                ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.lightgrey),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("LINEBELOW", (0, 0), (-1, -1), 2.5, YELLOW),
+            ]
+        )
+    )
+    return [table, Spacer(1, 10)]
+
+
+def _boxes(left: tuple[str, object], right: tuple[str, object]) -> Table:
+    table = Table(
+        [[_p(left[0], "head"), _p(right[0], "head")], [left[1], right[1]]], colWidths=[WIDTH / 2, WIDTH / 2]
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), TINT),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("BOX", (0, 0), (-1, -1), 0.6, LINE),
+                ("LINEAFTER", (0, 0), (0, -1), 0.6, LINE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]
         )
     )
-    flow.append(bill_table)
-    flow.append(Spacer(1, 12))
+    return table
 
-    gst_pct = getattr(settings, "GST_PERCENT", 18)
-    labour = booking.labour_amount or Decimal("0")
-    parts = booking.parts_amount or Decimal("0")
-    platform = booking.platform_fee or Decimal("0")
-    discount = booking.discount_amount or Decimal("0")
-    gst = booking.gst_amount or Decimal("0")
-    if booking.total_amount and booking.total_amount > 0:
-        total = booking.total_amount
-    else:
-        sub = labour + parts + platform - discount
-        gst = gst or (sub * Decimal(gst_pct) / Decimal("100")).quantize(Decimal("0.01"))
-        total = sub + gst
 
+def bill_sections(booking) -> list[tuple[str, list[dict]]]:
+    """Every charge on the bill, grouped. Only work the customer approved reaches the bill items."""
+    parts_code = "8708" if booking.car_id else "8714"  # HSN: car parts, two-wheeler parts
+
+    def line(name, qty, rate, amount, code=""):
+        return {"name": name, "qty": qty, "rate": Decimal(rate), "amount": Decimal(amount), "code": code}
+
+    parts, labour, other = [], [], []
+    for item in booking.estimate_items.filter(is_deleted=False).order_by("id"):
+        if item.item_type == item.ItemType.PART:
+            name = item.description.removeprefix("Parts — ")
+            parts.append(line(name, item.quantity, item.unit_price, item.total_price, parts_code))
+        elif item.item_type == item.ItemType.LABOUR:
+            labour.append(line(item.description, item.quantity, item.unit_price, item.total_price, SERVICE_CODE))
+        else:
+            other.append(line(item.description, item.quantity, item.unit_price, item.total_price))
+
+    # Old bookings can have the totals without the separate lines.
+    if booking.parts_amount and not parts:
+        parts.append(line("Parts used", 1, booking.parts_amount, booking.parts_amount, parts_code))
+    if booking.labour_amount and not labour:
+        name = booking.get_service_type_display()
+        labour.append(line(name, 1, booking.labour_amount, booking.labour_amount, SERVICE_CODE))
+
+    if booking.service_mode == booking.ServiceMode.PICKUP:
+        for name, km, fee in (
+            ("Pickup from your place", booking.pickup_distance_km, booking.pickup_fee),
+            ("Return to your place", booking.drop_distance_km, booking.drop_fee),
+        ):
+            if fee:
+                other.append(line(f"{name} ({km} km)" if km else name, 1, fee, fee))
+
+    trips = booking.pickup_fee or booking.drop_fee
+    other_title = "Pickup, return and other charges" if trips else "Other charges"
+    sections = [("Parts changed", parts), ("Labour", labour), (other_title, other)]
+    return [(title, lines) for title, lines in sections if lines]
+
+
+def _items_table(sections) -> Table:
     rows = [
-        ["#", "Description", "HSN/SAC", "Qty", "Rate (₹)", "Amount (₹)"],
-        ["1", f"Labour — {booking.get_service_type_display()}", "998714", "1", f"{labour:.2f}", f"{labour:.2f}"],
-        ["2", "Parts & consumables", "8714", "1", f"{parts:.2f}", f"{parts:.2f}"],
+        [
+            _p("#", "th"),
+            _p("Description", "th"),
+            _p("HSN/SAC", "th"),
+            _p("Qty", "th_right"),
+            _p("Price", "th_right"),
+            _p("Amount", "th_right"),
+        ]
     ]
-    if platform > 0:
-        rows.append(["3", "Platform service fee", "998599", "1", f"{platform:.2f}", f"{platform:.2f}"])
-    if discount > 0:
-        rows.append(["", "Discount", "", "", "", f"-{discount:.2f}"])
+    style = [
+        ("BACKGROUND", (0, 0), (-1, 0), GREEN),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOX", (0, 0), (-1, -1), 0.6, LINE),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]
+    number = 0
+    for title, lines in sections:
+        at = len(rows)
+        rows.append([_p(title, "head"), "", "", "", "", ""])
+        style += [("SPAN", (0, at), (-1, at)), ("BACKGROUND", (0, at), (-1, at), TINT)]
+        for item in lines:
+            number += 1
+            rows.append(
+                [
+                    _p(number),
+                    _p(item["name"]),
+                    _p(item["code"]),
+                    _p(item["qty"], "right"),
+                    _p(_inr(item["rate"]), "right"),
+                    _p(_inr(item["amount"]), "right"),
+                ]
+            )
+    table = Table(rows, colWidths=[10 * mm, 77 * mm, 21 * mm, 14 * mm, 25 * mm, 27 * mm], repeatRows=1)
+    table.setStyle(TableStyle(style))
+    return table
 
-    items = Table(rows, colWidths=[12 * mm, 62 * mm, 22 * mm, 14 * mm, 28 * mm, 28 * mm])
-    items.setStyle(
+
+def _percent(value) -> str:
+    return f"{Decimal(str(value)).normalize():f}%"
+
+
+def bill_totals(booking, sections) -> list[tuple[str, Decimal]]:
+    """The lines between the items and the total. They always add up to the total that was charged."""
+    subtotal = sum((i["amount"] for _, lines in sections for i in lines), ZERO)
+    gst = booking.gst_amount or ZERO
+    rate = Decimal(str(settings.GST_PERCENT))
+    rows = [("Subtotal", subtotal)]
+    if gst and settings.BUSINESS["gstin"]:
+        # A tax invoice inside Tamil Nadu shows the central and state halves.
+        half = (gst / 2).quantize(Decimal("0.01"))
+        rows += [(f"CGST ({_percent(rate / 2)})", half), (f"SGST ({_percent(rate / 2)})", gst - half)]
+    else:
+        rows.append((f"GST ({_percent(rate)})" if gst else "GST", gst))
+    rows.append(("Platform fee", booking.platform_fee or ZERO))
+    rows.append(("Discount", -(booking.discount_amount or ZERO)))
+    rest = booking.total_amount - sum((amount for _, amount in rows), ZERO)
+    if rest:
+        rows.append(("Adjustment", rest))
+    return rows
+
+
+def _money_table(rows: list[tuple[str, object, str]]) -> Table:
+    """Rows of (label, amount, kind); the kind "total" is the highlighted one."""
+    table = Table(
+        [
+            [_p(label, "total" if kind else "normal"), _p(_inr(amount), "total_right" if kind else "right")]
+            for label, amount, kind in rows
+        ],
+        colWidths=[44 * mm, 34 * mm],
+    )
+    style = [
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]
+    for at, (_, _, kind) in enumerate(rows):
+        if kind:
+            style += [("BACKGROUND", (0, at), (-1, at), YELLOW), ("BOTTOMPADDING", (0, at), (-1, at), 6)]
+    table.setStyle(TableStyle(style))
+    return table
+
+
+_RECEIVED = (Payment.Status.CAPTURED, Payment.Status.REFUNDED, Payment.Status.PARTIALLY_REFUNDED)
+
+
+def _method(payment: Payment) -> str:
+    if payment.method == Payment.Method.RAZORPAY:
+        return "Online"
+    return f"UPI, {payment.get_method_display()}"
+
+
+def _payments_table(payments: list[Payment]) -> Table:
+    rows = [[_p("Paid on", "head"), _p("Paid by", "head"), _p("For", "head"), _p("Amount", "head")]]
+    for p in payments:
+        rows.append(
+            [
+                _p(_date(p.customer_reported_at or p.created_at)),
+                _p(_method(p)),
+                _p("Advance" if p.purpose == Payment.Purpose.ADVANCE else "Final bill"),
+                _p(_inr(p.amount)),
+            ]
+        )
+        if p.refund_amount:
+            rows.append(["", "", _p("Refunded"), _p(_inr(-p.refund_amount))])
+    table = Table(rows, colWidths=[52 * mm, 52 * mm, 38 * mm, 32 * mm])
+    table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B4332")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
-                ("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
-                ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.lightgrey),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#FAFAFA")]),
+                ("BACKGROUND", (0, 0), (-1, 0), TINT),
+                ("BOX", (0, 0), (-1, -1), 0.6, LINE),
+                ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
             ]
         )
     )
-    flow.append(items)
-    flow.append(Spacer(1, 10))
+    return table
 
-    summary = [
-        ["", "", "", "", "Subtotal", _inr(labour + parts + platform - discount)],
-        ["", "", "", "", f"GST ({gst_pct}%)", _inr(gst)],
-        ["", "", "", "", "Invoice total", _inr(total)],
-        ["", "", "", "", f"Paid ({payment.get_purpose_display()})", _inr(payment.amount)],
+
+def _customer_box(booking) -> Paragraph:
+    customer = booking.customer
+    # Map addresses sometimes already end with the city.
+    city = "" if booking.city and booking.address_line.rstrip().endswith(booking.city) else booking.city
+    place = " ".join(filter(None, [city, booking.pincode]))
+    return _facts(
+        [
+            ("Name", customer.full_name),
+            ("Phone", customer.phone),
+            ("Email", customer.email),
+            ("Address", ", ".join(filter(None, [booking.address_line, booking.landmark, place]))),
+        ]
+    )
+
+
+def _mechanic_box(booking) -> Paragraph:
+    """The mechanic's own phone and UPI ID stay private in the app, so they are not printed here."""
+    mechanic = booking.mechanic
+    if not mechanic:
+        return _p("No mechanic was assigned")
+    years = mechanic.experience_years
+    return _facts(
+        [
+            ("Shop", mechanic.upi_display_name or f"{mechanic.user.full_name}'s workshop"),
+            ("Mechanic", mechanic.user.full_name),
+            ("Areas served", ", ".join(mechanic.service_areas or [])),
+            ("Experience", f"{years} year{'' if years == 1 else 's'}" if years else ""),
+        ]
+    )
+
+
+def _vehicle_box(booking) -> Paragraph:
+    vehicle = booking.car or booking.bike
+    rows = []
+    if vehicle:
+        name = " ".join(filter(None, [vehicle.brand, vehicle.model, getattr(vehicle, "variant", "")]))
+        rows = [
+            ("Car" if booking.car_id else "Bike", name),
+            ("Number", vehicle.registration_number),
+            ("Year", vehicle.year),
+        ]
+    return _facts(rows) if rows else _p("Not recorded")
+
+
+def _document(title: str, author: str) -> tuple[BytesIO, SimpleDocTemplate]:
+    buffer = BytesIO()
+    return buffer, SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        # ReportLab adds 6 points inside the margin; take them off so text and tables line up.
+        leftMargin=18 * mm - 6,
+        rightMargin=18 * mm - 6,
+        topMargin=15 * mm,
+        bottomMargin=18 * mm,
+        title=title,
+        author=author,
+    )
+
+
+def _footer(canvas, doc):
+    canvas.saveState()
+    canvas.setFont(FONT, 8)
+    canvas.setFillColor(GREY)
+    canvas.drawString(18 * mm, 10 * mm, "Made by computer, so it needs no signature.")
+    canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")
+    canvas.restoreState()
+
+
+def build_invoice_pdf(payment: Payment) -> bytes:
+    """The full bill, or a small receipt when this payment was only the advance."""
+    booking = payment.booking
+    company = settings.BUSINESS
+    number = payment.invoice_number or f"INV-{payment.id}"
+    advance = payment.purpose == Payment.Purpose.ADVANCE
+    # Some of the oldest payments belong to bookings that never got a bill.
+    receipt = advance or not booking.total_amount
+    if receipt:
+        title = "Advance receipt" if advance else "Payment receipt"
+    elif booking.cancellation_fee:
+        title = "Cancellation bill"
+    else:
+        # Only a GST-registered business may call its bill a tax invoice.
+        title = "Tax invoice" if company["gstin"] else "Service bill"
+
+    buffer, doc = _document(f"{title} {number}", company["name"])
+    flow = _header(
+        title,
+        [
+            f"Bill no. {number}",
+            f"Date {timezone.localtime(payment.customer_reported_at or payment.created_at).strftime('%d %b %Y')}",
+            f"Booking {booking.booking_number}",
+        ],
+    )
+    flow += [
+        _boxes(("Customer", _customer_box(booking)), ("Shop and mechanic", _mechanic_box(booking))),
+        Spacer(1, 7),
+        _boxes(
+            ("Vehicle", _vehicle_box(booking)),
+            (
+                "Service",
+                _facts(
+                    [
+                        ("Service", booking.get_service_type_display()),
+                        ("Type", booking.get_service_mode_display()),
+                        ("Booked on", _date(booking.created_at)),
+                        ("Work finished", _date(booking.completed_at)),
+                    ]
+                ),
+            ),
+        ),
+        Spacer(1, 10),
     ]
-    sum_table = Table(summary, colWidths=[12 * mm, 62 * mm, 22 * mm, 14 * mm, 28 * mm, 28 * mm])
-    sum_table.setStyle(
-        TableStyle(
+
+    if receipt:
+        table = _money_table([("Advance paid" if advance else "Paid", payment.amount, "total")])
+        table.hAlign = "RIGHT"
+        flow += [
+            table,
+            Spacer(1, 6),
+            _p(f"In words: {amount_in_words(payment.amount)}", "muted_right"),
+            Spacer(1, 12),
+            _payments_table([payment]),
+        ]
+        if advance:
+            note = "This advance is taken off the final bill. The final bill lists the parts, labour and GST."
+            flow += [Spacer(1, 10), _p(note, "muted")]
+    else:
+        sections = bill_sections(booking)
+        payments = list(Payment.active.filter(booking=booking, status__in=_RECEIVED).order_by("created_at"))
+        paid = sum((p.amount - (p.refund_amount or ZERO) for p in payments), ZERO)
+        rows = [(label, amount, "") for label, amount in bill_totals(booking, sections)]
+        rows.append(("Total", booking.total_amount, "total"))
+        rows.append(("Paid", paid, ""))
+        rows.append(("Balance", max(booking.total_amount - paid, ZERO), ""))
+        summary = Table(
             [
-                ("FONTSIZE", (0, 0), (-1, -1), 9),
-                ("ALIGN", (4, 0), (-1, -1), "RIGHT"),
-                ("FONTNAME", (4, -2), (-1, -1), "Helvetica-Bold"),
-                ("LINEABOVE", (4, -2), (-1, -2), 1, colors.grey),
-            ]
+                [
+                    [
+                        _p("Total in words", "head"),
+                        _p(amount_in_words(booking.total_amount)),
+                    ],
+                    _money_table(rows),
+                ]
+            ],
+            colWidths=[WIDTH - 78 * mm, 78 * mm],
         )
-    )
-    flow.append(sum_table)
-    flow.append(Spacer(1, 14))
+        summary.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ]
+            )
+        )
+        flow += [
+            _items_table(sections),
+            Spacer(1, 6),
+            KeepTogether(
+                [summary, Spacer(1, 10), _p("Payments received", "head"), Spacer(1, 3), _payments_table(payments)]
+            ),
+        ]
 
-    flow.append(
-        Paragraph(
-            "<b>Payment reference</b><br/>"
-            f"Razorpay Order: {payment.razorpay_order_id or '—'}<br/>"
-            f"Razorpay Payment: {payment.razorpay_payment_id or '—'}<br/>"
-            f"Status: {payment.get_status_display()} · Mode: UPI / Card (via Razorpay)",
-            st["normal"],
-        )
-    )
-    flow.append(Spacer(1, 12))
-    flow.append(
-        Paragraph(
-            "This is a computer-generated invoice. Service covered under SAC 998714 (maintenance & repair). "
-            "For support, email billing@bikeservice.chennai with your booking number.",
-            st["muted"],
-        )
-    )
-
-    doc.build(flow)
-    buffer.seek(0)
-    return buffer.read()
+    contact = company["email"] or company["phone"]
+    thanks = f"Thank you for choosing {company['name']}."
+    if contact:
+        thanks += f" For any question, contact {contact} with your booking number."
+    flow += [Spacer(1, 12), _p(thanks, "muted")]
+    doc.build(flow, onFirstPage=_footer, onLaterPages=_footer)
+    return buffer.getvalue()
 
 
 def build_payment_history_report(
@@ -221,64 +511,52 @@ def build_payment_history_report(
     payments: Iterable[Payment],
     generated_at: datetime | None = None,
 ) -> bytes:
-    generated_at = generated_at or timezone.localtime()
-    payment_list = list(payments)
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=14 * mm)
-    st = _styles()
+    generated_at = generated_at or timezone.now()
+    payments = list(payments)
+    buffer, doc = _document("Payment history", settings.BUSINESS["name"])
+    flow = _header("Payment history", [customer_name, customer_email, f"Made on {_date(generated_at)}"])
 
-    flow = _header_block(
-        "PAYMENT HISTORY REPORT",
-        f"Generated {generated_at.strftime('%d-%b-%Y %H:%M %Z')} · Account: {customer_email}",
-    )
-    flow.append(Paragraph(f"Customer: <b>{customer_name}</b>", st["normal"]))
-    flow.append(Spacer(1, 10))
-
-    if not payment_list:
-        flow.append(Paragraph("No captured payments on record.", st["normal"]))
+    if not payments:
+        flow.append(_p("No payments yet."))
     else:
-        total_paid = sum(p.amount for p in payment_list)
-        rows = [["Date", "Invoice", "Booking", "Purpose", "Status", "Amount (₹)"]]
-        for p in payment_list:
-            b = p.booking
+        rows = [
+            [
+                _p("Date", "th"),
+                _p("Booking and bill", "th"),
+                _p("Vehicle", "th"),
+                _p("Paid by", "th"),
+                _p("For", "th"),
+                _p("Amount", "th_right"),
+            ]
+        ]
+        for p in payments:
+            vehicle = p.booking.car or p.booking.bike
             rows.append(
                 [
-                    timezone.localtime(p.updated_at).strftime("%d-%b-%Y"),
-                    p.invoice_number or f"#{p.id}",
-                    b.booking_number if b else "—",
-                    p.get_purpose_display(),
-                    p.get_status_display(),
-                    f"{p.amount:.2f}",
+                    _p(timezone.localtime(p.customer_reported_at or p.created_at).strftime("%d %b %Y")),
+                    [_p(p.booking.booking_number), _p(p.invoice_number or f"#{p.id}", "muted")],
+                    _p(vehicle.registration_number if vehicle else "—"),
+                    _p(_method(p)),
+                    _p("Advance" if p.purpose == Payment.Purpose.ADVANCE else "Final bill"),
+                    _p(_inr(p.amount), "right"),
                 ]
             )
-        rows.append(["", "", "", "", "Total paid", f"{total_paid:.2f}"])
-
-        table = Table(rows, colWidths=[24 * mm, 32 * mm, 32 * mm, 22 * mm, 24 * mm, 26 * mm])
+        rows.append(["", "", "", "", _p("Total", "total"), _p(_inr(sum(p.amount for p in payments)), "total_right")])
+        table = Table(rows, colWidths=[23 * mm, 54 * mm, 25 * mm, 28 * mm, 19 * mm, 25 * mm], repeatRows=1)
         table.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B4332")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8),
-                    ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
-                    ("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.lightgrey),
-                    ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-                    ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E8F5E9")),
+                    ("BACKGROUND", (0, 0), (-1, 0), GREEN),
+                    ("BACKGROUND", (0, -1), (-1, -1), YELLOW),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("BOX", (0, 0), (-1, -1), 0.6, LINE),
+                    ("LINEBELOW", (0, 0), (-1, -2), 0.4, LINE),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
                 ]
             )
         )
-        flow.append(table)
-        flow.append(Spacer(1, 12))
-        flow.append(
-            Paragraph(
-                f"Summary: {len(payment_list)} transaction(s) · Total {_inr(total_paid)}. "
-                "Individual tax invoices are available from the Payments page.",
-                st["muted"],
-            )
-        )
+        flow += [table, Spacer(1, 10), _p("Each bill can be downloaded from the Payments page.", "muted")]
 
-    doc.build(flow)
-    buffer.seek(0)
-    return buffer.read()
+    doc.build(flow, onFirstPage=_footer, onLaterPages=_footer)
+    return buffer.getvalue()
