@@ -76,6 +76,36 @@ function resolveMediaUrl(path: string | null | undefined): string | null {
   return path.startsWith("/") ? path : `/${path}`;
 }
 
+/** The server does not allow its pages inside a frame, so the file is loaded first and shown from memory. */
+function PdfPreview({ url, title }: { url: string; title: string }) {
+  const [shown, setShown] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let local = "";
+    let closed = false;
+    fetch(url)
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
+      .then((blob) => {
+        if (closed) return;
+        local = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+        setShown(local);
+      })
+      .catch(() => !closed && setFailed(true));
+    return () => {
+      closed = true;
+      if (local) URL.revokeObjectURL(local);
+    };
+  }, [url]);
+
+  if (shown) return <iframe src={shown} title={title} className="h-48 w-full border-0" />;
+  return (
+    <p className="m-0 p-6 text-center text-sm text-muted">
+      {failed ? "No preview. Use Open or Download." : "Loading preview…"}
+    </p>
+  );
+}
+
 function importFileKind(imp: ShopInventoryImportResult): "image" | "pdf" | "spreadsheet" | "other" {
   const st = imp.source_type;
   if (st === "pdf") return "pdf";
@@ -802,11 +832,7 @@ function UploadedFilesPanel({
                     className="max-h-48 w-full object-contain"
                   />
                 ) : previewUrl && kind === "pdf" ? (
-                  <iframe
-                    src={previewUrl}
-                    title={selected.original_filename}
-                    className="w-full h-48 border-0"
-                  />
+                  <PdfPreview key={previewUrl} url={previewUrl} title={selected.original_filename} />
                 ) : (
                   <div className="p-6 text-center text-sm text-muted">
                     <p className="font-semibold text-[var(--color-ink)] mb-1">
@@ -971,7 +997,7 @@ function StockTab({
     !!activePendingImport &&
     activePendingImport.status === "pending_review" &&
     activeReviewRows.length > 0;
-  const latestFailedImport = imports.find((imp) => imp.status === "failed");
+  const latestFailedImport = imports[0]?.status === "failed" ? imports[0] : undefined;
   const problems = activeReviewRows.map(rowProblem);
   const goodRows = problems.filter((problem) => !problem).length;
   const wrongRows = problems.length - goodRows;
@@ -1294,7 +1320,7 @@ function StockTab({
                         </td>
                         <td>
                           <input
-                            className="ui-field text-xs min-w-[8rem]"
+                            className="ui-field min-w-[12rem] text-xs"
                             aria-label={`Name, row ${idx + 1}`}
                             value={row.name}
                             onChange={(e) => updateReviewRow(idx, { name: e.target.value })}
@@ -1308,7 +1334,7 @@ function StockTab({
                         </td>
                         <td>
                           <input
-                            className="ui-field text-xs w-24"
+                            className="ui-field min-w-[6.5rem] text-xs"
                             inputMode="decimal"
                             aria-label={`Price, row ${idx + 1}`}
                             value={row.price}
@@ -1317,7 +1343,7 @@ function StockTab({
                         </td>
                         <td>
                           <input
-                            className="ui-field text-xs w-20"
+                            className="ui-field min-w-[5rem] text-xs"
                             inputMode="numeric"
                             aria-label={`Quantity, row ${idx + 1}`}
                             value={row.quantity}
@@ -1326,7 +1352,7 @@ function StockTab({
                         </td>
                         <td>
                           <input
-                            className="ui-field text-xs w-20"
+                            className="ui-field min-w-[6rem] text-xs"
                             list="stock-units"
                             aria-label={`Unit, row ${idx + 1}`}
                             value={row.unit}

@@ -1,8 +1,9 @@
 """Extract SKU rows from PDF and image uploads (tables + OCR text heuristics)."""
 
 import io
+import os
 import re
-from decimal import Decimal, InvalidOperation
+import shutil
 from typing import Any
 
 from .inventory_import import (
@@ -14,7 +15,7 @@ from .inventory_import import (
     _wrong_row,
 )
 
-MAX_EXTRACT_ROWS = 500
+MAX_EXTRACT_ROWS = 5000
 
 
 def detect_source_type(filename: str) -> str:
@@ -77,20 +78,37 @@ def _extract_pdf(data: bytes) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     return _finalize_rows(all_rows), meta
 
 
-def _extract_image(data: bytes) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    try:
-        import pytesseract
-        from PIL import Image
-    except ImportError as exc:
-        raise ValueError(
-            "Image OCR is not available on the server (install pytesseract and Tesseract OCR)."
-        ) from exc
+def _find_tesseract(pytesseract) -> None:
+    """The Windows installer does not add Tesseract to PATH, so look where it puts the program."""
+    if shutil.which(pytesseract.pytesseract.tesseract_cmd):
+        return
+    for folder in (os.environ.get("PROGRAMFILES"), os.environ.get("LOCALAPPDATA")):
+        for inner in ("Tesseract-OCR", os.path.join("Programs", "Tesseract-OCR")):
+            program = os.path.join(folder or "", inner, "tesseract.exe")
+            if folder and os.path.isfile(program):
+                pytesseract.pytesseract.tesseract_cmd = program
+                return
 
+
+def _extract_image(data: bytes) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    import pytesseract
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    _find_tesseract(pytesseract)
     try:
-        image = Image.open(io.BytesIO(data))
-        text = pytesseract.image_to_string(image)
+        # Phones save the turn of the photo as a note beside the picture.
+        image = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("L")
+        # Mode 6 reads a price list line by line. The normal mode reads it column by column.
+        text = pytesseract.image_to_string(image, config="--psm 6")
+    except pytesseract.TesseractNotFoundError as exc:
+        raise ValueError(
+            "Photo reading is not set up on this server yet (Tesseract is not installed). "
+            "Use Excel, CSV or PDF for now."
+        ) from exc
+    except UnidentifiedImageError as exc:
+        raise ValueError("This photo could not be opened. Use a JPG or PNG photo.") from exc
     except Exception as exc:
-        raise ValueError(f"OCR failed: {exc}") from exc
+        raise ValueError(f"The photo could not be read: {exc}") from exc
 
     rows = _parse_text_lines(text or "", confidence=0.72)
     if not rows:
@@ -179,48 +197,50 @@ def _parse_text_lines(text: str, confidence: float) -> list[dict[str, Any]]:
         if rows:
             return rows
 
+    quantity_first = _quantity_before_price(lines)
     for line in lines:
-        parsed = _parse_loose_product_line(line, confidence)
+        parsed = _parse_loose_product_line(line, confidence, quantity_first)
         if parsed:
             rows.append(parsed)
     return rows
 
 
-def _parse_loose_product_line(line: str, confidence: float) -> dict[str, Any] | None:
-    """Best-effort: SKU name price qty unit from unstructured OCR lines."""
-    line = re.sub(r"\s+", " ", line).strip()
-    if len(line) < 8:
+def _quantity_before_price(lines: list[str]) -> bool:
+    """Does the heading line say Qty before Price?"""
+    for line in lines[:15]:
+        words = [_normalize_token(word) for word in line.split()]
+        price = next((i for i, w in enumerate(words) if w in ("price", "rate", "mrp", "amount")), None)
+        # A photo often turns "Qty" into "Oty".
+        quantity = next((i for i, w in enumerate(words) if w in ("qty", "oty", "quantity", "stock")), None)
+        if price is not None and quantity is not None:
+            return quantity < price
+    return False
+
+
+_NUMBER = r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d{1,2})?)(?:/-)?"
+# Read from the end of the line: a product code and a name can hold numbers too (TEST-01, Battery 12V).
+_LOOSE_LINE = re.compile(rf"^(\S+)\s+(.*[^\W\d_].*?)\s+{_NUMBER}\s+{_NUMBER}(?:\s+([^\W\d_]\w*|\d+\s?[a-z]+))?$", re.I)
+
+
+def _parse_loose_product_line(line: str, confidence: float, quantity_first: bool = False) -> dict[str, Any] | None:
+    """SKU, name, price, quantity and unit from a line of plain text, such as a photo of a price list."""
+    line = re.sub(r"\s+", " ", line).strip(" .|")
+    match = _LOOSE_LINE.match(line)
+    if not match:
         return None
-    price_match = re.search(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d{1,2})?)", line, re.I)
-    if not price_match:
-        return None
+    sku, name, price, quantity, unit = match.groups()
+    if quantity_first:
+        price, quantity = quantity, price
     try:
-        price = _parse_decimal(price_match.group(1))
-    except (ValueError, InvalidOperation):
-        return None
-    before = line[: price_match.start()].strip()
-    after = line[price_match.end() :].strip()
-    qty = 0
-    unit = "piece"
-    qty_match = re.search(r"\b(\d{1,6})\b", after)
-    if qty_match:
-        qty = _parse_int(qty_match.group(1))
-        rest = after[qty_match.end() :].strip()
-        if rest:
-            unit = rest.split()[0][:40]
-    parts = before.split()
-    if len(parts) < 2:
-        return None
-    sku = parts[0][:80]
-    name = " ".join(parts[1:])[:200]
-    if not sku or not name:
+        price, quantity = _parse_decimal(price), _parse_int(quantity)
+    except ValueError:
         return None
     return {
-        "sku": sku,
-        "name": name,
+        "sku": sku[:80],
+        "name": name[:200],
         "price": price,
-        "quantity": qty,
-        "unit": unit,
+        "quantity": quantity,
+        "unit": (unit or "piece")[:40],
         "extra_attributes": {"source_line": line[:255]},
         "confidence": max(0.55, confidence - 0.1),
     }
@@ -247,13 +267,8 @@ def _normalize_token(value: str) -> str:
 
 
 def _finalize_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    seen: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        sku = row.get("sku")
-        if not sku:
-            continue
-        seen[str(sku)] = row
-    out = list(seen.values())
+    """Keep every row with a SKU. The review screen warns about a SKU that comes twice."""
+    out = [row for row in rows if row.get("sku")]
     if len(out) > MAX_EXTRACT_ROWS:
-        out = out[:MAX_EXTRACT_ROWS]
+        raise ValueError(f"This file has more than {MAX_EXTRACT_ROWS} rows. Use Excel or CSV, or split it.")
     return out

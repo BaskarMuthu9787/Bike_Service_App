@@ -270,3 +270,46 @@ def test_import_replaces_or_adds(owner, mode, quantity):
     add(owner, quantity=10)
     submit(owner, upload(owner), mode=mode)
     assert numbers(owner)["A1"] == quantity
+
+
+def read_lines(*lines):
+    from apps.parts.inventory_document_extract import _parse_text_lines
+
+    return [(r["sku"], r["name"], r["price"], r["quantity"], r["unit"]) for r in _parse_text_lines("\n".join(lines), 0.7)]
+
+
+def test_photo_text_is_split_correctly():
+    assert read_lines(
+        "PRICE LIST",
+        "SKU Name Price Oty Unit",
+        "TEST-IMG-01 Air filter foam 145 22 piece",
+        "BAT-5 Battery 12V 5Ah Rs.1,350.50 7 piece",
+        "OIL-1 Engine oil 20W50 345/- 30 1L",
+        "TEST-02 Petrol tap 210 9",
+        "Phone 9876501234",
+    ) == [
+        ("TEST-IMG-01", "Air filter foam", Decimal("145.00"), 22, "piece"),
+        ("BAT-5", "Battery 12V 5Ah", Decimal("1350.50"), 7, "piece"),
+        ("OIL-1", "Engine oil 20W50", Decimal("345.00"), 30, "1L"),
+        ("TEST-02", "Petrol tap", Decimal("210.00"), 9, "piece"),
+    ]
+    assert read_lines("Code Item Qty Rate", "A1 Horn 4 99")[0][2:4] == (Decimal("99.00"), 4)
+
+
+def test_photo_without_the_reader_says_what_to_do(owner, monkeypatch):
+    import pytesseract
+
+    def missing(*args, **kwargs):
+        raise pytesseract.TesseractNotFoundError()
+
+    monkeypatch.setattr(pytesseract, "image_to_string", missing)
+    from io import BytesIO
+
+    from PIL import Image
+
+    photo = BytesIO()
+    Image.new("RGB", (20, 20)).save(photo, "PNG")
+    done = owner.post(
+        f"{URL}inventory/import/", {"file": SimpleUploadedFile("p.png", photo.getvalue())}, format="multipart"
+    )
+    assert "Use Excel, CSV or PDF for now" in str(done.data)
