@@ -37,6 +37,13 @@ const emptyLine = (): DraftLine => ({
   car_part_ids: [],
 });
 
+/** Empty rows are not sent to the customer. */
+const willSend = (l: DraftLine) =>
+  Number(l.labour_amount) > 0 || Number(l.parts_amount) > 0 || l.car_part_ids.length > 0 || l.work_type === "custom";
+
+/** Two rows are the same job when the job and the note are both the same. */
+const jobKey = (l: DraftLine) => `${l.work_type}|${l.description.trim().toLowerCase()}`;
+
 export default function BookingWorkApprovalPage() {
   const { id } = useParams();
   const bookingId = Number(id);
@@ -58,6 +65,12 @@ export default function BookingWorkApprovalPage() {
 
   const isCar = booking?.vertical === "car";
   const { data: garage } = useCarPartsQuery(bookingId, { skip: !isOwner || !isCar });
+  const sending = lines.filter(willSend);
+  const repeated = [
+    ...new Set(
+      sending.filter((l, i) => sending.findIndex((o) => jobKey(o) === jobKey(l)) !== i).map((l) => repairWorkLabel(l.work_type)),
+    ),
+  ];
   const readyParts = (garage?.parts ?? []).filter((p) => p.status !== "cancelled" && chosenQuote(p));
   const showroomSum = (line: DraftLine) =>
     readyParts
@@ -243,6 +256,15 @@ export default function BookingWorkApprovalPage() {
               })}
             </tbody>
           </table>
+          {repeated.length > 0 && (
+            <p
+              role="alert"
+              className="mx-4 mb-0 mt-4 rounded-lg border border-[var(--color-amber)] bg-amber-50 p-3 text-sm dark:bg-amber-950/20"
+            >
+              <strong>{repeated.join(", ")}</strong> {repeated.length > 1 ? "are" : "is"} on the list more than once. Remove the extra row. If you need
+              both, write a different note in each row so the customer can tell them apart.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2 p-4">
             <Button type="button" variant="secondary" onClick={() => setLines([...lines, emptyLine()])}>
               Add another job
@@ -252,13 +274,7 @@ export default function BookingWorkApprovalPage() {
               disabled={submitting}
               onClick={async () => {
                 const items = lines
-                  .filter(
-                    (l) =>
-                      Number(l.labour_amount) > 0 ||
-                      Number(l.parts_amount) > 0 ||
-                      l.car_part_ids.length > 0 ||
-                      l.work_type === "custom",
-                  )
+                  .filter(willSend)
                   .map((l) => ({
                     work_type: l.work_type,
                     description: l.description,

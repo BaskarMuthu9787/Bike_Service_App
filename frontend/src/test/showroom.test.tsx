@@ -153,6 +153,21 @@ describe("garage and customer", () => {
     expect(screen.getByText(`You approved the repairs. The ${who} is working on them.`)).toBeTruthy();
     expect(screen.queryByText(/The mechanic is checking your vehicle/)).toBeNull();
   });
+  it("warns the mechanic when the same job is on the list twice", async () => {
+    server({ "/bookings/9/": { ...car, vertical: "bike", repair_options: [], mechanic_detail: { user: { id: 1 } } } });
+    renderPage(<BookingWorkApprovalPage />, { role: "mechanic", path: "/bookings/9/work-approval", route: "/bookings/:id/work-approval" });
+    const money = await screen.findAllByRole("spinbutton");
+    fireEvent.change(money[0], { target: { value: "300" } });
+    // The second row is still empty, so it is not sent and not a repeat.
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(money[2], { target: { value: "200" } });
+    expect(screen.getByRole("alert").textContent).toContain("Engine oil change is on the list more than once");
+    fireEvent.change(screen.getAllByPlaceholderText("Optional")[1], { target: { value: "Gear oil" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getAllByPlaceholderText("Optional")[1], { target: { value: " " } });
+    fireEvent.click(screen.getByRole("button", { name: "Send list to customer" }));
+    await waitFor(() => expect(sent.some((s) => s.method === "POST")).toBe(true));
+  });
   it("says when a part is ready or sent", () => {
     const ordered = { status: "ordered", expected_on: "2027-01-09", ready: true } as const;
     expect(partStatusText(ordered)).toBe("Ready at the showroom");
