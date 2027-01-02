@@ -824,7 +824,10 @@ export default function NewBookingPage() {
                       : `Advance due after booking: ${formatRupees(pricePreview.advance_amount)}`}
                   </p>
                   {isCar && Number(pricePreview.cancellation_fee) === 0 && (
-                    <p className="text-sm m-0">Cancelling is free.</p>
+                    <p className="text-sm m-0">
+                      Cancelling is free until you approve the repairs. After that you pay for ordered parts, finished
+                      work and pickup trips.
+                    </p>
                   )}
                   {Number(pricePreview.cancellation_fee) > 0 && (
                     <p className="text-sm m-0">

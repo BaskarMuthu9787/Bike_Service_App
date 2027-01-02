@@ -212,7 +212,8 @@ def test_cancelling_the_booking_stops_the_colleague(job, customer, mechanic_user
     act(mechanic_user, job, part, "colleague", member=MechanicWorkshopMember.objects.get(member_user=colleague_user).id)
     post(customer, f"bookings/{job.id}/cancel/", {"reason": "Sold the car"})
     assert BookingLegAssignment.objects.get(booking=job).status == "cancelled"
-    assert CarPart.objects.get(pk=part).status == "cancelled"
+    # The customer pays for the ordered part, so the garage still brings it.
+    assert CarPart.objects.get(pk=part).status == "ordered"
 
 
 # ------------------------------------------------------------------ map

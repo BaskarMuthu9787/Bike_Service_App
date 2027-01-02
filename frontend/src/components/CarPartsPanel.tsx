@@ -34,6 +34,7 @@ export default function CarPartsPanel({ booking }: { booking: Booking }) {
   const open =
     ["in_service", "awaiting_repair_approval"].includes(booking.status) && !booking.cancellation_return_pending;
   if (!open && data.parts.length === 0) return null;
+  const cancelled = booking.status === "cancelled" || Boolean(booking.cancellation_return_pending);
 
   const change: Change = async (args, done) => {
     try {
@@ -98,7 +99,7 @@ export default function CarPartsPanel({ booking }: { booking: Booking }) {
       {data.parts.length > 0 && (
         <ul className="m-0 list-none flex flex-col gap-3 p-0">
           {data.parts.map((part) => (
-            <PartRow key={part.id} booking={booking} part={part} open={open} repairing={booking.status === "in_service"} saving={saving} change={change} />
+            <PartRow key={part.id} booking={booking} part={part} open={open} cancelled={cancelled} repairing={booking.status === "in_service"} saving={saving} change={change} />
           ))}
         </ul>
       )}
@@ -137,6 +138,7 @@ function PartRow({
   booking,
   part,
   open,
+  cancelled,
   repairing,
   saving,
   change,
@@ -144,6 +146,8 @@ function PartRow({
   booking: Booking;
   part: GaragePart;
   open: boolean;
+  /** The customer cancelled. An ordered part they pay for still has to come. */
+  cancelled: boolean;
   repairing: boolean;
   saving: boolean;
   change: Change;
@@ -261,7 +265,11 @@ function PartRow({
         <WhoGoes booking={booking} part={part} saving={saving} change={change} />
       )}
 
-      {open && repairing && (part.status === "ordered" || part.status === "collected" || (asking && approved)) && (
+      {cancelled && (part.status === "ordered" || part.status === "collected") && (
+        <p className="m-0 text-sm">The customer cancelled but pays for this part. Collect it and give it to them.</p>
+      )}
+      {((open && repairing && (part.status === "ordered" || part.status === "collected" || (asking && approved))) ||
+        (cancelled && (part.status === "ordered" || part.status === "collected"))) && (
         <div className="flex flex-wrap items-end gap-2">
           <Field id={`bill-${part.id}`} label="Showroom bill number (optional)" value={bill} onChange={(e) => setBill(e.target.value)} />
           <Button
@@ -508,6 +516,28 @@ export function CarPartsStatus({ booking, isCustomer = false }: { booking: Booki
       p.status !== "cancelled" &&
       booking.repair_options?.some((o) => o.id === p.repair_option && o.customer_decision === "approved"),
   );
+  const cancelled = booking.status === "cancelled" || Boolean(booking.cancellation_return_pending);
+  if (cancelled) {
+    const bought = Number(booking.total_amount) > 0 ? parts.filter((p) => p.status !== "asking" && p.collect_by !== "customer") : [];
+    if (!isCustomer || bought.length === 0) return null;
+    return (
+      <Card className="p-4">
+        <p className="m-0 font-semibold">Parts you pay for</p>
+        <ul className="m-0 mt-2 list-none flex flex-col gap-1 p-0 text-sm">
+          {bought.map((p) => (
+            <li key={p.id} className="flex flex-wrap justify-between gap-x-3">
+              <span>
+                {p.name}
+                {p.quantity > 1 ? ` × ${p.quantity}` : ""}
+              </span>
+              <span className="font-medium">{partStatusText(p)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="m-0 mt-2 text-sm">These parts are yours. Ask the garage to give them to you.</p>
+      </Card>
+    );
+  }
   if (parts.length === 0 || !["in_service", "repair_finished"].includes(booking.status)) return null;
   const waiting = parts.some((p) => p.status === "ordered" || p.status === "collected");
   return (

@@ -1,10 +1,12 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import CarPartsPanel from "../components/CarPartsPanel";
+import CancelBookingPanel from "../components/CancelBookingPanel";
+import CarPartsPanel, { CarPartsStatus } from "../components/CarPartsPanel";
 import AdminShowroomsPage from "../features/admin/AdminShowroomsPage";
 import BookingDetailPage from "../features/bookings/BookingDetailPage";
 import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPage";
 import ShowroomPortal from "../features/showroom/ShowroomPortal";
+import { owesCancellationCharge } from "../lib/cancelBooking";
 import { partStatusText } from "../lib/carParts";
 import { notificationPath } from "../lib/notificationLink";
 import { homePathForRole } from "../lib/roleHome";
@@ -172,5 +174,38 @@ describe("garage and customer", () => {
     const ordered = { status: "ordered", expected_on: "2027-01-09", ready: true } as const;
     expect(partStatusText(ordered)).toBe("Ready at the showroom");
     expect(partStatusText({ ...ordered, collect_by: "delivery" })).toBe("Sent by the showroom");
+  });
+});
+
+describe("cancelling a car job", () => {
+  const costs = {
+    cancellation_fee: "0.00", other_charges: "1180.00", total: "1180.00", advance_paid: "0.00", amount_due: "1180.00", refund: "0.00",
+    lines: [{ label: "Front strut (genuine)", amount: "1000.00" }, { label: "GST", amount: "180.00" }],
+  };
+  it("shows each cost and sends the total the customer saw", async () => {
+    server({ "/cancel-quote/": costs, "/cancel/": car });
+    renderPage(<CancelBookingPanel booking={car} isCustomer onCancelled={() => {}} />, { role: "customer" });
+    await screen.findByText("Cancelling now costs ₹1180.00");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
+    expect(screen.getByText("Front strut (genuine)")).toBeTruthy();
+    expect(screen.queryByText(/Cancellation fee/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Cancel reason"), { target: { value: "Too slow" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm cancel · ₹1180.00" }));
+    await waitFor(() => expect(sent.find((s) => s.url.endsWith("/cancel/"))?.body).toEqual({ reason: "Too slow", agreed_total: "1180.00" }));
+  });
+  it("lets the customer pay a car charge that has no cancellation fee", () => {
+    const off = { ...car, status: "cancelled", cancellation_fee: "0.00", amount_due: "1180.00" } as Booking;
+    expect(owesCancellationCharge(off)).toBe(true);
+    expect(owesCancellationCharge({ ...off, amount_due: "0.00" })).toBe(false);
+  });
+  it("tells the customer that the paid part is theirs", () => {
+    const part = { id: 5, repair_option: 1, name: "Front strut", quantity: 1, status: "ordered", collect_by: "garage", expected_on: null };
+    const off = {
+      ...car, status: "cancelled", total_amount: "1180.00", car_parts: [part],
+      repair_options: car.repair_options!.map((o) => ({ ...o, customer_decision: "approved" })),
+    } as unknown as Booking;
+    renderPage(<CarPartsStatus booking={off} isCustomer />, { role: "customer" });
+    expect(screen.getByText("Parts you pay for")).toBeTruthy();
+    expect(screen.getByText(/These parts are yours/)).toBeTruthy();
   });
 });

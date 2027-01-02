@@ -527,20 +527,20 @@ export const api = createApi({
       }),
       invalidatesTags: ["Booking", "CarParts"],
     }),
-    /** Status and advance are only part of the cache key: either one changes the cost. */
+    /** Status, advance and parts are only part of the cache key: each one changes the cost. */
     cancelQuote: builder.query<
       import("../types").CancelQuote,
-      { id: number; status: string; advancePaid?: string }
+      { id: number; status: string; advancePaid?: string; parts?: string }
     >({
       query: ({ id }) => `/bookings/${id}/cancel-quote/`,
     }),
-    cancelBooking: builder.mutation<Booking, { id: number; reason?: string }>({
-      query: ({ id, reason }) => ({
+    cancelBooking: builder.mutation<Booking, { id: number; reason?: string; agreedTotal?: string }>({
+      query: ({ id, reason, agreedTotal }) => ({
         url: `/bookings/${id}/cancel/`,
         method: "POST",
-        body: { reason },
+        body: { reason, agreed_total: agreedTotal },
       }),
-      invalidatesTags: ["Booking"],
+      invalidatesTags: ["Booking", "CarParts"],
     }),
     completeCancelReturn: builder.mutation<Booking, number>({
       query: (id) => ({

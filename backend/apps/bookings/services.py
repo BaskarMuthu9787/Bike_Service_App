@@ -245,7 +245,7 @@ def owes_cancellation_charge(booking: Booking) -> bool:
     return (
         booking.status == Booking.Status.CANCELLED
         and booking.cancelled_by_id == booking.customer_id
-        and (booking.cancellation_fee or 0) > 0
+        and ((booking.cancellation_fee or 0) > 0 or booking.vertical == Booking.Vertical.CAR)
         and booking.amount_due > 0
     )
 
@@ -258,8 +258,11 @@ def return_trip_charge(booking: Booking) -> tuple[Decimal, Decimal]:
 
 def cancellation_quote(booking: Booking, user) -> dict:
     """What cancelling right now would cost the customer. Mirrors cancel_booking."""
+    from .car_cancel import cancel_lines, lines_total
+
     zero = Decimal("0.00")
-    fee = total = zero
+    fee = total = trips = gst = zero
+    lines: list[dict] = []
     if (
         user.id == booking.customer_id
         and booking.status != Booking.Status.REQUESTED
@@ -275,15 +278,34 @@ def cancellation_quote(booking: Booking, user) -> dict:
             ):
                 planned.drop_mode = Booking.DropMode.RETURN_TO_PICKUP
                 planned.drop_fee = return_trip_charge(planned)[1]
-            work = sum(
-                (i.total_price for i in booking.estimate_items.filter(is_deleted=False)), zero
-            )
-            total += bill_total(planned, work)[2]
+            if booking.vertical == Booking.Vertical.CAR:
+                lines = cancel_lines(booking)
+                work = lines_total(lines)
+            else:
+                work = sum(
+                    (i.total_price for i in booking.estimate_items.filter(is_deleted=False)), zero
+                )
+            if booking.service_mode == Booking.ServiceMode.PICKUP:
+                trips = Decimal(planned.pickup_fee or 0) + Decimal(planned.drop_fee or 0)
+            gst, _platform_fee, charges = bill_total(planned, work)
+            total += charges
     paid = booking.advance_paid
     return {
         "cancellation_fee": str(fee),
         "other_charges": str((total - fee).quantize(Decimal("0.01"))),
         "total": str(total.quantize(Decimal("0.01"))),
+        # Cars only: what the customer pays for, one line each.
+        "lines": [
+            {"label": label, "amount": str(amount.quantize(Decimal("0.01")))}
+            for label, amount in [
+                *((line["description"], line["total_price"]) for line in lines),
+                ("Pickup and return trips", trips),
+                ("GST", gst),
+            ]
+            if amount > 0
+        ]
+        if booking.vertical == Booking.Vertical.CAR
+        else [],
         "advance_paid": str(paid),
         "amount_due": str(max(total - paid, zero).quantize(Decimal("0.01"))),
         "refund": str(max(paid - total, zero).quantize(Decimal("0.01"))),
@@ -299,8 +321,36 @@ def cancellation_fee_amount(vertical: str = Booking.Vertical.BIKE) -> Decimal:
 
 
 def cancelling_is_free(booking: Booking) -> bool:
-    """While the car fee is 0, a customer who cancels pays nothing at all, trips included."""
-    return booking.vertical == Booking.Vertical.CAR and cancellation_fee_amount(booking.vertical) <= 0
+    """While the car fee is 0, a customer pays nothing at all until they approve the repairs."""
+    from .car_cancel import cancel_is_charged
+
+    return (
+        booking.vertical == Booking.Vertical.CAR
+        and cancellation_fee_amount(booking.vertical) <= 0
+        and not cancel_is_charged(booking)
+    )
+
+
+def approved_work_lines(option: BookingRepairOption) -> list[dict]:
+    """The bill lines for one approved repair: labour, showroom parts, then the other parts."""
+    from .car_parts import bill_lines
+
+    def line(item_type: str, description: str, price: Decimal) -> dict:
+        return {
+            "item_type": item_type,
+            "description": description,
+            "quantity": 1,
+            "unit_price": price,
+            "total_price": price,
+        }
+
+    lines = [line("labour", option.display_label(), option.labour_amount)] if option.labour_amount > 0 else []
+    showroom = bill_lines(option)
+    rest = option.parts_amount - sum((part["total_price"] for part in showroom), Decimal("0"))
+    lines += showroom
+    if rest > 0:
+        lines.append(line("part", f"Parts — {option.display_label()}", rest))
+    return lines
 
 
 def inspection_fee_amount() -> Decimal:
@@ -1029,6 +1079,8 @@ class BookingService:
         fee_note = ""
         if booking.cancellation_fee and booking.cancellation_fee > 0:
             fee_note = f" Cancellation fee ₹{booking.cancellation_fee}."
+        elif booking.total_amount > 0 and actor and actor.id == booking.customer_id:
+            fee_note = f" The customer pays ₹{booking.total_amount}."
         return_note = " Return the vehicle to the customer." if returning else ""
         body = f"{booking.booking_number}: {reason}.{fee_note}{return_note}"
         data = {
@@ -1055,7 +1107,10 @@ class BookingService:
 
     @staticmethod
     @transaction.atomic
-    def cancel_booking(booking: Booking, user, reason: str) -> Booking:
+    def cancel_booking(
+        booking: Booking, user, reason: str, agreed_total: Decimal | None = None
+    ) -> Booking:
+        """`agreed_total` is the cost the customer saw. If it has changed since, they are asked again."""
         from apps.mechanics.workshop_team import is_workshop_colleague
 
         from .access import is_booking_owner
@@ -1097,7 +1152,17 @@ class BookingService:
             if len(reason) < 3:
                 raise ValueError("Enter a cancel reason")
 
+        if is_customer and agreed_total is not None:
+            now_costs = Decimal(cancellation_quote(booking, user)["total"])
+            if now_costs != agreed_total:
+                raise ValueError(f"Cancelling now costs ₹{now_costs}. Check it and confirm again.")
+
         returning = vehicle_in_workshop_possession(booking)
+        from .car_cancel import cancel_is_charged, write_cancel_bill
+
+        customer_pays = is_customer and cancel_is_charged(booking)
+        if customer_pays:
+            write_cancel_bill(booking, user)
         booking.cancellation_reason = reason
         booking.cancelled_by = user
         booking.bill_change_pending = False
@@ -1118,7 +1183,7 @@ class BookingService:
         BookingService._cancel_open_leg_assignments(booking)
         from .car_parts import cancel_ordered_parts
 
-        cancel_ordered_parts(booking)
+        cancel_ordered_parts(booking, customer_pays=customer_pays)
 
         if returning:
             booking = BookingService._prepare_cancel_return(booking, user)
@@ -1256,33 +1321,8 @@ class BookingService:
             )
             if approved.exists() and not items:
                 for opt in approved:
-                    labour = opt.labour_amount
-                    parts = opt.parts_amount
-                    if labour > 0:
-                        EstimateLineItem.objects.create(
-                            booking=booking,
-                            item_type="labour",
-                            description=opt.display_label(),
-                            quantity=1,
-                            unit_price=labour,
-                            total_price=labour,
-                            created_by=user,
-                        )
-                    from .car_parts import bill_lines
-
-                    for line in bill_lines(opt):
+                    for line in approved_work_lines(opt):
                         EstimateLineItem.objects.create(booking=booking, created_by=user, **line)
-                        parts -= line["total_price"]
-                    if parts > 0:
-                        EstimateLineItem.objects.create(
-                            booking=booking,
-                            item_type="part",
-                            description=f"Parts — {opt.display_label()}",
-                            quantity=1,
-                            unit_price=parts,
-                            total_price=parts,
-                            created_by=user,
-                        )
                 BookingService.recalculate_totals(booking)
             BookingService.transition(
                 booking,

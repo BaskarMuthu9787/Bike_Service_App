@@ -107,6 +107,12 @@ class AssignLegSerializer(serializers.Serializer):
     member_id = serializers.IntegerField(min_value=1)
 
 
+class CancelSerializer(serializers.Serializer):
+    agreed_total = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, required=False, allow_null=True
+    )
+
+
 class RespondLegSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=("accept", "decline"))
 

@@ -337,6 +337,7 @@ export default function BookingDetailPage() {
 
   const customerCanOpenWorkApproval =
     user?.role === "customer" &&
+    !booking?.cancellation_return_pending &&
     (status === "in_service" || status === "awaiting_repair_approval");
 
   const showRepairApprovalNav =
@@ -536,7 +537,10 @@ export default function BookingDetailPage() {
               {booking.cancellation_fee && Number(booking.cancellation_fee) > 0
                 ? ` Cancellation fee ₹${booking.cancellation_fee}.`
                 : ""}
-              {Number(booking.cancellation_fee) > 0 &&
+              {!(Number(booking.cancellation_fee) > 0) && Number(booking.total_amount) > 0
+                ? ` The charge for parts, finished work and trips is ₹${booking.total_amount}, GST included.`
+                : ""}
+              {Number(booking.total_amount) > 0 &&
               Number(booking.advance_paid) > 0 &&
               !booking.refund_requests?.length
                 ? ` The advance of ₹${booking.advance_paid} was used for the cancellation charges.`
@@ -552,7 +556,9 @@ export default function BookingDetailPage() {
               {booking.cancellation_reason ? ` Reason: ${booking.cancellation_reason}` : ""}
               {booking.cancellation_fee && Number(booking.cancellation_fee) > 0
                 ? ` Cancellation fee ₹${booking.cancellation_fee}.`
-                : ""}{" "}
+                : Number(booking.total_amount) > 0
+                  ? ` The charge for parts, finished work and trips is ₹${booking.total_amount}, GST included.`
+                  : ""}{" "}
               The vehicle is still with the workshop and must be returned before the job is closed
               as cancelled.
             </p>

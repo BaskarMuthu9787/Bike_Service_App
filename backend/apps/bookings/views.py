@@ -31,6 +31,7 @@ from .leg_assignments import (
 )
 from .models import Booking, BookingMedia, BookingRepairOption
 from .serializers import (
+    CancelSerializer,
     BookingCreateSerializer,
     BookingMediaSerializer,
     BookingSerializer,
@@ -214,11 +215,15 @@ class BookingViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         booking = get_object_or_404(self.get_queryset(), pk=pk)
+        sent = CancelSerializer(data=request.data)
+        sent.is_valid(raise_exception=True)
+        agreed = sent.validated_data.get("agreed_total")
         try:
             booking = BookingService.cancel_booking(
                 booking,
                 request.user,
                 request.data.get("reason") or request.data.get("note") or "",
+                agreed_total=agreed,
             )
         except ValueError as exc:
             detail = str(exc)

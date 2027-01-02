@@ -49,7 +49,7 @@ export function cancelCostSummary(quote: CancelQuote): string {
 
 export function cancelCostLines(quote: CancelQuote): string[] {
   const lines: string[] = [];
-  if (Number(quote.other_charges) > 0) {
+  if (Number(quote.other_charges) > 0 && !quote.lines?.length) {
     lines.push(
       `Cancellation fee ₹${quote.cancellation_fee} + trips and approved work ₹${quote.other_charges} (tax included).`,
     );
@@ -64,11 +64,11 @@ export function cancelCostLines(quote: CancelQuote): string[] {
   return lines;
 }
 
-/** A cancelled booking whose fee is still unpaid. */
+/** A cancelled booking whose charge is still unpaid. A car has no fee, only parts, work and trips. */
 export function owesCancellationCharge(booking: Booking): boolean {
   return (
     booking.status === "cancelled" &&
-    Number(booking.cancellation_fee) > 0 &&
+    (Number(booking.cancellation_fee) > 0 || booking.vertical === "car") &&
     Number(booking.amount_due) > 0
   );
 }

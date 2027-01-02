@@ -21,6 +21,8 @@ export interface DrivingRouteResult {
 export interface CancelQuote {
   cancellation_fee: string;
   other_charges: string;
+  /** Cars: what the customer pays for, GST as the last line. Empty for bikes. */
+  lines?: { label: string; amount: string }[];
   total: string;
   advance_paid: string;
   amount_due: string;

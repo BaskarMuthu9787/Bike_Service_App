@@ -410,7 +410,7 @@ def build_invoice_pdf(payment: Payment) -> bytes:
     receipt = advance or not booking.total_amount
     if receipt:
         title = "Advance receipt" if advance else "Payment receipt"
-    elif booking.cancellation_fee:
+    elif booking.cancellation_fee or booking.status == booking.Status.CANCELLED:
         title = "Cancellation bill"
     else:
         # Only a GST-registered business may call its bill a tax invoice.

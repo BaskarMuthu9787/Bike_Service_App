@@ -293,7 +293,7 @@ def test_cancelling_tells_the_garage_about_ordered_parts(job, customer, mechanic
     add_quote(mechanic_user, job, part, 1180)
     approve(customer, job, send_list(mechanic_user, job, part))
     post(mechanic_user, f"{parts(job)}{part}/order/")
-    assert post(customer, f"bookings/{job.id}/cancel/", {"reason": "Too slow"}).status_code == 200
+    assert post(mechanic_user, f"bookings/{job.id}/cancel/", {"reason": "Too slow"}).status_code == 200
     assert CarPart.objects.get(pk=part).status == "cancelled"
     told = Notification.objects.get(user=mechanic_user, data__event="parts_to_cancel")
     assert "Front strut" in told.body

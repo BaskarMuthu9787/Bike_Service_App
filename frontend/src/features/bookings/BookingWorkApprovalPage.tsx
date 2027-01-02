@@ -339,6 +339,12 @@ export default function BookingWorkApprovalPage() {
               you pay only the inspection fee of ₹{booking.inspection_fee} plus GST and
               any pickup or return fee.
             </p>
+            {isCar && (
+              <p className="m-0 mt-1 text-sm">
+                After you confirm a repair, cancelling is not free any more: you pay for ordered parts, finished work and
+                pickup trips.
+              </p>
+            )}
           </div>
           <ul className="m-0 flex list-none flex-col gap-3 p-4 md:hidden">
             {pendingOptions.map((opt) => (

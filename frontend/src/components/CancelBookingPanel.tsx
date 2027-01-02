@@ -22,19 +22,21 @@ export default function CancelBookingPanel({ booking, isCustomer, onCancelled }:
     isError,
     refetch,
   } = useCancelQuoteQuery(
-    { id: booking.id, status: booking.status, advancePaid: booking.advance_paid },
+    { id: booking.id, status: booking.status, advancePaid: booking.advance_paid, parts: booking.car_parts?.map((p) => p.status).join() },
     { skip: !isCustomer, refetchOnMountOrArgChange: true },
   );
   const { enqueueSnackbar } = useSnackbar();
 
   const confirm = async () => {
     try {
-      await cancelBooking({ id: booking.id, reason }).unwrap();
+      await cancelBooking({ id: booking.id, reason, agreedTotal: isCustomer ? quote?.total : undefined }).unwrap();
       enqueueSnackbar("Booking cancelled", { variant: "success" });
       setOpen(false);
       onCancelled();
     } catch (e) {
       enqueueSnackbar(apiErrorDetail(e, "Cancel failed"), { variant: "error" });
+      // The cost may have changed while this page was open.
+      if (isCustomer) refetch();
     }
   };
 
@@ -61,6 +63,12 @@ export default function CancelBookingPanel({ booking, isCustomer, onCancelled }:
           {quote ? (
             <>
               <p className="m-0 font-semibold">{cancelCostSummary(quote)}</p>
+              {(quote.lines ?? []).map((line) => (
+                <p key={line.label} className="m-0 flex justify-between gap-3">
+                  <span>{line.label}</span>
+                  <span className="tabular-nums">₹{line.amount}</span>
+                </p>
+              ))}
               {cancelCostLines(quote).map((line) => (
                 <p key={line} className="m-0">
                   {line}

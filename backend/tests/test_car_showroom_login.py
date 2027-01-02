@@ -185,7 +185,7 @@ def test_other_showrooms_are_told_when_one_wins(job, customer, mechanic_user, ne
     late = CarPartAsk.objects.get(showroom=far)
     assert post(far_staff, f"{ME}requests/{late.id}/answer/", {"price": "5"}).status_code == 400
     assert get(near_staff, ME + "orders/").data[0]["price"] == "11800.00"
-    post(customer, f"bookings/{job.id}/cancel/", {"reason": "Sold it"})
+    post(mechanic_user, f"bookings/{job.id}/cancel/", {"reason": "Cannot do it"})
     assert Notification.objects.filter(user=near_staff, data__event="order_cancelled").count() == 1
 
 

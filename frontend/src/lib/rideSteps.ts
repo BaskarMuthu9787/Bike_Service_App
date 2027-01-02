@@ -117,7 +117,7 @@ export function rideSteps(booking: Booking, status: BookingStatus = booking.stat
       at: over || i === current ? change?.created_at : undefined,
     };
   });
-  const waiting = partsOnTheWay({ status, car_parts: booking.car_parts });
+  const waiting = booking.cancellation_return_pending ? [] : partsOnTheWay({ status, car_parts: booking.car_parts });
   if (waiting.length > 0 && steps[current]) {
     const last = waiting.map((p) => p.expected_on ?? "").sort().at(-1);
     steps[current].label = "Waiting for parts";
