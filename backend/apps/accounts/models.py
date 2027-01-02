@@ -31,6 +31,7 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
         CUSTOMER = "customer", "Customer"
         MECHANIC = "mechanic", "Mechanic"
         SHOP_OWNER = "shop_owner", "Shop Owner"
+        CAR_SHOWROOM = "car_showroom", "Car Showroom"
         ADMIN = "admin", "Admin"
         SUPER_ADMIN = "super_admin", "Super Admin"
 

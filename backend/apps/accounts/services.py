@@ -101,6 +101,7 @@ class AuthService:
         first_name: str,
         last_name: str = "",
         phone: str = "",
+        role: str = User.Role.CUSTOMER,
     ) -> User:
         return User.objects.create_user(
             email=email,
@@ -108,7 +109,7 @@ class AuthService:
             password=password,
             first_name=first_name,
             last_name=last_name,
-            role=User.Role.CUSTOMER,
+            role=role,
             is_verified=True,
         )
 

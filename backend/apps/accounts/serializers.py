@@ -40,6 +40,15 @@ class RegisterSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=100)
     last_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
     phone = serializers.CharField(max_length=15, required=False, allow_blank=True)
+    # Never an admin. Each of the others still needs an admin's approval before it can work.
+    role = serializers.ChoiceField(
+        choices=["customer", "mechanic", "shop_owner", "car_showroom"], default="customer"
+    )
+
+    def validate_phone(self, value):
+        if value and User.objects.filter(phone=value).exists():
+            raise serializers.ValidationError("Phone already registered")
+        return value
 
     def validate_email(self, value):
         if User.objects.filter(email__iexact=value).exists():
