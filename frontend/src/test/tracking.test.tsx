@@ -54,6 +54,16 @@ describe("ride tracker", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it.each(["bike", "car"] as const)("goes on to Repair finished once the %s customer has approved", (vertical) => {
+    const job = (decision: string) =>
+      ({ ...booking, vertical, status: "in_service", repair_options: [{ id: 1, customer_decision: decision }] }) as unknown as Booking;
+    const { rerender } = render(<RideTracker booking={{ ...job("x"), repair_options: [] }} />);
+    expect(screen.getByText("Next: Repair approval")).toBeInTheDocument();
+    rerender(<RideTracker booking={job("approved")} />);
+    expect(screen.getByText("Next: Repair finished")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Repair approval\. Done/ })).toBeInTheDocument();
+  });
+
   it("uses the real time of each change", () => {
     const { steps } = rideSteps(booking);
     expect(steps[1]).toMatchObject({ state: "now", at: "2026-12-04T17:25:00Z" });

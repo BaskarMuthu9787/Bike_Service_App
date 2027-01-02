@@ -35,7 +35,7 @@ export default function RideTracker({
   /** Adds the folded list of every step. */
   list?: boolean;
 }) {
-  const { steps, current, finished } = rideSteps(booking, status);
+  const { steps, current, next, finished } = rideSteps(booking, status);
   const isCar = booking.vertical === "car";
   const [pointed, setPointed] = useState<number | null>(null);
   // Starts at the first step and rides to the running one, also when the status changes live.
@@ -76,7 +76,6 @@ export default function RideTracker({
 
   if (current < 0) return null;
   const step = steps[shown];
-  const next = steps[current + 1];
   const spot = `${((arrived + 0.5) / steps.length) * 100}%`;
 
   return (

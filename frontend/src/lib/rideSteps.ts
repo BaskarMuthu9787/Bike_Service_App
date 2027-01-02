@@ -7,6 +7,7 @@ import {
   jobTimelineIndex,
   type JobTimelineStep,
 } from "./jobTimeline";
+import { hasApprovedRepairs } from "./repairApproval";
 
 /** What happens in each step: while it runs, once it is done, and before it starts. */
 const STEP_TEXT: Partial<Record<JobTimelineStep, { now: string; done?: string; later?: string }>> = {
@@ -102,15 +103,18 @@ export function rideSteps(booking: Booking, status: BookingStatus = booking.stat
   const keys = buildJobDisplayTimeline(mode, isDoorstepReturnBooking(booking));
   const current = jobTimelineIndex(status, booking, keys);
   const finished = current === keys.length - 1;
+  // Approving the list puts the job back to "In service", so the approval step is over before it is passed.
+  const approvalDone = status === "in_service" && hasApprovedRepairs(booking);
   const steps = keys.map((key, i): RideStep => {
     const text = STEP_TEXT[key]!;
     const change = booking.status_history?.filter((h) => h.to_status === key && h.from_status !== key).at(-1);
+    const over = i < current || (approvalDone && key === "awaiting_repair_approval");
     return {
       key,
       label: JOB_STEP_LABELS[key],
-      state: i < current || (finished && i === current) ? "done" : i === current ? "now" : "later",
-      text: (i < current ? text.done : i > current ? text.later : undefined) || text.now,
-      at: i <= current ? change?.created_at : undefined,
+      state: over || (finished && i === current) ? "done" : i === current ? "now" : "later",
+      text: (over ? text.done : i > current ? text.later : undefined) || text.now,
+      at: over || i === current ? change?.created_at : undefined,
     };
   });
   const waiting = partsOnTheWay({ status, car_parts: booking.car_parts });
@@ -121,5 +125,6 @@ export function rideSteps(booking: Booking, status: BookingStatus = booking.stat
       `${waiting.map((p) => p.name).join(", ")} ${waiting.length > 1 ? "are" : "is"} ordered from the showroom.` +
       (last ? ` Expected by ${showDate(last)}.` : "");
   }
-  return { steps, current, finished };
+  const next = steps.find((s, i) => i > current && s.state === "later");
+  return { steps, current, next, finished };
 }
