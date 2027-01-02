@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from .models import ShopInventoryImport, ShopInventoryItem
@@ -7,7 +9,7 @@ class ShopInventoryItemCreateSerializer(serializers.Serializer):
     sku = serializers.CharField(max_length=80)
     name = serializers.CharField(max_length=200)
     brand = serializers.CharField(required=False, allow_blank=True, max_length=80)
-    price = serializers.DecimalField(max_digits=10, decimal_places=2)
+    price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
     quantity = serializers.IntegerField(min_value=0)
     unit = serializers.CharField(max_length=40, default="piece")
 
@@ -16,6 +18,7 @@ class ShopInventoryItemUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ShopInventoryItem
         fields = ("name", "price", "quantity", "unit", "extra_attributes")
+        extra_kwargs = {"price": {"min_value": Decimal("0")}}
 
 
 class ShopInventoryItemSerializer(serializers.ModelSerializer):
@@ -72,3 +75,4 @@ class ShopInventoryImportSerializer(serializers.ModelSerializer):
 
 class ShopInventoryImportSubmitSerializer(serializers.Serializer):
     rows = serializers.ListField(child=serializers.DictField(), required=False)
+    mode = serializers.ChoiceField(choices=["replace", "add"], default="replace")

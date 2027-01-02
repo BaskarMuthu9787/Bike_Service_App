@@ -14,6 +14,12 @@ from .shop_views import (
     ShopStockDetailView,
     ShopStockListCreateView,
 )
+from .shop_history_views import (
+    ShopBuyersView,
+    ShopCustomerLookupView,
+    ShopSalesHistoryView,
+    ShopSalesSummaryView,
+)
 from .inventory_views import (
     PlatformShopInventoryImportsView,
     PlatformShopInventoryView,
@@ -51,6 +57,10 @@ urlpatterns = [
     path("shop/mechanics/", ShopMechanicLookupView.as_view(), name="shop-mechanic-lookup"),
     path("shop/mechanics/<int:mechanic_id>/stats/", ShopMechanicStatsView.as_view(), name="shop-mechanic-stats"),
     path("shop/sales/", ShopSaleListCreateView.as_view(), name="shop-sales"),
+    path("shop/sales/history/", ShopSalesHistoryView.as_view(), name="shop-sales-history"),
+    path("shop/sales/summary/", ShopSalesSummaryView.as_view(), name="shop-sales-summary"),
+    path("shop/buyers/", ShopBuyersView.as_view(), name="shop-buyers"),
+    path("shop/customers/lookup/", ShopCustomerLookupView.as_view(), name="shop-customer-lookup"),
     path("shop/sales/<int:sale_id>/", ShopSaleDetailView.as_view(), name="shop-sale-detail"),
     path("shop/owners/<int:profile_id>/approve/", ShopAdminApproveView.as_view(), name="shop-owner-approve"),
     path("shop/inventory/", ShopInventoryListView.as_view(), name="shop-inventory"),

@@ -152,6 +152,7 @@ class MechanicDiscountTests(TestCase):
                 subtotal=Decimal("100"),
                 discount_amount=Decimal("0"),
                 total=Decimal("100"),
+                payment_status=ShopSale.PaymentStatus.PAID,
             )
         pct = resolve_discount_percent(self.shop.id, self.mech.id)
         self.assertEqual(pct, Decimal("10.00"))

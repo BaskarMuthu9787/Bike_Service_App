@@ -13,10 +13,11 @@ from .inventory_extraction import queue_inventory_extraction
 from .inventory_import import (
     apply_inventory_import,
     parse_upload_file,
-    rows_from_client,
+    check_rows,
     rows_to_json_storage,
     upsert_shop_inventory_item,
 )
+from .inventory_stock_sync import push_item_to_stock
 from .inventory_serializers import (
     ShopInventoryImportSerializer,
     ShopInventoryImportSubmitSerializer,
@@ -89,18 +90,7 @@ class ShopInventoryDetailView(APIView):
         ser = ShopInventoryItemUpdateSerializer(item, data=request.data, partial=True)
         ser.is_valid(raise_exception=True)
         ser.save(updated_by=request.user)
-        from .inventory_stock_sync import sync_inventory_row_to_catalog_stock
-
-        sync_inventory_row_to_catalog_stock(
-            shop,
-            item.sku,
-            item.name,
-            item.price,
-            item.quantity,
-            item.unit,
-            request.user,
-            item.extra_attributes,
-        )
+        push_item_to_stock(item, request.user)
         return Response(ShopInventoryItemSerializer(item).data)
 
 
@@ -192,11 +182,7 @@ class ShopInventoryImportDetailView(APIView):
         rows = request.data.get("preview_rows")
         if not isinstance(rows, list):
             return Response({"detail": "preview_rows must be a list"}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            validated = rows_from_client(rows)
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        job.preview_rows = rows_to_json_storage(validated)
+        job.preview_rows = rows_to_json_storage(check_rows(rows))
         job.rows_total = len(job.preview_rows)
         job.updated_by = request.user
         job.save(update_fields=["preview_rows", "rows_total", "updated_at", "updated_by"])
@@ -245,12 +231,16 @@ class ShopInventoryImportSubmitView(APIView):
         ser = ShopInventoryImportSubmitSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         raw_rows = ser.validated_data.get("rows") or job.preview_rows
-        try:
-            parsed = rows_from_client(raw_rows)
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        rows = check_rows(raw_rows)
+        if not any(not row.get("error") for row in rows):
+            return Response(
+                {"detail": "No row can be saved yet. Correct at least one red row."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        job = apply_inventory_import(shop, job, parsed, request.user)
+        job = apply_inventory_import(
+            shop, job, rows, request.user, add_to_stock=ser.validated_data["mode"] == "add"
+        )
         job.preview_rows = []
         job.updated_by = request.user
         job.save(update_fields=["preview_rows", "updated_at", "updated_by"])

@@ -13,6 +13,8 @@ import {
   useCreateShopDiscountMutation,
   useDeleteShopDiscountMutation,
   useShopSalesQuery,
+  useShopSalesSummaryQuery,
+  useShopCustomerLookupQuery,
   useCreateShopSaleMutation,
   useUpdateShopSalePaymentMutation,
   useVoidShopSaleMutation,
@@ -26,22 +28,18 @@ import {
   useCancelShopInventoryImportMutation,
   useUpdateShopInventoryItemMutation,
 } from "../../app/api";
+import { mobileNumber, repeatedSkus, rowProblem } from "../../lib/shopImport";
+import SalesHistoryTab from "./SalesHistoryTab";
+import { Choice, PaymentMethodPicker, formatPaymentMethodLabel, formatSaleBuyerLabel, rupees } from "./saleParts";
 import type {
   ShopInventoryImportResult,
   ShopInventoryPreviewRow,
   ShopOwnerProfile,
+  ShopOfferAudience,
   ShopPaymentMethod,
   ShopSale,
   ShopSaleType,
 } from "../../types";
-
-function formatSaleBuyerLabel(sale: ShopSale): string {
-  if (sale.sale_type === "walk_in") {
-    const phone = sale.customer_phone ? ` · ${sale.customer_phone}` : "";
-    return `Walk-in: ${sale.buyer_name}${phone}`;
-  }
-  return sale.buyer_name || sale.mechanic_name || "Mechanic";
-}
 
 const LOW_STOCK_THRESHOLD = 5;
 
@@ -65,52 +63,6 @@ function shopApprovalBadgeClass(status: string): string {
 function formatShopAddress(shop: ShopOwnerProfile["shop"]): string {
   const parts = [shop.address_line, shop.city, shop.pincode].filter(Boolean);
   return parts.join(", ") || "—";
-}
-
-const SHOP_PAYMENT_METHODS: { id: ShopPaymentMethod; label: string }[] = [
-  { id: "cash", label: "Cash" },
-  { id: "gpay", label: "GPay" },
-  { id: "phonepe", label: "PhonePe" },
-  { id: "paytm", label: "Paytm" },
-  { id: "card", label: "Card" },
-  { id: "account", label: "On account" },
-];
-
-const SHOP_PAY_NOW_METHODS = SHOP_PAYMENT_METHODS.filter((m) => m.id !== "account");
-
-function formatPaymentMethodLabel(method: string | null | undefined): string {
-  if (!method) return "";
-  return SHOP_PAYMENT_METHODS.find((m) => m.id === method)?.label ?? method;
-}
-
-function PaymentMethodPicker({
-  value,
-  onChange,
-  includeAccount = false,
-}: {
-  value: ShopPaymentMethod | "";
-  onChange: (method: ShopPaymentMethod) => void;
-  includeAccount?: boolean;
-}) {
-  const methods = includeAccount ? SHOP_PAYMENT_METHODS : SHOP_PAY_NOW_METHODS;
-  return (
-    <div className="flex flex-wrap gap-2">
-      {methods.map((method) => (
-        <button
-          key={method.id}
-          type="button"
-          onClick={() => onChange(method.id)}
-          className={`rounded-full px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
-            value === method.id
-              ? "bg-[var(--color-forest)] text-white border-[var(--color-forest)]"
-              : "border-[var(--color-border)]"
-          }`}
-        >
-          {method.label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function resolveMediaUrl(path: string | null | undefined): string | null {
@@ -165,7 +117,7 @@ import {
   PageSection,
 } from "../../components/ui";
 
-const TAB_KEYS = ["overview", "stock", "discounts", "sales"] as const;
+const TAB_KEYS = ["overview", "stock", "discounts", "sales", "history"] as const;
 type Tab = (typeof TAB_KEYS)[number];
 
 function tabFromQuery(raw: string | null): Tab {
@@ -181,11 +133,12 @@ export default function ShopOwnerPortal() {
   const { enqueueSnackbar } = useSnackbar();
 
   useEffect(() => {
-    const approved = profile?.approval_status === "approved";
-    if (!approved && (tab === "discounts" || tab === "sales")) {
+    // Wait for the profile: a refresh must stay on the same section.
+    if (!profile) return;
+    if (profile.approval_status !== "approved" && (tab === "discounts" || tab === "sales" || tab === "history")) {
       setSearchParams({ tab: "stock" }, { replace: true });
     }
-  }, [profile?.approval_status, tab, setSearchParams]);
+  }, [profile, tab, setSearchParams]);
 
   if (isLoading) return <LoadingState label="Loading shop profile" />;
 
@@ -232,8 +185,9 @@ export default function ShopOwnerPortal() {
   const navItems: { key: Tab; label: string; needsApproval?: boolean }[] = [
     { key: "overview", label: "Overview" },
     { key: "stock", label: "Stock & CSV import" },
-    { key: "discounts", label: "Mechanic discounts", needsApproval: true },
+    { key: "discounts", label: "Offers", needsApproval: true },
     { key: "sales", label: "Record sale", needsApproval: true },
+    { key: "history", label: "Sales history", needsApproval: true },
   ];
 
   return (
@@ -285,13 +239,19 @@ export default function ShopOwnerPortal() {
           </nav>
 
           {tab === "overview" && (
-            <OverviewTab profile={profile} canManage={canManage} onOpenStock={() => setTab("stock")} />
+            <OverviewTab
+              profile={profile}
+              canManage={canManage}
+              onOpenStock={() => setTab("stock")}
+              onOpenHistory={() => setTab("history")}
+            />
           )}
           {tab === "stock" && (
             <StockTab canManage={canManage} approvalStatus={profile.approval_status} />
           )}
           {canManage && tab === "discounts" && <DiscountsTab />}
-          {canManage && tab === "sales" && <SalesTab />}
+          {canManage && tab === "sales" && <SalesTab onOpenHistory={() => setTab("history")} />}
+          {canManage && tab === "history" && <SalesHistoryTab />}
         </>
       )}
     </div>
@@ -359,7 +319,7 @@ function OnboardForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-type OverviewPanel = "sku" | "sales" | "shop";
+type OverviewPanel = "sku" | "shop";
 
 type OverviewMetricKey =
   | "sku"
@@ -373,14 +333,17 @@ function OverviewTab({
   profile,
   canManage,
   onOpenStock,
+  onOpenHistory,
 }: {
   profile: ShopOwnerProfile;
   canManage: boolean;
   onOpenStock: () => void;
+  onOpenHistory: () => void;
 }) {
   const [activePanel, setActivePanel] = useState<OverviewPanel | null>(null);
   const { data: inventory = [] } = useShopInventoryQuery(undefined, { skip: !canManage });
   const { data: sales = [] } = useShopSalesQuery(undefined, { skip: !canManage });
+  const { data: summary } = useShopSalesSummaryQuery(undefined, { skip: !canManage });
   const [updateShop, { isLoading: savingShop }] = useUpdateShopMeMutation();
   const { enqueueSnackbar } = useSnackbar();
   const [shopForm, setShopForm] = useState({
@@ -407,11 +370,6 @@ function OverviewTab({
       (sum, row) => sum + Number(row.price) * row.quantity,
       0,
     );
-    const revenueTotal = sales.reduce((sum, sale) => sum + Number(sale.total), 0);
-    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const salesThisWeek = sales.filter(
-      (sale) => new Date(sale.created_at).getTime() >= weekAgo,
-    ).length;
     const lowStock = [...inventory]
       .filter((row) => row.quantity < LOW_STOCK_THRESHOLD)
       .sort((a, b) => a.quantity - b.quantity)
@@ -420,8 +378,6 @@ function OverviewTab({
     return {
       totalStockUnits,
       stockValue,
-      revenueTotal,
-      salesThisWeek,
       lowStock,
       recentSales,
     };
@@ -431,8 +387,12 @@ function OverviewTab({
     setActivePanel((current) => (current === panel ? null : panel));
   };
 
-  const openMetricPanel = (panel: OverviewPanel | null) => {
+  const openMetricPanel = (panel: OverviewPanel | "history" | null) => {
     if (!panel) return;
+    if (panel === "history") {
+      onOpenHistory();
+      return;
+    }
     setActivePanel(panel);
   };
 
@@ -441,7 +401,7 @@ function OverviewTab({
     label: string;
     value: string | number;
     hint: string;
-    panel?: OverviewPanel | null;
+    panel?: OverviewPanel | "history" | null;
     disabled?: boolean;
   }[] = [
     {
@@ -471,25 +431,25 @@ function OverviewTab({
     {
       key: "sales",
       label: "Sales recorded",
-      value: canManage ? sales.length : "—",
-      hint: "All transactions",
-      panel: "sales",
+      value: summary?.sales_count ?? "—",
+      hint: "Open the sales history",
+      panel: "history",
       disabled: !canManage,
     },
     {
       key: "revenue",
       label: "Total revenue",
-      value: canManage ? formatOverviewCurrency(overviewStats.revenueTotal) : "—",
-      hint: "Sum of sale totals",
-      panel: "sales",
+      value: summary ? formatOverviewCurrency(Number(summary.revenue)) : "—",
+      hint: Number(summary?.unpaid) > 0 ? `Money received. ${rupees(summary!.unpaid)} not paid yet` : "Money received",
+      panel: "history",
       disabled: !canManage,
     },
     {
       key: "sales_week",
       label: "Sales this week",
-      value: canManage ? overviewStats.salesThisWeek : "—",
+      value: summary?.sales_this_week ?? "—",
       hint: "Last 7 days",
-      panel: "sales",
+      panel: "history",
       disabled: !canManage,
     },
   ];
@@ -606,7 +566,7 @@ function OverviewTab({
             description="Latest transactions at your shop."
             actions={
               sales.length > 0 ? (
-                <Button type="button" variant="ghost" className="text-xs" onClick={() => togglePanel("sales")}>
+                <Button type="button" variant="ghost" className="text-xs" onClick={onOpenHistory}>
                   View all
                 </Button>
               ) : null
@@ -687,63 +647,6 @@ function OverviewTab({
                 </tbody>
               </table>
             </div>
-          )}
-        </PageSection>
-      )}
-
-      {activePanel === "sales" && (
-        <PageSection
-          title="Sales history"
-          description={`${sales.length} sale${sales.length === 1 ? "" : "s"} recorded (mechanics and walk-in customers).`}
-          actions={
-            <Button type="button" variant="ghost" className="text-xs" onClick={() => setActivePanel(null)}>
-              Close
-            </Button>
-          }
-        >
-          {sales.length === 0 ? (
-            <EmptyState title="No sales yet" description="Record a sale from the Record sale tab." />
-          ) : (
-            <ul className="space-y-3">
-              {sales.map((sale) => (
-                <li key={sale.id} className="ui-card p-4 text-sm space-y-2">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold">{formatSaleBuyerLabel(sale)}</p>
-                      <p className="text-xs text-muted">
-                        Sale #{sale.id}
-                        {sale.sale_type === "walk_in" ? " · Walk-in" : " · Mechanic"}
-                        {" · "}
-                        {new Date(sale.created_at).toLocaleString()}
-                      </p>
-                    </div>
-                    <p className="font-display text-lg font-bold">₹{sale.total}</p>
-                  </div>
-                  <div className="grid sm:grid-cols-3 gap-2 text-xs text-muted">
-                    <span>Subtotal: ₹{sale.subtotal}</span>
-                    <span>Discount: ₹{sale.discount_amount}</span>
-                    <span>
-                      {sale.payment_status === "paid"
-                        ? `Paid · ${formatPaymentMethodLabel(sale.payment_method) || "—"}`
-                        : "Payment pending"}
-                    </span>
-                    {sale.notes ? <span>Notes: {sale.notes}</span> : null}
-                  </div>
-                  {sale.lines && sale.lines.length > 0 && (
-                    <ul className="border-t border-[var(--color-border)] pt-2 space-y-1 text-xs">
-                      {sale.lines.map((line) => (
-                        <li key={line.id} className="flex justify-between gap-2">
-                          <span>
-                            {line.product_name} × {line.quantity}
-                          </span>
-                          <span>₹{line.line_total}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ul>
           )}
         </PageSection>
       )}
@@ -988,6 +891,7 @@ function StockTab({
   const [updateInventoryItem] = useUpdateShopInventoryItemMutation();
   const [pendingImport, setPendingImport] = useState<ShopInventoryImportResult | null>(null);
   const [reviewRows, setReviewRows] = useState<ShopInventoryPreviewRow[]>([]);
+  const [importMode, setImportMode] = useState<"replace" | "add">("replace");
   const [processingImportId, setProcessingImportId] = useState<number | null>(null);
   const [finishedImportIds, setFinishedImportIds] = useState<number[]>([]);
   const [selectedImportId, setSelectedImportId] = useState<number | null>(null);
@@ -1013,7 +917,7 @@ function StockTab({
       setPendingImport(processingImport);
       setReviewRows(processingImport.preview_rows || []);
       setProcessingImportId(null);
-      enqueueSnackbar("Review extracted rows, then submit to save", { variant: "info" });
+      enqueueSnackbar("Check the rows, then save them", { variant: "info" });
       requestAnimationFrame(() => {
         reviewPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
@@ -1068,6 +972,11 @@ function StockTab({
     activePendingImport.status === "pending_review" &&
     activeReviewRows.length > 0;
   const latestFailedImport = imports.find((imp) => imp.status === "failed");
+  const problems = activeReviewRows.map(rowProblem);
+  const goodRows = problems.filter((problem) => !problem).length;
+  const wrongRows = problems.length - goodRows;
+  const repeated = repeatedSkus(activeReviewRows);
+  const saveLabel = submitting ? "Saving…" : `Save ${goodRows} row${goodRows === 1 ? "" : "s"}`;
 
   const updateReviewRow = (idx: number, patch: Partial<ShopInventoryPreviewRow>) => {
     const base = reviewRows.length > 0 ? reviewRows : activeReviewRows;
@@ -1076,6 +985,8 @@ function StockTab({
     setReviewRows(next);
   };
 
+  const removeReviewRow = (idx: number) => setReviewRows(activeReviewRows.filter((_, i) => i !== idx));
+
   const submitReviewToCatalog = async () => {
     if (!activePendingImport || activeReviewRows.length === 0) return;
     try {
@@ -1083,14 +994,18 @@ function StockTab({
       const result = await submitImport({
         importId: submittedId,
         rows: activeReviewRows,
+        mode: importMode,
       }).unwrap();
       setFinishedImportIds((ids) => (ids.includes(submittedId) ? ids : [...ids, submittedId]));
       setPendingImport(null);
       setReviewRows([]);
+      setImportMode("replace");
       await Promise.all([refetchInv(), refetchImports(), refetch()]);
       const total = result.catalog_count ?? result.rows_imported;
       enqueueSnackbar(
-        `Saved ${result.rows_imported} SKU line${result.rows_imported === 1 ? "" : "s"} — ${total} total in your catalog`,
+        `Saved ${result.rows_imported} row${result.rows_imported === 1 ? "" : "s"}. ${
+          result.rows_failed ? `${result.rows_failed} not saved. ` : ""
+        }Your catalog has ${total} SKUs.`,
         { variant: result.rows_failed ? "warning" : "success" },
       );
       savedCatalogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1171,11 +1086,16 @@ function StockTab({
 
   return (
     <div className={`space-y-4 ${isReviewMode ? "pb-28" : ""}`}>
+      <datalist id="stock-units">
+        {["piece", "pair", "set", "box", "1L", "500ml", "metre", "kg"].map((unit) => (
+          <option key={unit} value={unit} />
+        ))}
+      </datalist>
       <div className="flex flex-col xl:flex-row gap-4 items-start">
         <div className="flex-1 min-w-0 w-full space-y-4">
       <PageSection
         title="SKU catalog (CSV / Excel / PDF / image)"
-        description="Upload → review & edit rows → submit to save. Spreadsheet columns: sku, name, price, quantity, unit. PDFs and photos are parsed automatically."
+        description="Upload, check the rows, then save. Spreadsheet columns: sku, name, price, quantity, unit. PDFs and photos are parsed automatically."
       >
         <Card className="p-4 space-y-3">
           <p className="text-xs opacity-70">
@@ -1206,13 +1126,14 @@ function StockTab({
                     } else {
                       setPendingImport(result);
                       setReviewRows(result.preview_rows || []);
-                      enqueueSnackbar("Review your data, then click Submit to save", { variant: "info" });
+                      enqueueSnackbar("Check the rows, then save them", { variant: "info" });
                       requestAnimationFrame(() => {
                         reviewPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                       });
                     }
-                  } catch {
-                    enqueueSnackbar("Upload failed — check file format and columns", { variant: "error" });
+                  } catch (err: unknown) {
+                    const detail = (err as { data?: { detail?: string } })?.data?.detail;
+                    enqueueSnackbar(detail || "Upload failed. Check the file type and columns.", { variant: "error" });
                   }
                   e.target.value = "";
                 }}
@@ -1268,7 +1189,15 @@ function StockTab({
           <Card className="p-4 space-y-3 border-2 border-[var(--color-amber)] bg-[var(--color-amber)]/10 shadow-md">
             <div className="flex flex-wrap justify-between gap-2 items-center">
               <div>
-                <p className="font-semibold text-base">Review &amp; submit your upload</p>
+                <p className="font-semibold text-base">Check your file before saving</p>
+                <p className="text-sm">
+                  <strong>{goodRows} ready to save</strong>
+                  {wrongRows > 0 && (
+                    <span className="font-semibold text-red-700 dark:text-red-300">
+                      , {wrongRows} with a problem (shown in red)
+                    </span>
+                  )}
+                </p>
                 <p className="text-xs opacity-70">
                   {activePendingImport.original_filename}
                   {activePendingImport.source_type &&
@@ -1303,14 +1232,31 @@ function StockTab({
                 <Button
                   type="button"
                   className="text-sm"
-                  disabled={submitting}
+                  disabled={submitting || goodRows === 0}
                   onClick={() => submitReviewToCatalog()}
                 >
-                  {submitting ? "Saving…" : "Submit to shop catalog"}
+                  {saveLabel}
                 </Button>
               </div>
             </div>
-            <div className="overflow-x-auto max-h-80 overflow-y-auto">
+            <div className="space-y-2" role="group" aria-label="Quantity for SKUs you already have">
+              <p className="m-0 text-sm font-semibold">If you already have the SKU, the quantity in this file should</p>
+              <div className="flex flex-wrap gap-2">
+                <Choice chosen={importMode === "replace"} onClick={() => setImportMode("replace")}>
+                  Replace my stock (full stock count)
+                </Choice>
+                <Choice chosen={importMode === "add"} onClick={() => setImportMode("add")}>
+                  Add to my stock (new goods came)
+                </Choice>
+              </div>
+            </div>
+            {repeated.length > 0 && (
+              <p className="m-0 text-sm">
+                Written more than once: <strong>{repeated.join(", ")}</strong>.{" "}
+                {importMode === "add" ? "All their quantities will be added." : "Only the last row will be used."}
+              </p>
+            )}
+            <div className="overflow-x-auto max-h-96 overflow-y-auto">
               <table className="ui-table w-full text-sm">
                 <thead>
                   <tr>
@@ -1320,60 +1266,93 @@ function StockTab({
                     <th>Qty</th>
                     <th>Unit</th>
                     <th>Match</th>
+                    <th />
                   </tr>
                 </thead>
                 <tbody>
-                  {activeReviewRows.map((row, idx) => (
-                    <tr
-                      key={`${row.sku}-${idx}`}
-                      className={
-                        row.confidence !== undefined && row.confidence < 0.8
-                          ? "bg-[var(--color-amber)]/15"
-                          : undefined
-                      }
-                    >
-                      <td className="font-mono text-xs">{row.sku}</td>
-                      <td>
-                        <input
-                          className="ui-field text-xs min-w-[8rem]"
-                          value={row.name}
-                          onChange={(e) => updateReviewRow(idx, { name: e.target.value })}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="ui-field text-xs w-20"
-                          type="number"
-                          value={row.price}
-                          onChange={(e) => updateReviewRow(idx, { price: e.target.value })}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="ui-field text-xs w-16"
-                          type="number"
-                          value={row.quantity}
-                          onChange={(e) =>
-                            updateReviewRow(idx, { quantity: Number(e.target.value) || 0 })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="ui-field text-xs w-16"
-                          value={row.unit}
-                          onChange={(e) => updateReviewRow(idx, { unit: e.target.value })}
-                        />
-                      </td>
-                      <td className="text-xs text-muted whitespace-nowrap">
-                        {row.confidence !== undefined
-                          ? row.confidence < 0.8
-                            ? `${Math.round(row.confidence * 100)}% — check`
-                            : `${Math.round(row.confidence * 100)}%`
-                          : "—"}
-                      </td>
-                    </tr>
-                  ))}
+                  {activeReviewRows.map((row, idx) => {
+                    const problem = problems[idx];
+                    const unsure = row.confidence !== undefined && row.confidence < 0.8;
+                    return (
+                      <tr
+                        key={idx}
+                        className={
+                          problem
+                            ? "bg-red-100 text-red-900 dark:bg-red-950/50 dark:text-red-100"
+                            : unsure
+                              ? "bg-[var(--color-amber)]/15"
+                              : undefined
+                        }
+                      >
+                        <td>
+                          <input
+                            className="ui-field min-w-[7rem] font-mono text-xs"
+                            aria-label={`SKU, row ${idx + 1}`}
+                            value={row.sku}
+                            onChange={(e) => updateReviewRow(idx, { sku: e.target.value })}
+                          />
+                        </td>
+                        <td>
+                          <input
+                            className="ui-field text-xs min-w-[8rem]"
+                            aria-label={`Name, row ${idx + 1}`}
+                            value={row.name}
+                            onChange={(e) => updateReviewRow(idx, { name: e.target.value })}
+                          />
+                          {problem && (
+                            <p className="m-0 mt-1 text-xs font-semibold">
+                              {row.row_number ? `Line ${row.row_number}: ` : ""}
+                              {problem}
+                            </p>
+                          )}
+                        </td>
+                        <td>
+                          <input
+                            className="ui-field text-xs w-24"
+                            inputMode="decimal"
+                            aria-label={`Price, row ${idx + 1}`}
+                            value={row.price}
+                            onChange={(e) => updateReviewRow(idx, { price: e.target.value })}
+                          />
+                        </td>
+                        <td>
+                          <input
+                            className="ui-field text-xs w-20"
+                            inputMode="numeric"
+                            aria-label={`Quantity, row ${idx + 1}`}
+                            value={row.quantity}
+                            onChange={(e) => updateReviewRow(idx, { quantity: e.target.value })}
+                          />
+                        </td>
+                        <td>
+                          <input
+                            className="ui-field text-xs w-20"
+                            list="stock-units"
+                            aria-label={`Unit, row ${idx + 1}`}
+                            value={row.unit}
+                            onChange={(e) => updateReviewRow(idx, { unit: e.target.value })}
+                          />
+                        </td>
+                        <td className="text-xs whitespace-nowrap">
+                          {row.confidence !== undefined
+                            ? `${Math.round(row.confidence * 100)}%${unsure ? ", check" : ""}`
+                            : "—"}
+                        </td>
+                        <td>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="text-xs"
+                            disabled={activeReviewRows.length === 1}
+                            aria-label={`Remove row ${idx + 1}`}
+                            onClick={() => removeReviewRow(idx)}
+                          >
+                            Remove
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1384,11 +1363,17 @@ function StockTab({
             )}
             <div className="sticky bottom-0 -mx-4 px-4 py-3 bg-[var(--color-amber)]/10 border-t border-[var(--color-amber)]/30 flex flex-wrap justify-between gap-2 items-center">
               <p className="text-xs font-medium">
-                Click submit to store {activeReviewRows.length} row
-                {activeReviewRows.length === 1 ? "" : "s"} in your shop database.
+                {wrongRows > 0
+                  ? "Red rows will not be saved. Correct them here first, or save the good rows now."
+                  : "Every row is ready to save."}
               </p>
-              <Button type="button" className="text-sm" disabled={submitting} onClick={() => submitReviewToCatalog()}>
-                {submitting ? "Saving to database…" : "Submit to shop catalog"}
+              <Button
+                type="button"
+                className="text-sm"
+                disabled={submitting || goodRows === 0}
+                onClick={() => submitReviewToCatalog()}
+              >
+                {saveLabel}
               </Button>
             </div>
           </Card>
@@ -1424,7 +1409,7 @@ function StockTab({
               </thead>
               <tbody>
                 {inventory.map((row) => (
-                  <tr key={row.id}>
+                  <tr key={`${row.id}-${row.quantity}-${row.price}`}>
                     <td className="font-mono text-xs">{row.sku}</td>
                     <td>
                       <input
@@ -1497,7 +1482,7 @@ function StockTab({
             <div className="min-w-0">
               <p className="text-sm font-semibold">Ready to save?</p>
               <p className="text-xs text-muted truncate">
-                {activeReviewRows.length} row{activeReviewRows.length === 1 ? "" : "s"} from{" "}
+                {goodRows} ready{wrongRows > 0 ? `, ${wrongRows} with a problem` : ""}, from{" "}
                 {activePendingImport.original_filename}
               </p>
             </div>
@@ -1524,10 +1509,10 @@ function StockTab({
               <Button
                 type="button"
                 className="text-sm min-w-[10rem]"
-                disabled={submitting}
+                disabled={submitting || goodRows === 0}
                 onClick={() => submitReviewToCatalog()}
               >
-                {submitting ? "Saving…" : "Submit to shop catalog"}
+                {saveLabel}
               </Button>
             </div>
           </div>
@@ -1561,7 +1546,10 @@ function StockTab({
         ) : (
           <ul className="space-y-2">
             {stock.map((row) => (
-              <li key={row.id} className="ui-card p-3 flex flex-wrap gap-3 items-end justify-between">
+              <li
+                key={`${row.id}-${row.quantity}-${row.price}`}
+                className="ui-card p-3 flex flex-wrap gap-3 items-end justify-between"
+              >
                 <div className="min-w-0">
                   {row.sku && (
                     <p className="font-mono text-xs text-muted">{row.sku}</p>
@@ -1577,6 +1565,7 @@ function StockTab({
                       type="number"
                       defaultValue={row.price}
                       onBlur={async (e) => {
+                        if (e.target.value === row.price) return;
                         await updateStock({ id: row.id, price: e.target.value });
                         refetch();
                       }}
@@ -1589,6 +1578,7 @@ function StockTab({
                       type="number"
                       defaultValue={row.quantity}
                       onBlur={async (e) => {
+                        if (Number(e.target.value) === row.quantity) return;
                         await updateStock({ id: row.id, quantity: Number(e.target.value) });
                         refetch();
                       }}
@@ -1654,6 +1644,7 @@ function StockTab({
               value={manualUnit}
               onChange={(e) => setManualUnit(e.target.value)}
               placeholder="piece"
+              list="stock-units"
             />
           </div>
           <Button
@@ -1715,7 +1706,8 @@ function DiscountsTab() {
   const [deleteRule] = useDeleteShopDiscountMutation();
   const [mechQ, setMechQ] = useState("");
   const { data: allMechanics = [], isFetching: mechanicsLoading } = useShopMechanicLookupQuery("");
-  const [name, setName] = useState("Loyal mechanic");
+  const [audience, setAudience] = useState<ShopOfferAudience>("mechanic");
+  const [name, setName] = useState("Regular buyer");
   const [pct, setPct] = useState("5");
   const [minCount, setMinCount] = useState("3");
   const [minSpend, setMinSpend] = useState("500");
@@ -1737,7 +1729,8 @@ function DiscountsTab() {
   const isInstantDiscount = Number(minCount) === 0 && Number(minSpend) === 0;
 
   const resetForm = () => {
-    setName("Loyal mechanic");
+    setAudience("mechanic");
+    setName("Regular buyer");
     setPct("5");
     setMinCount("3");
     setMinSpend("500");
@@ -1747,50 +1740,53 @@ function DiscountsTab() {
   };
 
   const saveRule = async () => {
-    if (mechanicScope === "specific" && !mechanicId) {
+    const oneMechanic = audience === "mechanic" && mechanicScope === "specific";
+    if (oneMechanic && !mechanicId) {
       enqueueSnackbar("Select a mechanic for this rule", { variant: "warning" });
       return;
     }
-    if (!pct || Number(pct) <= 0) {
-      enqueueSnackbar("Enter a discount percentage greater than 0", { variant: "warning" });
+    if (!(Number(pct) > 0 && Number(pct) <= 100)) {
+      enqueueSnackbar("Discount must be more than 0 and not more than 100", { variant: "warning" });
       return;
     }
     try {
       await createRule({
         name,
+        audience,
         discount_percent: pct,
         min_purchase_count: Number(minCount) || 0,
         min_total_spend: minSpend || "0",
         is_active: true,
-        mechanic: mechanicScope === "specific" && mechanicId ? mechanicId : null,
+        mechanic: oneMechanic ? mechanicId : null,
       }).unwrap();
-      enqueueSnackbar("Discount rule saved — applies on Record sale", { variant: "success" });
+      enqueueSnackbar("Offer saved. It applies by itself in Record sale.", { variant: "success" });
       refetch();
       resetForm();
     } catch {
-      enqueueSnackbar("Could not create rule", { variant: "error" });
+      enqueueSnackbar("Could not save the offer. Check the numbers.", { variant: "error" });
     }
   };
 
   return (
     <div className="space-y-4">
       <Card className="p-4 text-sm space-y-2 bg-[var(--color-forest)]/5 border-[var(--color-forest)]/20">
-        <p className="font-semibold">How discounts work</p>
+        <p className="font-semibold">How offers work</p>
         <ol className="list-decimal pl-5 space-y-1 text-muted text-xs">
-          <li>Create a rule below (for one mechanic or all mechanics).</li>
-          <li>When you <strong>Record sale</strong>, the mechanic must meet min visits &amp; spend (unless set to 0).</li>
-          <li>The discount % is applied to each line and reduces the sale total automatically.</li>
+          <li>Make an offer below for mechanics, walk-in customers, or both.</li>
+          <li>The app counts each buyer&apos;s <strong>paid</strong> purchases at your shop. Unpaid sales do not count.</li>
+          <li>In <strong>Record sale</strong>, a buyer who has earned an offer gets the best one by itself.</li>
+          <li>A walk-in customer is recognised by phone number. Without it, no offer is given.</li>
         </ol>
       </Card>
 
       <PageSection
-        title="Active discount rules"
-        description="Best matching rule is applied when you record a sale to a mechanic."
+        title="Your offers"
+        description="The best offer a buyer has earned is used when you record a sale."
       >
         {rules.length === 0 ? (
           <EmptyState
-            title="No discount rules yet"
-            description="Create a rule below to offer loyalty pricing to mechanics at your shop."
+            title="No offers yet"
+            description="Make one below. Example: 5% off after 3 purchases."
           />
         ) : (
           <ul className="space-y-2">
@@ -1804,15 +1800,22 @@ function DiscountsTab() {
                     {r.mechanic_name ? (
                       <span>For <strong>{r.mechanic_name}</strong></span>
                     ) : (
-                      <span>For <strong>all mechanics</strong></span>
+                      <span>
+                        For{" "}
+                        <strong>
+                          {r.audience === "customer"
+                            ? "walk-in customers"
+                            : r.audience === "all"
+                              ? "mechanics and walk-in customers"
+                              : "all mechanics"}
+                        </strong>
+                      </span>
                     )}
                   </p>
                   <p className="text-muted text-xs mt-0.5">
-                    Qualifies after {r.min_purchase_count} visit{r.min_purchase_count === 1 ? "" : "s"} and ₹
-                    {r.min_total_spend} total spend at your shop
                     {Number(r.min_purchase_count) === 0 && Number(r.min_total_spend) === 0
-                      ? " (instant — no history required)"
-                      : ""}
+                      ? "From the first purchase"
+                      : `After ${r.min_purchase_count} paid purchase${r.min_purchase_count === 1 ? "" : "s"}${Number(r.min_total_spend) > 0 ? ` and ${rupees(r.min_total_spend)} spent` : ""}`}
                   </p>
                 </div>
                 <Button
@@ -1822,7 +1825,7 @@ function DiscountsTab() {
                   onClick={async () => {
                     await deleteRule(r.id);
                     refetch();
-                    enqueueSnackbar("Rule removed", { variant: "info" });
+                    enqueueSnackbar("Offer removed", { variant: "info" });
                   }}
                 >
                   Remove
@@ -1834,42 +1837,43 @@ function DiscountsTab() {
       </PageSection>
 
       <Card className="p-4 space-y-4">
-        <h3 className="font-semibold">New discount rule</h3>
+        <h3 className="font-semibold">New offer</h3>
 
-        <Field label="Rule name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Field label="Offer name" value={name} onChange={(e) => setName(e.target.value)} />
 
-        <div className="space-y-2">
-          <span className="text-sm font-medium">Apply to</span>
+        <div className="space-y-2" role="group" aria-label="Who gets it">
+          <span className="text-sm font-medium">Who gets it?</span>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
+            <Choice chosen={audience === "mechanic"} onClick={() => setAudience("mechanic")}>
+              Mechanics
+            </Choice>
+            <Choice chosen={audience === "customer"} onClick={() => setAudience("customer")}>
+              Walk-in customers
+            </Choice>
+            <Choice chosen={audience === "all"} onClick={() => setAudience("all")}>
+              Both
+            </Choice>
+          </div>
+        </div>
+
+        {audience === "mechanic" && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Which mechanics">
+            <Choice
+              chosen={mechanicScope === "all"}
               onClick={() => {
                 setMechanicScope("all");
                 setMechanicId(null);
               }}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
-                mechanicScope === "all"
-                  ? "bg-[var(--color-forest)] text-white border-[var(--color-forest)]"
-                  : "border-[var(--color-border)]"
-              }`}
             >
               All mechanics
-            </button>
-            <button
-              type="button"
-              onClick={() => setMechanicScope("specific")}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
-                mechanicScope === "specific"
-                  ? "bg-[var(--color-forest)] text-white border-[var(--color-forest)]"
-                  : "border-[var(--color-border)]"
-              }`}
-            >
+            </Choice>
+            <Choice chosen={mechanicScope === "specific"} onClick={() => setMechanicScope("specific")}>
               One mechanic
-            </button>
+            </Choice>
           </div>
-        </div>
+        )}
 
-        {mechanicScope === "specific" && (
+        {audience === "mechanic" && mechanicScope === "specific" && (
           <div className="space-y-3 rounded-lg border border-[var(--color-border)] p-3 bg-[var(--color-surface-muted)]/40">
             <div className="space-y-2">
               <span className="text-sm font-medium">Select mechanic</span>
@@ -1948,14 +1952,14 @@ function DiscountsTab() {
 
         <div className="grid sm:grid-cols-2 gap-3">
           <Field
-            label="Min purchases (visits)"
-            hint="Past sales at your shop. Use 0 for instant discount."
+            label="After how many paid purchases"
+            hint="Use 0 to give it from the first purchase."
             value={minCount}
             onChange={(e) => setMinCount(e.target.value)}
           />
           <Field
-            label="Min total spend ₹"
-            hint="Total past spend at your shop. Use 0 for instant."
+            label="And after how much spent (₹)"
+            hint="Money already paid at your shop. Use 0 for no limit."
             value={minSpend}
             onChange={(e) => setMinSpend(e.target.value)}
           />
@@ -1969,21 +1973,20 @@ function DiscountsTab() {
             onClick={() => {
               setMinCount("0");
               setMinSpend("0");
-              enqueueSnackbar("Instant discount — applies on first sale", { variant: "info" });
-            }}
+                          }}
           >
-            Use instant discount (0 visits, ₹0)
+            Give it from the first purchase
           </Button>
         </div>
 
         {isInstantDiscount && (
           <p className="text-xs text-[var(--color-forest)] font-medium">
-            This rule applies immediately on the next Record sale (no purchase history required).
+            Every buyer in this group gets it from the first purchase.
           </p>
         )}
 
         <Button type="button" disabled={saving} onClick={saveRule}>
-          {saving ? "Saving…" : "Save rule"}
+          {saving ? "Saving…" : "Save offer"}
         </Button>
       </Card>
     </div>
@@ -1998,7 +2001,7 @@ type SaleCartLine = {
   quantity: number;
 };
 
-function SalesTab() {
+function SalesTab({ onOpenHistory }: { onOpenHistory: () => void }) {
   const { data: sales = [], refetch: refetchSales } = useShopSalesQuery();
   const [createSale, { isLoading: recording }] = useCreateShopSaleMutation();
   const [updateSalePayment, { isLoading: savingPayment }] = useUpdateShopSalePaymentMutation();
@@ -2037,7 +2040,9 @@ function SalesTab() {
   const { enqueueSnackbar } = useSnackbar();
 
   const selectedStock = stock.find((s) => String(s.product.id) === productId);
-  const discountPct = isMechanicSale && mechStats ? Number(mechStats.discount_percent) || 0 : 0;
+  const phone = mobileNumber(customerPhone);
+  const { currentData: customer } = useShopCustomerLookupQuery(phone, { skip: isMechanicSale || !phone });
+  const discountPct = Number((isMechanicSale ? mechStats : customer)?.discount_percent) || 0;
 
   const cartSubtotal = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const cartDiscount = cartSubtotal * (discountPct / 100);
@@ -2108,6 +2113,10 @@ function SalesTab() {
       enqueueSnackbar("Select a mechanic first", { variant: "warning" });
       return;
     }
+    if (!isMechanicSale && customerPhone.trim() && !phone) {
+      enqueueSnackbar("Enter a 10-digit mobile number, or leave it empty", { variant: "warning" });
+      return;
+    }
     if (cart.length === 0) {
       enqueueSnackbar("Add at least one product to the sale", { variant: "warning" });
       return;
@@ -2132,7 +2141,7 @@ function SalesTab() {
         ...(!isMechanicSale
           ? {
               customer_name: customerName.trim(),
-              customer_phone: customerPhone.trim(),
+              customer_phone: phone,
               notes: saleNotes.trim(),
             }
           : {}),
@@ -2358,37 +2367,66 @@ function SalesTab() {
                 )}
                 {mechStats && (
                   <p className="text-xs text-muted">
-                    History: {mechStats.purchase_count} visits · ₹{mechStats.total_spend} spent · current discount{" "}
-                    {mechStats.discount_percent}%
+                    {mechStats.purchase_count} paid purchase{mechStats.purchase_count === 1 ? "" : "s"},{" "}
+                    {rupees(mechStats.total_spend)} spent
+                    {Number(mechStats.unpaid) > 0 ? `, ${rupees(mechStats.unpaid)} not paid yet` : ""}.{" "}
+                    {discountPct > 0 ? `Offer today: ${discountPct}% off.` : "No offer earned yet."}
                   </p>
                 )}
               </>
             ) : (
               <>
-                <p className="text-sm font-semibold">Step 1 — Walk-in customer (optional details)</p>
+                <p className="text-sm font-semibold">Step 1: Walk-in customer</p>
                 <p className="text-xs text-muted">
-                  Bike owner buying at the counter. Name and phone are optional — you can add products right away.
-                  No mechanic loyalty discount applies.
+                  Type the phone number first. The app finds a returning customer and gives the offer. You can leave it
+                  empty, but then there is no offer.
                 </p>
                 <div className="grid sm:grid-cols-2 gap-3">
+                  <Field
+                    label="Phone (optional, needed for offers)"
+                    type="tel"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="98765 01234"
+                    autoComplete="off"
+                  />
                   <Field
                     label="Customer name (optional)"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g. Ravi"
-                  />
-                  <Field
-                    label="Phone (optional)"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder="e.g. 9876501234"
+                    placeholder={customer?.name || "Ravi"}
+                    autoComplete="off"
                   />
                 </div>
+                {customer && (
+                  <div
+                    className="rounded-lg border border-[var(--color-leaf)] bg-[var(--color-surface)] p-3 text-sm"
+                    role="status"
+                  >
+                    {customer.returning ? (
+                      <>
+                        <p className="m-0 text-base font-bold">
+                          {customer.name ? `${customer.name} is back` : "Returning customer"}
+                        </p>
+                        <p className="m-0 mt-1">
+                          {customer.purchase_count} paid purchase{customer.purchase_count === 1 ? "" : "s"},{" "}
+                          {rupees(customer.total_spend)} spent
+                          {Number(customer.unpaid) > 0 ? `, ${rupees(customer.unpaid)} not paid yet` : ""}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="m-0 font-semibold">New customer. This number will be saved with the sale.</p>
+                    )}
+                    <p className="m-0 mt-1 font-semibold text-[var(--color-leaf)]">
+                      {discountPct > 0 ? `Offer today: ${discountPct}% off` : "No offer earned yet"}
+                    </p>
+                  </div>
+                )}
                 <Field
                   label="Notes (optional)"
                   value={saleNotes}
                   onChange={(e) => setSaleNotes(e.target.value)}
-                  placeholder="e.g. Cash, UPI"
+                  placeholder="Wants the bill by evening"
                 />
               </>
             )}
@@ -2433,7 +2471,8 @@ function SalesTab() {
                 value={qty}
                 disabled={!step1Done}
                 onChange={(e) => setQty(e.target.value)}
-                className="w-28"
+                className="ui-field w-28"
+                inputMode="numeric"
               />
               <Button
                 type="button"
@@ -2516,7 +2555,7 @@ function SalesTab() {
                 </div>
                 {discountPct > 0 && (
                   <div className="flex justify-between text-[var(--color-forest)]">
-                    <span>Discount ({discountPct}%)</span>
+                    <span>Offer ({discountPct}% off)</span>
                     <span>−₹{cartDiscount.toFixed(2)}</span>
                   </div>
                 )}
@@ -2565,7 +2604,6 @@ function SalesTab() {
                     <PaymentMethodPicker
                       value={paymentMethod}
                       onChange={setPaymentMethod}
-                      includeAccount={false}
                     />
                   </div>
                 ) : (
@@ -2590,7 +2628,16 @@ function SalesTab() {
           )}
         </Card>
       </PageSection>
-      <PageSection title="Recent sales">
+      <PageSection
+        title="Recent sales"
+        actions={
+          sales.length > 0 ? (
+            <Button type="button" variant="ghost" className="text-xs" onClick={onOpenHistory}>
+              See all sales
+            </Button>
+          ) : null
+        }
+      >
         <ul className="space-y-2 text-sm">
           {sales.length === 0 ? (
             <p className="text-muted text-sm">No sales recorded yet.</p>
@@ -2678,7 +2725,6 @@ function SalesTab() {
             <PaymentMethodPicker
               value={payModalMethod}
               onChange={setPayModalMethod}
-              includeAccount={false}
             />
             <div className="flex flex-wrap gap-2 justify-end">
               <Button type="button" variant="ghost" onClick={() => setPayModalSale(null)}>

@@ -10,6 +10,7 @@ from apps.core.permissions import IsAdminRole, IsApprovedShopOwner, IsShopOwner
 from apps.mechanics.models import MechanicProfile
 
 from .discount_service import mechanic_shop_stats, resolve_discount_percent
+from .inventory_stock_sync import add_missing_stock, pull_stock_to_item
 from .models import (
     PartProduct,
     PartShop,
@@ -117,10 +118,8 @@ class ShopStockListCreateView(APIView):
     permission_classes = [IsApprovedShopOwner]
 
     def get(self, request):
-        from .inventory_stock_sync import sync_shop_inventory_to_catalog_stock
-
         shop = _shop(request.user)
-        sync_shop_inventory_to_catalog_stock(shop, request.user)
+        add_missing_stock(shop, request.user)
         qs = ShopStock.active.filter(shop=shop).select_related("product", "product__category")
         return Response(ShopStockWriteSerializer(qs, many=True).data)
 
@@ -152,12 +151,12 @@ class ShopStockDetailView(APIView):
             stock = ShopStock.active.get(pk=stock_id, shop=shop)
         except ShopStock.DoesNotExist:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
-        if "price" in request.data:
-            stock.price = Decimal(str(request.data["price"]))
-        if "quantity" in request.data:
-            stock.quantity = int(request.data["quantity"])
-        stock.updated_by = request.user
-        stock.save()
+        changes = {k: request.data[k] for k in ("price", "quantity") if k in request.data}
+        ser = ShopStockWriteSerializer(stock, data=changes, partial=True)
+        ser.is_valid(raise_exception=True)
+        with transaction.atomic():
+            stock = ser.save(updated_by=request.user)
+            pull_stock_to_item(stock)
         return Response(ShopStockWriteSerializer(stock).data)
 
 
@@ -191,6 +190,7 @@ class ShopDiscountRuleListCreateView(APIView):
         vd = ser.validated_data
         rule = ShopDiscountRule.objects.create(
             shop=shop,
+            audience=vd.get("audience", ShopDiscountRule.Audience.MECHANIC),
             mechanic=vd.get("mechanic"),
             name=vd.get("name", ""),
             min_purchase_count=vd.get("min_purchase_count", 0),
@@ -256,7 +256,14 @@ class ShopMechanicStatsView(APIView):
             return Response({"detail": "Mechanic not found"}, status=status.HTTP_404_NOT_FOUND)
         stats = mechanic_shop_stats(shop.id, mechanic_id)
         discount = resolve_discount_percent(shop.id, mechanic_id)
-        return Response({**stats, "purchase_count": stats["purchase_count"], "total_spend": str(stats["total_spend"]), "discount_percent": str(discount)})
+        return Response(
+            {
+                **stats,
+                "total_spend": f"{stats['total_spend']:.2f}",
+                "unpaid": f"{stats['unpaid']:.2f}",
+                "discount_percent": str(discount),
+            }
+        )
 
 
 class ShopSaleListCreateView(APIView):
@@ -285,22 +292,29 @@ class ShopSaleListCreateView(APIView):
             except MechanicProfile.DoesNotExist:
                 return Response({"detail": "Mechanic not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        discount_pct = (
-            resolve_discount_percent(shop.id, mechanic.id)
-            if sale_type == ShopSale.SaleType.MECHANIC and mechanic
-            else Decimal("0")
-        )
+        phone = ser.validated_data.get("customer_phone", "") if not mechanic else ""
+        customer_name = ser.validated_data.get("customer_name", "").strip()
+        if phone and not customer_name:
+            from .shop_history_views import last_customer_name
+
+            customer_name = last_customer_name(shop.id, phone)
+        discount_pct = resolve_discount_percent(shop.id, mechanic.id if mechanic else None, phone)
         subtotal = Decimal("0")
         discount_total = Decimal("0")
         line_objs = []
+        wanted: dict[int, int] = {}
 
         for line in ser.validated_data["lines"]:
             try:
-                stock = ShopStock.active.get(shop=shop, product_id=line["product_id"])
+                stock = ShopStock.active.select_for_update(of=("self",)).select_related("product").get(
+                    shop=shop, product_id=line["product_id"]
+                )
             except ShopStock.DoesNotExist:
                 return Response({"detail": f"Product {line['product_id']} not in your stock"}, status=status.HTTP_400_BAD_REQUEST)
             qty = line["quantity"]
-            if stock.quantity < qty:
+            # The same product can come on two lines, so check them together.
+            wanted[stock.product_id] = wanted.get(stock.product_id, 0) + qty
+            if stock.quantity < wanted[stock.product_id]:
                 return Response({"detail": f"Insufficient stock for {stock.product.name}"}, status=status.HTTP_400_BAD_REQUEST)
             unit = line.get("unit_price") or stock.price
             unit = Decimal(str(unit))
@@ -322,8 +336,8 @@ class ShopSaleListCreateView(APIView):
             shop=shop,
             sale_type=sale_type,
             mechanic=mechanic,
-            customer_name=ser.validated_data.get("customer_name", ""),
-            customer_phone=ser.validated_data.get("customer_phone", ""),
+            customer_name="" if mechanic else customer_name,
+            customer_phone=phone,
             recorded_by=request.user,
             subtotal=subtotal,
             discount_amount=discount_total,
@@ -343,8 +357,11 @@ class ShopSaleListCreateView(APIView):
                 line_total=line_total,
                 created_by=request.user,
             )
-            stock.quantity -= qty
-            stock.save(update_fields=["quantity", "updated_at"])
+        for stock in ShopStock.active.filter(shop=shop, product_id__in=wanted):
+            stock.quantity -= wanted[stock.product_id]
+            stock.updated_by = request.user
+            stock.save(update_fields=["quantity", "updated_at", "updated_by"])
+            pull_stock_to_item(stock)
 
         sale = ShopSale.active.prefetch_related("lines", "lines__product").get(pk=sale.pk)
         return Response(ShopSaleSerializer(sale).data, status=status.HTTP_201_CREATED)
@@ -388,6 +405,7 @@ class ShopSaleDetailView(APIView):
                 stock.quantity += line.quantity
                 stock.updated_by = request.user
                 stock.save(update_fields=["quantity", "updated_at", "updated_by"])
+                pull_stock_to_item(stock)
         sale.payment_status = ShopSale.PaymentStatus.CANCELLED
         sale.updated_by = request.user
         sale.save(update_fields=["payment_status", "updated_by", "updated_at"])

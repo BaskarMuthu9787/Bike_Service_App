@@ -608,10 +608,14 @@ export interface ShopInventoryPreviewRow {
   sku: string;
   name: string;
   price: string;
-  quantity: number;
+  /** Text while the owner is correcting it on the review screen. */
+  quantity: number | string;
   unit: string;
   extra_attributes?: Record<string, unknown>;
   confidence?: number;
+  /** Line number in the uploaded file. */
+  row_number?: number;
+  error?: string;
 }
 
 export interface ShopInventoryImportResult {
@@ -646,9 +650,12 @@ export interface ShopStockRow {
   };
 }
 
+export type ShopOfferAudience = "mechanic" | "customer" | "all";
+
 export interface ShopDiscountRule {
   id: number;
   name: string;
+  audience: ShopOfferAudience;
   mechanic: number | null;
   mechanic_name: string | null;
   min_purchase_count: number;
@@ -689,6 +696,56 @@ export interface ShopSale {
   payment_method: ShopPaymentMethod | "";
   created_at: string;
   lines?: ShopSaleLine[];
+}
+
+export interface ShopSalesFilter {
+  q?: string;
+  type?: ShopSaleType | "";
+  status?: "paid" | "pending" | "";
+  from?: string;
+  to?: string;
+  mechanic?: number;
+  phone?: string;
+  page?: number;
+}
+
+export interface ShopSalesHistory {
+  count: number;
+  page: number;
+  pages: number;
+  paid_total: string;
+  unpaid_total: string;
+  discount_total: string;
+  results: ShopSale[];
+}
+
+export interface ShopSalesSummary {
+  sales_count: number;
+  sales_this_week: number;
+  revenue: string;
+  unpaid: string;
+}
+
+export interface ShopBuyer {
+  type: ShopSaleType;
+  mechanic: number | null;
+  name: string;
+  phone: string;
+  purchases: number;
+  spent: string;
+  unpaid: string;
+  last_purchase: string;
+}
+
+export interface ShopCustomer {
+  phone: string;
+  returning: boolean;
+  name: string;
+  purchase_count: number;
+  total_spend: string;
+  unpaid: string;
+  last_purchase: string | null;
+  discount_percent: string;
 }
 
 export interface MechanicLookup {

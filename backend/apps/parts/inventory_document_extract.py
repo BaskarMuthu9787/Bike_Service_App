@@ -11,6 +11,7 @@ from .inventory_import import (
     _map_headers,
     _parse_decimal,
     _parse_int,
+    _wrong_row,
 )
 
 MAX_EXTRACT_ROWS = 500
@@ -130,10 +131,13 @@ def _parse_table_matrix(table: list[list], confidence: float) -> list[dict[str, 
             continue
         try:
             item = _extract_row(raw, header_map, row_number=i)
-            item["confidence"] = confidence
-            out.append(item)
-        except ValueError:
-            continue
+        except ValueError as exc:
+            # Shown in red on the review screen, unless it is only a line of text in the table.
+            item = _wrong_row(raw, header_map, i, str(exc))
+            if not item["sku"] or not item["name"]:
+                continue
+        item["confidence"] = confidence
+        out.append(item)
     return out
 
 

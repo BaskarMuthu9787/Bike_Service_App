@@ -1,7 +1,10 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.mechanics.models import MechanicProfile
 
+from .discount_service import clean_phone, is_mobile
 from .models import (
     PartProduct,
     PartShop,
@@ -52,6 +55,7 @@ class ShopStockWriteSerializer(serializers.ModelSerializer):
         model = ShopStock
         fields = ("id", "product_id", "product", "sku", "price", "quantity", "updated_at")
         read_only_fields = ("id", "updated_at", "product", "sku")
+        extra_kwargs = {"price": {"min_value": Decimal("0")}}
 
     def get_sku(self, obj) -> str:
         tags = obj.product.search_tags or ""
@@ -75,6 +79,7 @@ class ShopDiscountRuleSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "name",
+            "audience",
             "mechanic",
             "mechanic_name",
             "min_purchase_count",
@@ -82,6 +87,17 @@ class ShopDiscountRuleSerializer(serializers.ModelSerializer):
             "discount_percent",
             "is_active",
         )
+        extra_kwargs = {
+            "discount_percent": {"min_value": Decimal("0.01"), "max_value": Decimal("100")},
+            "min_total_spend": {"min_value": Decimal("0")},
+        }
+
+    def validate(self, attrs):
+        audience = attrs.get("audience", getattr(self.instance, "audience", ShopDiscountRule.Audience.MECHANIC))
+        mechanic = attrs.get("mechanic", getattr(self.instance, "mechanic", None))
+        if mechanic and audience != ShopDiscountRule.Audience.MECHANIC:
+            raise serializers.ValidationError({"mechanic": "A rule for one mechanic must be for mechanics only."})
+        return attrs
 
     def get_mechanic_name(self, obj):
         if not obj.mechanic_id:
@@ -92,7 +108,9 @@ class ShopDiscountRuleSerializer(serializers.ModelSerializer):
 class ShopSaleLineWriteSerializer(serializers.Serializer):
     product_id = serializers.IntegerField()
     quantity = serializers.IntegerField(min_value=1)
-    unit_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    unit_price = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, min_value=Decimal("0")
+    )
 
 
 class ShopSaleCreateSerializer(serializers.Serializer):
@@ -111,6 +129,12 @@ class ShopSaleCreateSerializer(serializers.Serializer):
         allow_blank=True,
     )
     lines = ShopSaleLineWriteSerializer(many=True)
+
+    def validate_customer_phone(self, value):
+        phone = clean_phone(value)
+        if value.strip() and not is_mobile(phone):
+            raise serializers.ValidationError("Enter a 10-digit mobile number, or leave it empty.")
+        return phone
 
     def validate(self, attrs):
         sale_type = attrs.get("sale_type", "mechanic")

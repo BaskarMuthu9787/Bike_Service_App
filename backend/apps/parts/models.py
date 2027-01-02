@@ -117,7 +117,12 @@ class ShopOwnerProfile(TimeStampedModel):
 
 
 class ShopDiscountRule(TimeStampedModel):
-    """B2B discount for mechanics at a shop (history thresholds or fixed per mechanic)."""
+    """Offer for returning buyers at a shop: mechanics, walk-in customers, or both."""
+
+    class Audience(models.TextChoices):
+        MECHANIC = "mechanic", "Mechanics"
+        CUSTOMER = "customer", "Walk-in customers"
+        ALL = "all", "Mechanics and customers"
 
     shop = models.ForeignKey(PartShop, on_delete=models.CASCADE, related_name="discount_rules")
     mechanic = models.ForeignKey(
@@ -128,6 +133,7 @@ class ShopDiscountRule(TimeStampedModel):
         related_name="shop_discount_rules",
         help_text="Empty = applies to all mechanics who meet thresholds",
     )
+    audience = models.CharField(max_length=20, choices=Audience.choices, default=Audience.MECHANIC)
     name = models.CharField(max_length=80, blank=True)
     min_purchase_count = models.PositiveIntegerField(default=0)
     min_total_spend = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -206,6 +212,7 @@ class ShopSale(TimeStampedModel):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [models.Index(fields=["shop", "customer_phone"], name="parts_sale_shop_phone_idx")]
 
     def __str__(self):
         return f"Sale {self.id} @ {self.shop.name}"
@@ -233,6 +240,14 @@ class ShopInventoryItem(TimeStampedModel):
     quantity = models.PositiveIntegerField(default=0, help_text="Stock on hand")
     unit = models.CharField(max_length=40, help_text="Stock keeping unit e.g. piece, pair, 1L")
     extra_attributes = models.JSONField(default=dict, blank=True)
+    product = models.ForeignKey(
+        PartProduct,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="inventory_items",
+        help_text="This shop's own product. Its ShopStock row holds the same price and quantity.",
+    )
 
     objects = models.Manager()
     active = ActiveManager()

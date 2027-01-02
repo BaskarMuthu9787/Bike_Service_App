@@ -17,7 +17,12 @@ import type {
   ShopOwnerProfile,
   ShopStockRow,
   ShopDiscountRule,
+  ShopBuyer,
+  ShopCustomer,
   ShopSale,
+  ShopSalesFilter,
+  ShopSalesHistory,
+  ShopSalesSummary,
   MechanicLookup,
   ShopInventoryItem,
   ShopInventoryImportResult,
@@ -788,7 +793,7 @@ export const api = createApi({
       { id: number; price?: string; quantity?: number }
     >({
       query: ({ id, ...body }) => ({ url: `/parts/shop/stock/${id}/`, method: "PATCH", body }),
-      invalidatesTags: ["Shop"],
+      invalidatesTags: ["Shop", "ShopInventory"],
     }),
     shopProducts: builder.query<
       { id: number; name: string; brand: string; unit: string; category: PartCategory }[],
@@ -812,9 +817,29 @@ export const api = createApi({
       query: () => "/parts/shop/sales/",
       providesTags: ["Shop"],
     }),
+    shopSalesHistory: builder.query<ShopSalesHistory, ShopSalesFilter>({
+      query: (filter) => ({
+        url: "/parts/shop/sales/history/",
+        params: Object.fromEntries(Object.entries(filter).filter(([, value]) => value)),
+      }),
+      providesTags: ["Shop"],
+    }),
+    shopSalesSummary: builder.query<ShopSalesSummary, void>({
+      query: () => "/parts/shop/sales/summary/",
+      providesTags: ["Shop"],
+    }),
+    shopBuyers: builder.query<ShopBuyer[], void>({
+      query: () => "/parts/shop/buyers/",
+      providesTags: ["Shop"],
+    }),
+    shopCustomerLookup: builder.query<ShopCustomer, string>({
+      query: (phone) => ({ url: "/parts/shop/customers/lookup/", params: { phone } }),
+      providesTags: ["Shop"],
+    }),
     createShopSale: builder.mutation({
       query: (body) => ({ url: "/parts/shop/sales/", method: "POST", body }),
-      invalidatesTags: ["Shop"],
+      // A sale also changes the quantity in the SKU catalog.
+      invalidatesTags: ["Shop", "ShopInventory"],
     }),
     updateShopSalePayment: builder.mutation<
       ShopSale,
@@ -829,16 +854,17 @@ export const api = createApi({
     }),
     voidShopSale: builder.mutation<void, number>({
       query: (saleId) => ({ url: `/parts/shop/sales/${saleId}/`, method: "DELETE" }),
-      invalidatesTags: ["Shop"],
+      invalidatesTags: ["Shop", "ShopInventory"],
     }),
     shopMechanicLookup: builder.query<MechanicLookup[], string>({
       query: (q) => `/parts/shop/mechanics/?q=${encodeURIComponent(q)}`,
     }),
     shopMechanicStats: builder.query<
-      { purchase_count: number; total_spend: string; discount_percent: string },
+      { purchase_count: number; total_spend: string; unpaid: string; discount_percent: string },
       number
     >({
       query: (id) => `/parts/shop/mechanics/${id}/stats/`,
+      providesTags: ["Shop"],
     }),
     shopInventory: builder.query<ShopInventoryItem[], void>({
       query: () => "/parts/shop/inventory/",
@@ -862,12 +888,12 @@ export const api = createApi({
     }),
     submitShopInventoryImport: builder.mutation<
       ShopInventoryImportResult,
-      { importId: number; rows?: ShopInventoryPreviewRow[] }
+      { importId: number; rows?: ShopInventoryPreviewRow[]; mode?: "replace" | "add" }
     >({
-      query: ({ importId, rows }) => ({
+      query: ({ importId, rows, mode }) => ({
         url: `/parts/shop/inventory/import/${importId}/submit/`,
         method: "POST",
-        body: rows ? { rows } : {},
+        body: { ...(rows ? { rows } : {}), mode },
       }),
       invalidatesTags: ["ShopInventory", "Shop"],
     }),
@@ -1048,6 +1074,10 @@ export const {
   useCreateShopDiscountMutation,
   useDeleteShopDiscountMutation,
   useShopSalesQuery,
+  useShopSalesHistoryQuery,
+  useShopSalesSummaryQuery,
+  useShopBuyersQuery,
+  useShopCustomerLookupQuery,
   useCreateShopSaleMutation,
   useUpdateShopSalePaymentMutation,
   useVoidShopSaleMutation,
