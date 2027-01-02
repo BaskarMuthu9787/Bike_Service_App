@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.urls import reverse
 from rest_framework import serializers
 
 from .models import ShopInventoryImport, ShopInventoryItem
@@ -67,10 +68,8 @@ class ShopInventoryImportSerializer(serializers.ModelSerializer):
     def get_source_file_url(self, obj):
         if not obj.source_file:
             return None
-        try:
-            return obj.source_file.url
-        except Exception:
-            return None
+        # Not the file's own address: this one checks who is asking.
+        return reverse("shop-inventory-import-file", args=[obj.pk])
 
 
 class ShopInventoryImportSubmitSerializer(serializers.Serializer):

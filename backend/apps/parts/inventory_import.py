@@ -11,20 +11,31 @@ from django.db import transaction
 from .inventory_stock_sync import push_item_to_stock
 from .models import PartShop, ShopInventoryImport, ShopInventoryItem
 
+# The first name that is in the file wins.
 MANDATORY_ALIASES = {
-    "sku": ("sku", "item_sku", "product_sku", "code", "part_code", "item_code"),
-    "name": ("name", "product_name", "item_name", "description", "part_name", "title"),
-    "price": ("price", "unit_price", "selling_price", "mrp", "rate"),
-    "quantity": ("quantity", "stock", "qty", "stock_qty", "stock_quantity", "on_hand"),
-    "unit": (
-        "unit",
-        "uom",
-        "stock_keeping_unit",
-        "sku_unit",
-        "measure",
-        "pack_size",
+    "sku": (
+        "sku", "item_sku", "product_sku", "sku_code", "code", "part_code", "item_code", "product_code",
+        "part_no", "part_number", "item_no", "item_number", "article_no",
     ),
+    "name": (
+        "name", "product_name", "item_name", "part_name", "particulars", "name_of_item",
+        "description", "item_description", "product", "item", "title",
+    ),
+    "price": (
+        "price", "unit_price", "selling_price", "sale_price", "sales_price", "price_rs", "price_inr",
+        "mrp", "rate", "rate_rs",
+    ),
+    "quantity": (
+        "quantity", "stock", "qty", "stock_qty", "stock_quantity", "on_hand", "closing_stock", "closing_qty",
+        "closing_quantity", "current_stock", "available_stock", "available_qty", "in_stock", "qty_in_hand",
+    ),
+    "unit": ("unit", "units", "uom", "stock_keeping_unit", "sku_unit", "measure", "pack_size"),
 }
+
+# In place of a column: make the code from the name, or use one unit for every row.
+MAKE_SKU = "__from_name__"
+SAME_UNIT = "__same_unit__"
+HEADING_SEARCH_ROWS = 15
 
 
 def _normalize_header(value: str) -> str:
@@ -80,53 +91,135 @@ def _wrong_row(raw: dict, header_map: dict[str, str], row_number: int, error: st
     return {**row, "extra_attributes": {}, "row_number": row_number, "error": error}
 
 
-def rows_from_csv_bytes(data: bytes) -> list[dict[str, Any]]:
-    text = data.decode("utf-8-sig", errors="replace")
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise ValueError("CSV has no header row")
-    header_map = _map_headers(list(reader.fieldnames))
-    missing = [k for k in MANDATORY_ALIASES if k not in header_map]
-    if missing:
-        raise ValueError(f"Missing required columns: {', '.join(missing)}")
+class ColumnsNeeded(Exception):
+    """The file opened, but the owner must say which column is which."""
 
-    rows: list[dict[str, Any]] = []
-    for i, raw in enumerate(reader, start=2):
-        if not any(str(v).strip() for v in raw.values() if v is not None):
-            continue
-        try:
-            rows.append({**_extract_row(raw, header_map, row_number=i), "row_number": i})
-        except ValueError as exc:
-            rows.append(_wrong_row(raw, header_map, i, str(exc)))
-    return rows
+    def __init__(self, sheet: "Sheet", columns: dict[str, str]):
+        super().__init__("Choose the columns")
+        self.sheet = sheet
+        self.columns = columns
 
 
-def rows_from_excel_bytes(data: bytes) -> list[dict[str, Any]]:
+class Sheet:
+    """A CSV or Excel file as rows of cells, with the row of column names found."""
+
+    def __init__(self, grid: list[list[Any]], heading: int):
+        self.grid = grid
+        self.heading = heading
+        self.headers: list[str] = []
+        for cell in grid[heading]:
+            name = _text(cell)
+            base, number = name, 2
+            while name and name in self.headers:  # two columns with one name
+                name = f"{base} ({number})"
+                number += 1
+            self.headers.append(name)
+
+    @classmethod
+    def find_heading(cls, grid: list[list[Any]]) -> "Sheet":
+        """Shops often write the shop name or a date above the column names, so look a few rows down."""
+        best, best_score = None, (0, 0)
+        for i, row in enumerate(grid[:HEADING_SEARCH_ROWS]):
+            words = [_text(cell) for cell in row]
+            filled = sum(1 for word in words if word)
+            # With unknown names, take the first row that has the most words and no numbers.
+            plain = filled if not any(re.fullmatch(r"[\d.,]+", word) for word in words) else 0
+            score = (len(_map_headers(words)), plain)
+            if filled >= 2 and score > best_score:
+                best, best_score = i, score
+        if best is None:
+            raise ValueError("No column names found. The file needs a row with names like SKU, Name and Price.")
+        return cls(grid, best)
+
+    def samples(self) -> dict[str, str]:
+        """The first value under each name, to help the owner recognise the column."""
+        out = {}
+        for i, header in enumerate(self.headers):
+            values = (_text(row[i]) for row in self.grid[self.heading + 1 :] if i < len(row))
+            if header:
+                out[header] = next((v for v in values if v), "")[:60]
+        return out
+
+    def known_columns(self, remembered: dict[str, str] | None = None) -> dict[str, str]:
+        """What the owner chose last time comes first, then the usual names."""
+        columns = _map_headers(self.headers)
+        here = {_normalize_header(h): h for h in self.headers if h}
+        for key, name in (remembered or {}).items():
+            if key not in MANDATORY_ALIASES:
+                continue
+            if _normalize_header(name) in here and name not in (MAKE_SKU, SAME_UNIT):
+                columns[key] = here[_normalize_header(name)]
+            elif name in (MAKE_SKU, SAME_UNIT) and key not in columns:
+                columns[key] = name
+        return columns
+
+    def rows(self, columns: dict[str, str], unit: str = "piece") -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for number, cells in enumerate(self.grid[self.heading + 1 :], start=self.heading + 2):
+            raw = {h: cells[i] if i < len(cells) else None for i, h in enumerate(self.headers) if h}
+            if not any(_text(value) for value in raw.values()):
+                continue
+            if columns["sku"] == MAKE_SKU:
+                raw[MAKE_SKU] = _sku_from_name(_text(raw.get(columns["name"])))
+            if columns["unit"] == SAME_UNIT:
+                raw[SAME_UNIT] = unit
+            try:
+                out.append({**_extract_row(raw, columns, row_number=number), "row_number": number})
+            except ValueError as exc:
+                out.append(_wrong_row(raw, columns, number, str(exc)))
+        return out
+
+
+def _sku_from_name(name: str) -> str:
+    """The same name always gives the same code, so the next upload finds the same item."""
+    return re.sub(r"[\W_]+", "-", name.upper()).strip("-")[:80]
+
+
+def _decode(data: bytes) -> str:
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")  # CSV saved by Excel on Windows
+
+
+def _csv_grid(data: bytes) -> list[list[Any]]:
+    text = _decode(data)
+    top = text.splitlines()[:HEADING_SEARCH_ROWS]
+    separator = max(",;\t|", key=lambda mark: max((line.count(mark) for line in top), default=0))
+    return list(csv.reader(io.StringIO(text), delimiter=separator))
+
+
+def _excel_grids(data: bytes) -> list[list[list[Any]]]:
     from openpyxl import load_workbook
 
-    wb = load_workbook(filename=io.BytesIO(data), read_only=True, data_only=True)
-    ws = wb.active
-    iterator = ws.iter_rows(values_only=True)
     try:
-        header_row = next(iterator)
-    except StopIteration:
-        raise ValueError("Excel sheet is empty")
-    fieldnames = [str(c or "").strip() for c in header_row]
-    header_map = _map_headers(fieldnames)
-    missing = [k for k in MANDATORY_ALIASES if k not in header_map]
-    if missing:
-        raise ValueError(f"Missing required columns: {', '.join(missing)}")
+        book = load_workbook(filename=io.BytesIO(data), read_only=True, data_only=True)
+    except Exception as exc:
+        raise ValueError("This Excel file could not be opened. Save it again as .xlsx and try once more.") from exc
+    # The sheet that was open when the file was saved comes first.
+    sheets = sorted(book.worksheets, key=lambda sheet: sheet is not book.active)
+    return [[list(row) for row in sheet.iter_rows(values_only=True)] for sheet in sheets]
 
-    rows: list[dict[str, Any]] = []
-    for i, cells in enumerate(iterator, start=2):
-        raw = {fieldnames[idx]: cells[idx] if idx < len(cells) else None for idx in range(len(fieldnames))}
-        if not any(v is not None and str(v).strip() for v in raw.values()):
-            continue
+
+def open_sheet(filename: str, data: bytes) -> Sheet:
+    lower = (filename or "").lower()
+    if lower.endswith(".csv"):
+        grids = [_csv_grid(data)]
+    elif lower.endswith((".xlsx", ".xlsm")):
+        grids = _excel_grids(data)
+    else:
+        raise ValueError("Supported formats: .csv, .xlsx")
+    found, problem = [], ValueError("This file is empty")
+    for grid in grids:
         try:
-            rows.append({**_extract_row(raw, header_map, row_number=i), "row_number": i})
+            found.append(Sheet.find_heading(grid))
         except ValueError as exc:
-            rows.append(_wrong_row(raw, header_map, i, str(exc)))
-    return rows
+            problem = exc if grid else problem
+    if not found:
+        raise problem
+    return max(found, key=lambda sheet: len(_map_headers(sheet.headers)))
 
 
 def _check_values(sku: str, name: str, price: Any, quantity: Any, unit: str) -> tuple[Decimal, int]:
@@ -211,13 +304,31 @@ def check_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def parse_upload_file(filename: str, data: bytes) -> list[dict[str, Any]]:
-    lower = (filename or "").lower()
-    if lower.endswith(".csv"):
-        return rows_from_csv_bytes(data)
-    if lower.endswith(".xlsx") or lower.endswith(".xlsm"):
-        return rows_from_excel_bytes(data)
-    raise ValueError("Supported formats: .csv, .xlsx")
+def parse_upload_file(
+    filename: str, data: bytes, remembered: dict[str, str] | None = None, unit: str = "piece"
+) -> list[dict[str, Any]]:
+    """Read the rows, or raise ColumnsNeeded when a column is not known yet."""
+    sheet = open_sheet(filename, data)
+    columns = sheet.known_columns(remembered)
+    if len(columns) < len(MANDATORY_ALIASES):
+        raise ColumnsNeeded(sheet, columns)
+    return sheet.rows(columns, unit)
+
+
+def check_columns(sheet: Sheet, chosen: Any) -> dict[str, str]:
+    """The owner's choices, checked against the file."""
+    chosen = chosen if isinstance(chosen, dict) else {}
+    special = {"sku": MAKE_SKU, "unit": SAME_UNIT}
+    columns = {}
+    for key in MANDATORY_ALIASES:
+        name = chosen.get(key)
+        if not isinstance(name, str) or not (name in sheet.headers and name or name == special.get(key)):
+            raise ValueError(f"Choose the column for {'SKU' if key == 'sku' else key}")
+        columns[key] = name
+    real = [name for name in columns.values() if name not in special.values()]
+    if len(set(real)) < len(real):
+        raise ValueError("The same column is chosen twice")
+    return columns
 
 
 def upsert_shop_inventory_item(

@@ -25,6 +25,8 @@ from .inventory_views import (
     PlatformShopInventoryView,
     ShopInventoryDetailView,
     ShopInventoryImportDetailView,
+    ShopInventoryImportColumnsView,
+    ShopInventoryImportFileView,
     ShopInventoryImportHistoryView,
     ShopInventoryImportSubmitView,
     ShopInventoryImportView,
@@ -75,6 +77,16 @@ urlpatterns = [
         "shop/inventory/import/<int:import_id>/submit/",
         ShopInventoryImportSubmitView.as_view(),
         name="shop-inventory-import-submit",
+    ),
+    path(
+        "shop/inventory/import/<int:import_id>/columns/",
+        ShopInventoryImportColumnsView.as_view(),
+        name="shop-inventory-import-columns",
+    ),
+    path(
+        "shop/inventory/import/<int:import_id>/file/",
+        ShopInventoryImportFileView.as_view(),
+        name="shop-inventory-import-file",
     ),
     path("shop/inventory/imports/", ShopInventoryImportHistoryView.as_view(), name="shop-inventory-imports"),
     path(

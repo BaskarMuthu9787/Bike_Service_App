@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
@@ -11,9 +11,12 @@ from apps.core.permissions import IsApprovedShopOwner, IsPlatformMonitor
 from .inventory_document_extract import detect_source_type, is_document_source
 from .inventory_extraction import queue_inventory_extraction
 from .inventory_import import (
+    ColumnsNeeded,
     apply_inventory_import,
-    parse_upload_file,
+    check_columns,
     check_rows,
+    open_sheet,
+    parse_upload_file,
     rows_to_json_storage,
     upsert_shop_inventory_item,
 )
@@ -133,8 +136,23 @@ class ShopInventoryImportView(APIView):
             return Response(ShopInventoryImportSerializer(job).data, status=status.HTTP_201_CREATED)
 
         data = upload.read()
+        remembered = _remembered_columns(shop)
         try:
-            parsed = parse_upload_file(upload.name, data)
+            parsed = parse_upload_file(
+                upload.name, data, remembered.get("columns"), remembered.get("unit") or "piece"
+            )
+        except ColumnsNeeded as need:
+            job = ShopInventoryImport.objects.create(
+                shop=shop,
+                uploaded_by=request.user,
+                source_file=upload,
+                original_filename=upload.name,
+                source_type=source_type,
+                status=ShopInventoryImport.Status.UPLOADED,  # waits for the owner to choose the columns
+                extraction_metadata={"samples": need.sheet.samples(), "guess": need.columns},
+                created_by=request.user,
+            )
+            return Response(ShopInventoryImportSerializer(job).data, status=status.HTTP_201_CREATED)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -153,6 +171,70 @@ class ShopInventoryImportView(APIView):
             created_by=request.user,
         )
         return Response(ShopInventoryImportSerializer(job).data, status=status.HTTP_201_CREATED)
+
+
+def _remembered_columns(shop) -> dict:
+    """The columns this shop's owner chose last time, not counting cancelled files."""
+    for meta in (
+        ShopInventoryImport.active.filter(shop=shop, source_type__in=["csv", "xlsx"])
+        .exclude(status=ShopInventoryImport.Status.CANCELLED)  # a wrong choice is cancelled, so ask again
+        .order_by("-created_at")
+        .values_list("extraction_metadata", flat=True)[:100]
+    ):
+        if isinstance(meta, dict) and meta.get("columns"):
+            return meta
+    return {}
+
+
+class ShopInventoryImportColumnsView(APIView):
+    """The owner says which column is which. The choice is remembered for the next file."""
+
+    permission_classes = [IsApprovedShopOwner]
+
+    def post(self, request, import_id):
+        job = ShopInventoryImport.active.filter(
+            pk=import_id, shop=_shop(request.user), status=ShopInventoryImport.Status.UPLOADED
+        ).first()
+        if not job:
+            return Response({"detail": "This upload is not waiting for columns"}, status=status.HTTP_404_NOT_FOUND)
+        with job.source_file.open("rb") as file:
+            data = file.read()
+        unit = str(request.data.get("unit") or "piece").strip()[:40]
+        try:
+            sheet = open_sheet(job.original_filename, data)
+            columns = check_columns(sheet, request.data.get("columns"))
+            rows = sheet.rows(columns, unit)
+            if not rows:
+                raise ValueError("No data rows found in file")
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        job.extraction_metadata = {"columns": columns, "unit": unit}
+        job.preview_rows = rows_to_json_storage(rows)
+        job.rows_total = len(rows)
+        job.status = ShopInventoryImport.Status.PENDING_REVIEW
+        job.updated_by = request.user
+        job.save()
+        return Response(ShopInventoryImportSerializer(job).data)
+
+
+class ShopInventoryImportFileView(APIView):
+    """The uploaded file itself: only for this shop's owner and the platform admins."""
+
+    def get_permissions(self):
+        return [(IsApprovedShopOwner | IsPlatformMonitor)()]
+
+    def get(self, request, import_id):
+        jobs = ShopInventoryImport.active.filter(pk=import_id)
+        if not IsPlatformMonitor().has_permission(request, self):
+            jobs = jobs.filter(shop=_shop(request.user))
+        job = jobs.first()
+        if not job or not job.source_file:
+            return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            file = job.source_file.open("rb")
+        except FileNotFoundError:
+            return Response({"detail": "This file is no longer on the server"}, status=status.HTTP_404_NOT_FOUND)
+        return FileResponse(file, as_attachment=True, filename=job.original_filename or "stock-file")
 
 
 class ShopInventoryImportDetailView(APIView):
@@ -197,6 +279,7 @@ class ShopInventoryImportDetailView(APIView):
         except ShopInventoryImport.DoesNotExist:
             return Response({"detail": "Not found"}, status=status.HTTP_404_NOT_FOUND)
         if job.status not in (
+            ShopInventoryImport.Status.UPLOADED,
             ShopInventoryImport.Status.PENDING_REVIEW,
             ShopInventoryImport.Status.PROCESSING,
         ):

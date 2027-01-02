@@ -129,6 +129,53 @@ describe("shop portal", () => {
   });
 });
 
+describe("unknown column names", () => {
+  it("closes the review box after Cancel, also while the list is still old", async () => {
+    replies["/shop/inventory/imports/"] = [
+      {
+        id: 8, original_filename: "a.csv", source_type: "csv", status: "pending_review", rows_total: 1,
+        rows_imported: 0, rows_failed: 0, error_details: [], preview_rows: [row({})], created_at: "2027-01-01T10:00:00Z",
+      },
+    ];
+    await open("Stock & CSV import");
+    await screen.findByText("Check your file before saving");
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
+    await waitFor(() => expect(screen.queryByText("Check your file before saving")).toBeNull());
+  });
+
+
+  it("asks which column is which and sends the choice", async () => {
+    replies["/shop/inventory/imports/"] = [
+      {
+        id: 9, original_filename: "my-stock.xlsx", source_type: "xlsx", status: "uploaded", rows_total: 0,
+        rows_imported: 0, rows_failed: 0, error_details: [], preview_rows: [], created_at: "2027-01-01T10:00:00Z",
+        extraction_metadata: { samples: { "Item details": "Horn", MRP: "99", "Pieces left": "4" }, guess: { price: "MRP" } },
+      },
+    ];
+    await open("Stock & CSV import");
+    const pick = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await screen.findByText("Which column is which?");
+    const save = screen.getByRole("button", { name: "Use these columns" }) as HTMLButtonElement;
+    expect((screen.getByLabelText("Price") as HTMLSelectElement).value).toBe("MRP");
+    expect(save.disabled).toBe(true);
+    pick("Name of the item", "Item details");
+    pick("Quantity in stock", "MRP");
+    pick("SKU or part number", "__from_name__");
+    pick("Unit (piece, box, litre)", "__same_unit__");
+    expect(screen.getByRole("alert").textContent).toContain("MRP is chosen twice");
+    pick("Quantity in stock", "Pieces left");
+    pick("Unit for all items", "pair");
+    fireEvent.click(save);
+    await waitFor(() => expect(sent.find((r) => r.url.includes("/import/9/columns/"))?.body).toEqual({
+      columns: {
+        name: "Item details", price: "MRP", quantity: "Pieces left", sku: "__from_name__", unit: "__same_unit__",
+      },
+      unit: "pair",
+    }));
+  });
+});
+
 describe("import checks", () => {
   it("names every problem in a row", () => {
     expect(rowProblem(row({}))).toBe("");

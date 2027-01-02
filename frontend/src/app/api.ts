@@ -897,6 +897,17 @@ export const api = createApi({
       }),
       invalidatesTags: ["ShopInventory", "Shop"],
     }),
+    chooseShopImportColumns: builder.mutation<
+      ShopInventoryImportResult,
+      { importId: number; columns: Record<string, string>; unit: string }
+    >({
+      query: ({ importId, ...body }) => ({
+        url: `/parts/shop/inventory/import/${importId}/columns/`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["ShopInventory"],
+    }),
     cancelShopInventoryImport: builder.mutation<void, number>({
       query: (importId) => ({
         url: `/parts/shop/inventory/import/${importId}/`,
@@ -1089,6 +1100,7 @@ export const {
   useUploadShopInventoryMutation,
   useSubmitShopInventoryImportMutation,
   useCancelShopInventoryImportMutation,
+  useChooseShopImportColumnsMutation,
   useUpdateShopInventoryItemMutation,
   useAddShopInventoryItemMutation,
   usePlatformShopInventoryQuery,

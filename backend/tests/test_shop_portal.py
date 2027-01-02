@@ -313,3 +313,100 @@ def test_photo_without_the_reader_says_what_to_do(owner, monkeypatch):
         f"{URL}inventory/import/", {"file": SimpleUploadedFile("p.png", photo.getvalue())}, format="multipart"
     )
     assert "Use Excel, CSV or PDF for now" in str(done.data)
+
+
+def excel(*rows):
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    book = Workbook()
+    for row in rows:
+        book.active.append(row)
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def upload_as(client, name, data):
+    return client.post(f"{URL}inventory/import/", {"file": SimpleUploadedFile(name, data)}, format="multipart")
+
+
+def test_title_above_the_column_names(owner):
+    data = excel(["Velachery Spares"], ["Stock on 1 Jan 2027"], [], ["Part No", "Particulars", "MRP", "Closing Stock", "UOM"],
+                 [1001.0, "Horn", 99, 4, "piece"])
+    done = upload_as(owner, "s.xlsx", data).data
+    assert done["status"] == "pending_review"
+    row = done["preview_rows"][0]
+    assert (row["sku"], row["name"], row["price"], row["quantity"]) == ("1001", "Horn", "99.00", 4)
+
+
+@pytest.mark.parametrize("data", [
+    b"sku;name;price;quantity;unit\nA1;Horn 5,5;99;4;piece\n",
+    "sku\tname\tprice\tquantity\tunit\nA1\tHorn 5,5\t99\t4\tpiece\n".encode("utf-16"),
+])
+def test_csv_with_other_separators(owner, data):
+    row = upload_as(owner, "s.csv", data).data["preview_rows"][0]
+    assert (row["sku"], row["name"], row["quantity"]) == ("A1", "Horn 5,5", 4)
+
+
+UNKNOWN = b"My shop\nItem details,Shelf price,Pieces left\nHorn 12V,99,4\nClutch cable,185,x\n"
+
+
+def choose(client, job, **body):
+    return client.post(f"{URL}inventory/import/{job['id']}/columns/", body, format="json")
+
+
+def test_unknown_columns_are_asked_once_and_remembered(owner):
+    job = upload_as(owner, "s.csv", UNKNOWN).data
+    assert job["status"] == "uploaded"
+    assert job["extraction_metadata"]["samples"] == {"Item details": "Horn 12V", "Shelf price": "99", "Pieces left": "4"}
+    columns = {"sku": "__from_name__", "name": "Item details", "price": "Shelf price", "quantity": "Pieces left"}
+    assert choose(owner, job, columns=columns).data["detail"] == "Choose the column for unit"
+    twice = {**columns, "unit": "__same_unit__", "quantity": "Shelf price"}
+    assert choose(owner, job, columns=twice).status_code == 400
+    done = choose(owner, job, columns={**columns, "unit": "__same_unit__"}, unit="pair").data
+    assert [(r["sku"], r["unit"], bool(r.get("error"))) for r in done["preview_rows"]] == [
+        ("HORN-12V", "pair", False),
+        ("CLUTCH-CABLE", "pair", True),
+    ]
+    assert submit(owner, done).data["rows_imported"] == 1
+    # The next file needs no question, and finds the same item by the same code.
+    again = upload_as(owner, "s2.csv", UNKNOWN).data
+    assert again["status"] == "pending_review" and again["preview_rows"][0]["unit"] == "pair"
+    # Another shop does not get this shop's choice.
+    assert upload_as(make_shop("two"), "s.csv", UNKNOWN).data["status"] == "uploaded"
+
+
+def test_another_shop_cannot_choose_or_open_the_file(owner):
+    from apps.core.media_views import public_media
+    from django.http import Http404
+    from django.test import RequestFactory
+
+    job = upload_as(owner, "s.csv", UNKNOWN).data
+    other = make_shop("two")
+    assert choose(other, job, columns={}).status_code == 404
+    link = job["source_file_url"]
+    assert b"".join(owner.get(link).streaming_content) == UNKNOWN
+    assert other.get(link).status_code == 404
+    assert APIClient().get(link).status_code == 401
+    customer, admin = APIClient(), APIClient()
+    customer.force_authenticate(User.objects.create_user(email="c@x.com", password="x", role="customer"))
+    admin.force_authenticate(User.objects.create_user(email="a@x.com", password="x", role="admin"))
+    assert customer.get(link).status_code == 403
+    assert admin.get(link).status_code == 200
+    with pytest.raises(Http404):
+        public_media(RequestFactory().get("/"), "shop_inventory_imports/2027/01/s.csv")
+
+
+def test_waiting_upload_can_be_cancelled(owner):
+    job = upload_as(owner, "s.csv", UNKNOWN).data
+    assert owner.delete(f"{URL}inventory/import/{job['id']}/").status_code == 204
+
+
+def test_cancelled_choice_is_forgotten(owner):
+    job = upload_as(owner, "s.csv", UNKNOWN).data
+    wrong = {"sku": "__from_name__", "name": "Shelf price", "price": "Pieces left", "quantity": "Item details", "unit": "__same_unit__"}
+    assert choose(owner, job, columns=wrong).status_code == 200
+    owner.delete(f"{URL}inventory/import/{job['id']}/")
+    assert upload_as(owner, "s.csv", UNKNOWN).data["status"] == "uploaded"

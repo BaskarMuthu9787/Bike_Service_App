@@ -26,9 +26,12 @@ import {
   useUploadShopInventoryMutation,
   useSubmitShopInventoryImportMutation,
   useCancelShopInventoryImportMutation,
+  useChooseShopImportColumnsMutation,
   useUpdateShopInventoryItemMutation,
 } from "../../app/api";
 import { mobileNumber, repeatedSkus, rowProblem } from "../../lib/shopImport";
+import { useAuthMediaUrl } from "../../hooks/useAuthMediaUrl";
+import ColumnChooser from "./ColumnChooser";
 import SalesHistoryTab from "./SalesHistoryTab";
 import { Choice, PaymentMethodPicker, formatPaymentMethodLabel, formatSaleBuyerLabel, rupees } from "./saleParts";
 import type {
@@ -74,36 +77,6 @@ function resolveMediaUrl(path: string | null | undefined): string | null {
     return `${origin}${path.startsWith("/") ? path : `/${path}`}`;
   }
   return path.startsWith("/") ? path : `/${path}`;
-}
-
-/** The server does not allow its pages inside a frame, so the file is loaded first and shown from memory. */
-function PdfPreview({ url, title }: { url: string; title: string }) {
-  const [shown, setShown] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let local = "";
-    let closed = false;
-    fetch(url)
-      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
-      .then((blob) => {
-        if (closed) return;
-        local = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
-        setShown(local);
-      })
-      .catch(() => !closed && setFailed(true));
-    return () => {
-      closed = true;
-      if (local) URL.revokeObjectURL(local);
-    };
-  }, [url]);
-
-  if (shown) return <iframe src={shown} title={title} className="h-48 w-full border-0" />;
-  return (
-    <p className="m-0 p-6 text-center text-sm text-muted">
-      {failed ? "No preview. Use Open or Download." : "Loading preview…"}
-    </p>
-  );
 }
 
 function importFileKind(imp: ShopInventoryImportResult): "image" | "pdf" | "spreadsheet" | "other" {
@@ -793,8 +766,12 @@ function UploadedFilesPanel({
   const fileImports = imports.filter((imp) => imp.source_file_url);
   const selected =
     fileImports.find((imp) => imp.id === selectedImportId) ?? fileImports[0] ?? null;
-  const previewUrl = selected ? resolveMediaUrl(selected.source_file_url) : null;
   const kind = selected ? importFileKind(selected) : null;
+  const canPreview = kind === "image" || kind === "pdf";
+  // The file is private: it is loaded with the sign-in and shown from memory.
+  const { url: previewUrl, failed: previewFailed } = useAuthMediaUrl(
+    canPreview ? resolveMediaUrl(selected?.source_file_url) : null,
+  );
 
   return (
     <Card className="p-4 space-y-4 xl:sticky xl:top-4">
@@ -832,7 +809,11 @@ function UploadedFilesPanel({
                     className="max-h-48 w-full object-contain"
                   />
                 ) : previewUrl && kind === "pdf" ? (
-                  <PdfPreview key={previewUrl} url={previewUrl} title={selected.original_filename} />
+                  <iframe src={previewUrl} title={selected.original_filename} className="h-48 w-full border-0" />
+                ) : canPreview ? (
+                  <p className="m-0 p-6 text-center text-sm text-muted">
+                    {previewFailed ? "No preview. Use Download." : "Loading preview…"}
+                  </p>
                 ) : (
                   <div className="p-6 text-center text-sm text-muted">
                     <p className="font-semibold text-[var(--color-ink)] mb-1">
@@ -859,7 +840,7 @@ function UploadedFilesPanel({
                     type="button"
                     variant="secondary"
                     className="text-sm"
-                    onClick={() => window.open(previewUrl, "_blank", "noopener,noreferrer")}
+                    onClick={() => window.open(previewUrl, "_blank")}
                   >
                     Open
                   </Button>
@@ -912,6 +893,7 @@ function StockTab({
   const savedCatalogRef = useRef<HTMLDivElement>(null);
   const reviewPanelRef = useRef<HTMLDivElement>(null);
   const [uploadInventory, { isLoading: uploading }] = useUploadShopInventoryMutation();
+  const [chooseColumns, { isLoading: choosing }] = useChooseShopImportColumnsMutation();
   const [submitImport, { isLoading: submitting }] = useSubmitShopInventoryImportMutation();
   const [cancelImport] = useCancelShopInventoryImportMutation();
   const [updateInventoryItem] = useUpdateShopInventoryItemMutation();
@@ -997,6 +979,7 @@ function StockTab({
     !!activePendingImport &&
     activePendingImport.status === "pending_review" &&
     activeReviewRows.length > 0;
+  const columnsImport = isReviewMode ? undefined : imports.find((imp) => imp.status === "uploaded");
   const latestFailedImport = imports[0]?.status === "failed" ? imports[0] : undefined;
   const problems = activeReviewRows.map(rowProblem);
   const goodRows = problems.filter((problem) => !problem).length;
@@ -1121,7 +1104,7 @@ function StockTab({
         <div className="flex-1 min-w-0 w-full space-y-4">
       <PageSection
         title="SKU catalog (CSV / Excel / PDF / image)"
-        description="Upload, check the rows, then save. Spreadsheet columns: sku, name, price, quantity, unit. PDFs and photos are parsed automatically."
+        description="Upload, check the rows, then save. Your own column names are fine. If we do not know one, we ask you once."
       >
         <Card className="p-4 space-y-3">
           <p className="text-xs opacity-70">
@@ -1138,7 +1121,7 @@ function StockTab({
                 type="file"
                 accept=".csv,.xlsx,.xlsm,.pdf,.jpg,.jpeg,.png,.webp"
                 className="hidden"
-                disabled={uploading || isReviewMode || !!processingImportId}
+                disabled={uploading || isReviewMode || !!processingImportId || !!columnsImport}
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
@@ -1146,7 +1129,9 @@ function StockTab({
                     const result = await uploadInventory(file).unwrap();
                     setSelectedImportId(result.id);
                     refetchImports();
-                    if (result.status === "processing") {
+                    if (result.status === "uploaded") {
+                      enqueueSnackbar("Tell us which column is which", { variant: "info" });
+                    } else if (result.status === "processing") {
                       setProcessingImportId(result.id);
                       enqueueSnackbar("Extracting rows from document…", { variant: "info" });
                     } else {
@@ -1210,6 +1195,33 @@ function StockTab({
           )}
         </Card>
 
+        {columnsImport && (
+          <ColumnChooser
+            key={columnsImport.id}
+            file={columnsImport}
+            saving={choosing}
+            onSave={async (columns, unit) => {
+              try {
+                const result = await chooseColumns({ importId: columnsImport.id, columns, unit }).unwrap();
+                setPendingImport(result);
+                setReviewRows(result.preview_rows || []);
+                enqueueSnackbar("Check the rows, then save them", { variant: "info" });
+              } catch (err: unknown) {
+                const detail = (err as { data?: { detail?: string } })?.data?.detail;
+                enqueueSnackbar(detail || "Could not read the file with these columns", { variant: "error" });
+              }
+            }}
+            onCancel={async () => {
+              try {
+                await cancelImport(columnsImport.id).unwrap();
+                enqueueSnackbar("Import cancelled", { variant: "info" });
+              } catch {
+                enqueueSnackbar("Could not cancel", { variant: "error" });
+              }
+            }}
+          />
+        )}
+
         {isReviewMode && activePendingImport && (
           <div ref={reviewPanelRef} id="inventory-review-panel">
           <Card className="p-4 space-y-3 border-2 border-[var(--color-amber)] bg-[var(--color-amber)]/10 shadow-md">
@@ -1244,6 +1256,7 @@ function StockTab({
                   onClick={async () => {
                     try {
                       await cancelImport(activePendingImport.id).unwrap();
+                      setFinishedImportIds((ids) => [...ids, activePendingImport.id]);
                       setPendingImport(null);
                       setReviewRows([]);
                       refetchImports();
@@ -1521,6 +1534,7 @@ function StockTab({
                 onClick={async () => {
                   try {
                     await cancelImport(activePendingImport.id).unwrap();
+                    setFinishedImportIds((ids) => [...ids, activePendingImport.id]);
                     setPendingImport(null);
                     setReviewRows([]);
                     refetchImports();
