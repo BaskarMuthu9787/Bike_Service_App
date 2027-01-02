@@ -316,40 +316,38 @@ export default function BookingWorkApprovalPage() {
               any pickup or return fee.
             </p>
           </div>
-          {isCar && (
-            <ul className="m-0 flex list-none flex-col gap-3 p-4 md:hidden">
-              {pendingOptions.map((opt) => (
-                <li key={opt.id} className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] p-3">
-                  <div>
-                    <p className="m-0 text-base font-semibold">{opt.display_label || repairWorkLabel(opt.work_type)}</p>
-                    <JobParts booking={booking} optionId={opt.id} />
-                  </div>
-                  <dl className="m-0 grid grid-cols-[1fr_auto] gap-y-0.5 text-sm">
-                    <dt>Labour</dt>
-                    <dd className="m-0 text-right tabular-nums">₹{opt.labour_amount}</dd>
-                    <dt>Parts</dt>
-                    <dd className="m-0 text-right tabular-nums">₹{opt.parts_amount}</dd>
-                    <dt className="font-semibold">Total before GST</dt>
-                    <dd className="m-0 text-right font-semibold tabular-nums">₹{opt.line_total}</dd>
-                  </dl>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(["approve", "defer"] as const).map((choice) => (
-                      <Button
-                        key={choice}
-                        type="button"
-                        variant={customerChoices[opt.id] === choice ? undefined : "secondary"}
-                        aria-pressed={customerChoices[opt.id] === choice}
-                        onClick={() => setCustomerChoices((c) => ({ ...c, [opt.id]: choice }))}
-                      >
-                        {choice === "approve" ? "Do now" : "Do later"}
-                      </Button>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <table className={`ui-table w-full text-sm ${isCar ? "hidden md:table" : ""}`}>
+          <ul className="m-0 flex list-none flex-col gap-3 p-4 md:hidden">
+            {pendingOptions.map((opt) => (
+              <li key={opt.id} className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] p-3">
+                <div>
+                  <p className="m-0 text-base font-semibold">{opt.display_label || repairWorkLabel(opt.work_type)}</p>
+                  <JobParts booking={booking} optionId={opt.id} />
+                </div>
+                <dl className="m-0 grid grid-cols-[1fr_auto] gap-y-0.5 text-sm">
+                  <dt>Labour</dt>
+                  <dd className="m-0 text-right tabular-nums">₹{opt.labour_amount}</dd>
+                  <dt>Parts</dt>
+                  <dd className="m-0 text-right tabular-nums">₹{opt.parts_amount}</dd>
+                  <dt className="font-semibold">Total before GST</dt>
+                  <dd className="m-0 text-right font-semibold tabular-nums">₹{opt.line_total}</dd>
+                </dl>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["approve", "defer"] as const).map((choice) => (
+                    <Button
+                      key={choice}
+                      type="button"
+                      variant={customerChoices[opt.id] === choice ? undefined : "secondary"}
+                      aria-pressed={customerChoices[opt.id] === choice}
+                      onClick={() => setCustomerChoices((c) => ({ ...c, [opt.id]: choice }))}
+                    >
+                      {choice === "approve" ? "Do now" : "Do later"}
+                    </Button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <table className="ui-table hidden w-full text-sm md:table">
             <thead className="border-b border-[var(--color-border)] opacity-70">
               <tr>
                 <th scope="col" className="px-3 py-2 text-left">#</th>

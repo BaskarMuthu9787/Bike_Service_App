@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CarPartsPanel from "../components/CarPartsPanel";
 import AdminShowroomsPage from "../features/admin/AdminShowroomsPage";
+import BookingDetailPage from "../features/bookings/BookingDetailPage";
 import BookingWorkApprovalPage from "../features/bookings/BookingWorkApprovalPage";
 import ShowroomPortal from "../features/showroom/ShowroomPortal";
 import { partStatusText } from "../lib/carParts";
@@ -136,18 +137,21 @@ describe("garage and customer", () => {
     server({ "/bookings/9/": booking });
     renderPage(<BookingWorkApprovalPage />, { role: "customer", path: "/bookings/9/work-approval", route: "/bookings/:id/work-approval" });
   };
-  it("shows repairs as cards for a phone, for cars only", async () => {
-    approval({ ...car, status: "awaiting_repair_approval" });
-    const table = await screen.findByRole("table");
-    expect(table.className).toContain("hidden md:table");
+  it.each(["car", "bike"] as const)("shows %s repairs as cards on a phone", async (vertical) => {
+    approval({ ...car, vertical, status: "awaiting_repair_approval" });
+    expect((await screen.findByRole("table")).className).toContain("hidden");
     const card = screen.getAllByText("Suspension")[0].closest("li")!;
     fireEvent.click(within(card).getByRole("button", { name: "Do now" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm my repairs" }));
     await waitFor(() => expect(sent.find((s) => s.url.endsWith("/decide-repairs/"))?.body).toMatchObject({ decisions: [{ id: 1, decision: "approve" }] }));
-    cleanup();
-    approval({ ...car, vertical: "bike", status: "awaiting_repair_approval" });
-    expect((await screen.findByRole("table")).className).not.toContain("hidden");
-    expect(screen.getAllByRole("button", { name: "Do now" })).toHaveLength(1);
+  });
+  it.each([["car", "garage"], ["bike", "mechanic"]] as const)("tells the %s customer that the %s is working after approval", async (vertical, who) => {
+    const options = car.repair_options!.map((o) => ({ ...o, customer_decision: "approved" }));
+    server({ "/bookings/9/": { ...car, vertical, repair_options: options, service_type: "periodic_service", reference: "BS9", latitude: "12.98", longitude: "80.22", created_at: "2027-01-02T10:00:00Z", service_mode: "workshop_visit", estimate_items: [], status_history: [], leg_assignments: [], total_amount: "0.00" } });
+    renderPage(<BookingDetailPage />, { role: "customer", path: "/bookings/9", route: "/bookings/:id" });
+    await screen.findByText("Repairs approved");
+    expect(screen.getByText(`You approved the repairs. The ${who} is working on them.`)).toBeTruthy();
+    expect(screen.queryByText(/The mechanic is checking your vehicle/)).toBeNull();
   });
   it("says when a part is ready or sent", () => {
     const ordered = { status: "ordered", expected_on: "2027-01-09", ready: true } as const;

@@ -262,3 +262,10 @@ def test_chennai_list_loads_and_has_skoda():
     call_command("seed_showrooms")
     assert CarShowroom.objects.count() == 50
     assert CarShowroom.objects.filter(brand_key="skoda").count() == 4
+
+
+@pytest.mark.parametrize("km, fee", [("0.5", "50.00"), ("5", "50.00"), ("5.1", "51.00"), ("10", "100.00")])
+def test_a_car_showroom_trip_costs_at_least_50(km, fee):
+    from apps.bookings.logistics import fee_from_km
+
+    assert fee_from_km(Decimal(km), "car") == Decimal(fee)

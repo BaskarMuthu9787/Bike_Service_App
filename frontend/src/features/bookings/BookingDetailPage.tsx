@@ -431,17 +431,17 @@ export default function BookingDetailPage() {
             <p className="font-semibold m-0 text-[var(--color-forest)]">
               {hasPendingRepairReview(booking)
                 ? "Approve the repairs"
-                : booking.vertical === "car" && hasApprovedRepairs(booking)
+                : hasApprovedRepairs(booking)
                   ? "Repairs approved"
                   : "Repair list"}
             </p>
             <p className="text-sm mt-2 mb-3 opacity-85">
               {hasPendingRepairReview(booking)
                 ? "Your mechanic sent the repairs they recommend. Choose Do now or Do later for each one, then confirm."
-                : booking.vertical === "car" && hasApprovedRepairs(booking)
+                : hasApprovedRepairs(booking)
                   ? partsOnTheWay(booking).length > 0
                     ? "You approved the repairs. The garage starts when the part arrives."
-                    : "You approved the repairs. The garage is working on them."
+                    : `You approved the repairs. The ${booking.vertical === "car" ? "garage" : "mechanic"} is working on them.`
                   : "The mechanic is checking your vehicle. The list of repairs and prices appears here for you to approve."}
             </p>
             <ButtonLink to={`/bookings/${booking.id}/work-approval`} className="text-sm">
