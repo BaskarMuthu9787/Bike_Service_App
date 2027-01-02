@@ -343,6 +343,7 @@ export interface BookingMediaRow {
 
 export interface Booking {
   id: number;
+  status_history?: { from_status: string; to_status: string; created_at: string }[];
   booking_number: string;
   customer: number;
   vertical?: ServiceVertical;

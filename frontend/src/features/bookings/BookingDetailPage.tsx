@@ -24,6 +24,7 @@ import {
 } from "../../app/api";
 import { api } from "../../app/api";
 import { useAppDispatch, useAppSelector } from "../../hooks/redux";
+import RideTracker from "../../components/tracking/RideTracker";
 import NumberPlate from "../../components/brand/NumberPlate";
 import StatusBadge from "../../components/StatusBadge";
 import LocationMap from "../../components/LocationMap";
@@ -40,7 +41,6 @@ import {
   Field,
   LoadingState,
   PageHeader,
-  Stepper,
   SummaryGrid,
 } from "../../components/ui";
 import {
@@ -88,11 +88,7 @@ import PostPaymentReturnPlan from "../../components/PostPaymentReturnPlan";
 import BillingJourneyBanner from "../../components/BillingJourneyBanner";
 import MechanicReturnPlanSummary from "../../components/MechanicReturnPlanSummary";
 import {
-  buildJobDisplayTimeline,
   isDoorstepReturnBooking,
-  jobTimelineIndex,
-  JOB_STEP_LABELS,
-  type JobTimelineStep,
 } from "../../lib/jobTimeline";
 
 const DOORSTEP_RETURN_DROP_MODES = new Set(["return_to_pickup", "return_to_custom"]);
@@ -246,15 +242,6 @@ export default function BookingDetailPage() {
     isError: routeError,
   } = useDrivingRouteQuery(routeQueryArgs!, { skip: !routeQueryArgs });
   const doorstepReturn = booking ? isDoorstepReturnBooking(booking) : false;
-
-  const displayTimeline = useMemo((): JobTimelineStep[] => {
-    return buildJobDisplayTimeline(serviceMode, doorstepReturn);
-  }, [serviceMode, doorstepReturn]);
-
-  const timelineIndex = useMemo(() => {
-    if (!status || !booking) return -1;
-    return jobTimelineIndex(status, booking, displayTimeline);
-  }, [status, booking, displayTimeline]);
 
   if (bookingGone(error)) return <BookingUnavailable />;
   if (error && !booking) return <LoadError onRetry={refetch} />;
@@ -419,13 +406,9 @@ export default function BookingDetailPage() {
           </div>
         </div>
 
-        {timelineIndex >= 0 && (
-          <Card className="p-4 md:p-5 [&>div]:mb-0">
-            <Stepper
-              steps={displayTimeline.map((s) => JOB_STEP_LABELS[s])}
-              current={timelineIndex}
-              expandable
-            />
+        {status && !["cancelled", "rejected", "timed_out"].includes(status) && (
+          <Card className="p-4 md:p-5">
+            <RideTracker key={booking.id} booking={booking} status={status} list />
           </Card>
         )}
 

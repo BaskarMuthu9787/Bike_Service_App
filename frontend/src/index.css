@@ -602,3 +602,142 @@ html.dark .steps-bar > .is-done { background: var(--color-leaf); }
     animation: none !important;
   }
 }
+
+/* Tracking: the rider stays at the step that is really running. */
+@keyframes wheel-turn { to { transform: rotate(360deg); } }
+@keyframes ride-bounce { 50% { transform: translateY(-1.5px) rotate(-0.5deg); } }
+@keyframes rider-bounce { 50% { transform: translateY(-5px); } }
+@keyframes road-run { to { background-position-x: -44px; } }
+@keyframes mark-pop { from { transform: scale(0.4) rotate(-40deg); opacity: 0; } }
+@keyframes step-pulse {
+  from { box-shadow: 0 0 0 0 rgba(255, 198, 26, 0.7); }
+  to { box-shadow: 0 0 0 12px rgba(255, 198, 26, 0); }
+}
+
+.riding-scooter { display: block; width: 100%; height: auto; overflow: visible; }
+/* The tyres and outlines are nearly black, so a dark page needs a light edge around them. */
+html.dark .riding-scooter { filter: drop-shadow(0 0 0.8px #e8f0eb) drop-shadow(0 0 0.8px #e8f0eb); }
+.riding-scooter .wheel { transform-box: fill-box; transform-origin: center; }
+.riding-scooter.is-riding .wheel { animation: wheel-turn 0.5s linear infinite; }
+.riding-scooter.is-riding .riding-scooter__body { animation: rider-bounce 0.32s ease-in-out infinite; }
+.ride-tracker__car.is-riding { animation: ride-bounce 0.3s ease-in-out infinite; }
+
+.ride-tracker__scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.ride-tracker__track { position: relative; padding-top: 106px; }
+
+.ride-tracker__vehicle {
+  position: absolute;
+  left: clamp(48px, var(--spot), calc(100% - 48px));
+  top: 8px;
+  z-index: 1;
+  width: 96px;
+  transform: translateX(-50%);
+  transition: left 0.9s cubic-bezier(0.4, 0.1, 0.2, 1);
+  pointer-events: none;
+}
+
+.ride-tracker__car.MuiSvgIcon-root { display: block; margin: 34px auto 0; font-size: 72px; color: var(--color-leaf); }
+
+.ride-tracker__road { position: relative; height: 12px; border-radius: 3px; overflow: hidden; background: #38423d; }
+.ride-tracker__road::after {
+  content: "";
+  position: absolute;
+  inset: 5px 0 auto;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, #fff 0 22px, transparent 22px 44px) 0 0 / 44px 2px;
+  opacity: 0.8;
+}
+.ride-tracker__road.is-riding::after { animation: road-run 0.6s linear infinite; }
+.ride-tracker__road > span { position: absolute; inset: 0 auto 0 0; background: var(--color-forest); transition: width 0.9s cubic-bezier(0.4, 0.1, 0.2, 1); }
+
+.ride-tracker__steps { display: flex; margin: 0; padding: 0; list-style: none; }
+.ride-tracker__steps li { flex: 1; min-width: 0; }
+
+/* The whole column answers, up to the scooter, so nobody has to aim at the circle. */
+.ride-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 60px;
+  margin-top: -118px;
+  padding: 130px 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.ride-step:focus-visible { outline-offset: -3px; border-radius: 8px; }
+.ride-step__label { font-size: 0.95rem; line-height: 1.15; text-align: center; }
+.ride-step.is-current .ride-step__label,
+.ride-step.is-pointed .ride-step__label { color: var(--color-ink); font-weight: 700; }
+
+.ride-step__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: #8a988f;
+  font-size: 1.25rem;
+  transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.is-done > .ride-step__mark { border-color: #0b5d3b; background: #0b5d3b; color: #fff; }
+.is-active > .ride-step__mark { border-color: var(--color-amber); background: var(--color-amber); color: #16241d; }
+.is-pointed > .ride-step__mark { border-color: var(--color-leaf); transform: scale(1.2); }
+.is-current > .ride-step__mark { transform: scale(1.3); }
+.is-current > .ride-step__mark > svg { animation: mark-pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+.ride-step.is-active .ride-step__mark { animation: step-pulse 1.5s ease-out infinite; }
+
+/* Thirteen names fit under the steps only on a wide card; the pop-up carries them elsewhere. */
+.ride-tracker { container-type: inline-size; }
+.ride-tracker .ride-step__label { display: none; font-size: 0.82rem; padding: 0 3px; }
+@container (min-width: 960px) { .ride-tracker .ride-step__label { display: block; } }
+
+@keyframes popup-in { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
+.ride-popup-space { position: relative; height: 122px; }
+.ride-popup {
+  position: absolute;
+  bottom: 6px;
+  z-index: 3;
+  padding: 11px 14px 10px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  animation: popup-in 0.22s ease both;
+}
+.ride-popup.is-now { border-color: var(--color-amber); }
+.ride-popup__state { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 0.85rem; font-weight: 650; color: var(--color-muted); }
+.ride-popup__state > span { width: 9px; height: 9px; border-radius: 50%; background: var(--color-border); }
+.is-done .ride-popup__state > span { background: var(--color-leaf); }
+.is-now .ride-popup__state > span { background: var(--color-amber); animation: step-pulse 1.5s ease-out infinite; }
+.ride-popup__title { margin: 2px 0; font-size: 1.2rem; font-weight: 750; line-height: 1.15; }
+.ride-popup__arrow {
+  position: absolute;
+  bottom: -8px;
+  width: 14px;
+  height: 14px;
+  border: solid var(--color-border);
+  border-width: 0 1.5px 1.5px 0;
+  background: var(--color-surface);
+  transform: translateX(-50%) rotate(45deg);
+}
+.is-now > .ride-popup__arrow { border-color: var(--color-amber); }
+
+.ride-row { display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 2px 10px; border-radius: 10px; list-style: none; color: var(--color-muted); transition: background-color 0.2s ease; }
+.ride-row.is-done, .ride-row.is-active { color: var(--color-ink); }
+.ride-row.is-current { background: var(--color-tint); color: var(--color-ink); font-weight: 700; }
+.ride-row .ride-row__scooter { width: 44px; flex-shrink: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .riding-scooter *, .ride-tracker__car, .ride-tracker__road::after, .ride-step__mark, .ride-step__mark > svg, .ride-popup, .ride-popup__state > span { animation: none !important; }
+  .ride-tracker__vehicle, .ride-tracker__road > span { transition: none; }
+}

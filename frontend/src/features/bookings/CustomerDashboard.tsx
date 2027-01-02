@@ -10,7 +10,7 @@ import {
 import { useAppSelector } from "../../hooks/redux";
 import StatusBadge from "../../components/StatusBadge";
 import LocationMap from "../../components/LocationMap";
-import BookingStatusPipeline from "../../components/dashboard/BookingStatusPipeline";
+import RideTracker from "../../components/tracking/RideTracker";
 import NumberPlate from "../../components/brand/NumberPlate";
 import ServiceIcon from "../../components/brand/ServiceIcon";
 import {
@@ -38,7 +38,10 @@ export default function CustomerDashboard() {
   const paths = verticalPaths;
   const { data: bikes = [], isLoading: bikesLoading } = useGetBikesQuery(undefined, { skip: isCar });
   const { data: cars = [], isLoading: carsLoading } = useGetCarsQuery(undefined, { skip: !isCar });
-  const { data: bookings = [], isLoading: bookingsLoading } = useGetBookingsQuery({ vertical });
+  const { data: bookings = [], isLoading: bookingsLoading } = useGetBookingsQuery(
+    { vertical },
+    { pollingInterval: 20000 },
+  );
   const hasSavedLocation = Boolean(Number(user?.latitude));
   const lat = Number(user?.latitude) || 13.0827;
   const lng = Number(user?.longitude) || 80.2707;
@@ -118,7 +121,7 @@ export default function CustomerDashboard() {
             <StatusBadge status={activeBooking.status} />
           </div>
           <div className="mt-5">
-            <BookingStatusPipeline status={activeBooking.status} />
+            <RideTracker key={activeBooking.id} booking={activeBooking} />
           </div>
           <p className="mb-0 mt-4 line-clamp-2 text-muted">{activeBooking.issue_description}</p>
           <div className="mt-4 flex flex-wrap gap-2">
