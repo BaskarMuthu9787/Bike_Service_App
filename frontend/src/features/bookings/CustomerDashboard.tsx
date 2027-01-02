@@ -4,12 +4,10 @@ import {
   useGetBookingsQuery,
   useGetBikesQuery,
   useGetCarsQuery,
-  useMechanicReviewsQuery,
-  useNearbyMechanicsQuery,
 } from "../../app/api";
 import { useAppSelector } from "../../hooks/redux";
 import StatusBadge from "../../components/StatusBadge";
-import LocationMap from "../../components/LocationMap";
+import NearbyMechanics from "../../components/dashboard/NearbyMechanics";
 import RideTracker from "../../components/tracking/RideTracker";
 import NumberPlate from "../../components/brand/NumberPlate";
 import ServiceIcon from "../../components/brand/ServiceIcon";
@@ -26,7 +24,6 @@ import { CAR_SERVICE_TYPES, SERVICE_TYPES } from "../../types";
 import { useServiceVertical } from "../../hooks/useServiceVertical";
 import { verticalPaths } from "../../lib/verticalPaths";
 import { hasPendingRepairReview } from "../../lib/repairApproval";
-import { jobsText, ratingText } from "../../lib/numberPlate";
 
 const BIKE_SHORTCUTS = ["puncture", "battery", "breakdown", "general_service", "oil_change", "brake"];
 const CAR_SHORTCUTS = ["periodic_service", "car_breakdown", "ac_service", "battery", "brake", "denting_painting"];
@@ -45,13 +42,6 @@ export default function CustomerDashboard() {
   const hasSavedLocation = Boolean(Number(user?.latitude));
   const lat = Number(user?.latitude) || 13.0827;
   const lng = Number(user?.longitude) || 80.2707;
-  const { data: nearby = [] } = useNearbyMechanicsQuery({ lat, lng, vertical });
-  const [previewMechanicId, setPreviewMechanicId] = useState<number | null>(null);
-  const previewMechanic = nearby.find((m) => m.id === previewMechanicId);
-  const { data: previewReviews = [], isFetching: previewReviewsLoading } = useMechanicReviewsQuery(
-    previewMechanicId!,
-    { skip: !previewMechanicId },
-  );
 
   const active = bookings.filter(
     (b) => !["closed", "cancelled", "rejected", "timed_out", "paid"].includes(b.status),
@@ -206,8 +196,9 @@ export default function CustomerDashboard() {
           </PageSection>
         </section>
 
-        <section className="lg:col-span-2">
+        <section className="lg:col-span-2 flex flex-col">
           <PageSection
+            className="flex flex-1 flex-col"
             title={isCar ? "Garages online now" : "Mechanics online now"}
             description={
               hasSavedLocation
@@ -215,83 +206,13 @@ export default function CustomerDashboard() {
                 : "Distances are from the city centre until you pin your address in a booking."
             }
           >
-          <Card className="overflow-hidden p-0">
-            <div className="h-[200px]">
-            <LocationMap
+            <NearbyMechanics
+              key={vertical}
               lat={lat}
               lng={lng}
-              height="100%"
-              markers={nearby
-                .filter((m) => m.current_latitude && m.current_longitude)
-                .map((m) => ({
-                  lat: Number(m.current_latitude),
-                  lng: Number(m.current_longitude),
-                  label: `${m.user.full_name} · ${m.distance_km} km`,
-                }))}
+              hasSavedLocation={hasSavedLocation}
+              vertical={vertical}
             />
-            </div>
-            <div className="divide-y divide-[var(--color-border)]">
-              {nearby.slice(0, 5).map((m) => {
-                const open = previewMechanicId === m.id;
-                return (
-                  <div key={m.id}>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewMechanicId(open ? null : m.id)}
-                      className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left bg-transparent border-0 cursor-pointer hover:bg-[var(--color-border)]/30"
-                      aria-expanded={open}
-                    >
-                      <div>
-                        <p className="m-0 font-semibold">{m.user.full_name}</p>
-                        <p className="m-0 text-sm text-muted">
-                          {[ratingText(m.rating_avg, m.rating_count), jobsText(m.jobs_completed)]
-                            .filter(Boolean)
-                            .join(", ")}
-                        </p>
-                      </div>
-                      <span className="shrink-0 font-bold">
-                        {m.distance_km ?? "—"} km
-                      </span>
-                    </button>
-                    {open && previewMechanic && (
-                      <div className="px-4 pb-4 space-y-3 bg-[var(--color-border)]/15">
-                        {previewReviewsLoading && <p className="text-xs opacity-50">Loading reviews…</p>}
-                        {!previewReviewsLoading && previewReviews.length === 0 && (
-                          <p className="text-xs opacity-55">
-                            {isCar ? "No reviews yet for this garage." : "No reviews yet for this mechanic."}
-                          </p>
-                        )}
-                        <ul className="space-y-2 max-h-36 overflow-y-auto">
-                          {previewReviews.slice(0, 4).map((r) => (
-                            <li key={r.id} className="rounded-lg border border-[var(--color-border)] px-3 py-2">
-                              <div className="flex justify-between gap-2 text-xs">
-                                <span className="font-semibold">{r.customer_name || "Customer"}</span>
-                                <span className="text-[var(--color-amber)]">{"★".repeat(r.rating)}</span>
-                              </div>
-                              {r.comment && <p className="text-sm mt-1 opacity-80">{r.comment}</p>}
-                            </li>
-                          ))}
-                        </ul>
-                        <ButtonLink
-                          to={`${paths.newBooking(vertical)}?mechanic=${m.id}`}
-                          className="text-sm w-full"
-                        >
-                          {isCar ? "Request this garage" : "Request this mechanic"}
-                        </ButtonLink>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {nearby.length === 0 && (
-                <p className="px-4 py-4 text-sm opacity-55">
-                  {isCar
-                    ? "No garage is online nearby right now. You can still start a booking and check again."
-                    : "No mechanic is online nearby right now. You can still start a booking and check again."}
-                </p>
-              )}
-            </div>
-          </Card>
           </PageSection>
 
         </section>

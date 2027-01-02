@@ -23,6 +23,9 @@ import { renderPage } from "./renderPage";
 vi.mock("../components/LocationMap", () => ({
   default: () => <div>Map</div>,
 }));
+vi.mock("../components/MechanicsMap", () => ({
+  default: () => <div>Map</div>,
+}));
 
 describe("app pages", () => {
   beforeEach(() => {

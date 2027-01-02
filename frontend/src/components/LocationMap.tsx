@@ -32,6 +32,31 @@ function FitBounds({ positions }: { positions: [number, number][] }) {
   return null;
 }
 
+/** Leaflet only draws tiles for the size it knows, so tell it when its box grows or shrinks. */
+export function FollowBoxSize() {
+  const map = useMap();
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+  return null;
+}
+
+/** Wheel zoom starts once the map is clicked or dragged, so scrolling the page past it still works. */
+export function WheelZoomAfterTouch() {
+  const map = useMapEvents({
+    mousedown: () => {
+      map.scrollWheelZoom.enable();
+    },
+    mouseout: () => {
+      map.scrollWheelZoom.disable();
+    },
+  });
+  return null;
+}
+
 interface Props {
   lat: number;
   lng: number;
@@ -62,6 +87,7 @@ export default function LocationMap({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
+        <FollowBoxSize />
         {onChange && <ClickHandler onPick={onChange} />}
         {fitRoute && route && <FitBounds positions={route} />}
         <Marker position={[lat, lng]}>

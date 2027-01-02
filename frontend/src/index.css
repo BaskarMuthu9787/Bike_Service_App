@@ -741,3 +741,44 @@ html.dark .riding-scooter { filter: drop-shadow(0 0 0.8px #e8f0eb) drop-shadow(0
   .riding-scooter *, .ride-tracker__car, .ride-tracker__road::after, .ride-step__mark, .ride-step__mark > svg, .ride-popup, .ride-popup__state > span { animation: none !important; }
   .ride-tracker__vehicle, .ride-tracker__road > span { transition: none; }
 }
+
+/* Mechanic shops on the dashboard map */
+.leaflet-container {
+  font-family: inherit;
+}
+.shop-pin {
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.35));
+}
+.shop-pin svg {
+  display: block;
+}
+.you-dot {
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #0b5d3b;
+  box-shadow: 0 0 0 2px #0b5d3b;
+}
+.shop-name {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #16241d;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.shop-name strong,
+.shop-name span,
+.shop-name u {
+  display: block;
+}
+.shop-name strong {
+  font-size: 1rem;
+}
+.shop-name u {
+  margin-top: 0.25rem;
+  color: #0b5d3b;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
