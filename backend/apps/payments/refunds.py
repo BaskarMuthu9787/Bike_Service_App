@@ -27,12 +27,14 @@ def _data(refund: RefundRequest, event: str, screen: str = "booking") -> dict:
 
 
 def _amount_kept(booking: Booking) -> Decimal:
-    """What the workshop may keep. Only a customer who cancels an accepted job owes anything."""
+    """What the workshop may keep: a paid bill, or what a customer owes for cancelling an accepted job."""
     if (
         booking.status == Booking.Status.CANCELLED
         and booking.accepted_at
         and booking.cancelled_by_id == booking.customer_id
     ):
+        return booking.total_amount
+    if booking.paid_at:
         return booking.total_amount
     return Decimal("0")
 
@@ -50,6 +52,15 @@ def open_refund_for_dead_booking(booking: Booking) -> RefundRequest | None:
     """Safe to call more than once: only money not yet refunded or promised is added."""
     if booking.advance_paid <= 0:
         return None
+    return _open_refund(booking)
+
+
+def open_refund_for_extra_advance(booking: Booking) -> RefundRequest | None:
+    """The bill was smaller than the advance."""
+    return _open_refund(booking)
+
+
+def _open_refund(booking: Booking) -> RefundRequest | None:
     amount = _refundable(booking)
     if amount <= 0:
         return None

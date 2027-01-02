@@ -136,19 +136,20 @@ def notify_customer_field_runner(booking: Booking, *, event: str, extra: str = "
     name = payload["name"]
     workshop = payload["workshop_name"] or "your workshop"
     leg = payload["leg"]
+    vehicle = booking.vertical  # "bike" or "car"
     data = {"booking_id": booking.id, "kind": event, "leg": leg}
 
     if event == "leg_assigned":
         if leg == "pickup":
             title = "Pickup person assigned"
             body = (
-                f"{name} from {workshop} will collect your bike. "
+                f"{name} from {workshop} will collect your {vehicle}. "
                 f"When they are on the way and share the route, you can track them live on this booking."
             )
         else:
             title = "Return delivery assigned"
             body = (
-                f"{name} from {workshop} will deliver your bike back. "
+                f"{name} from {workshop} will deliver your {vehicle} back. "
                 f"Live map tracking appears here when they start the return trip and share their route."
             )
     elif event == "on_the_way":
@@ -158,21 +159,21 @@ def notify_customer_field_runner(booking: Booking, *, event: str, extra: str = "
             f"When they share the trip link, tap Track on Google Maps on booking {booking.booking_number}."
         )
     elif event == "to_workshop":
-        title = "Bike picked up"
+        title = f"{vehicle.capitalize()} picked up"
         body = (
-            f"{name} has your bike and is on the way to {workshop}. "
+            f"{name} has your {vehicle} and is on the way to {workshop}. "
             f"You will see In service when it arrives at the workshop."
         )
     elif event == "return_from_workshop":
         title = "Return delivery started"
         body = (
-            f"{name} from {workshop} is collecting your serviced bike from the workshop. "
+            f"{name} from {workshop} is collecting your serviced {vehicle} from the workshop. "
             f"You will be notified when they are on the way to you."
         )
     elif event == "return_delivered":
-        title = "Bike handed over"
+        title = f"{vehicle.capitalize()} handed over"
         body = (
-            f"Your bike was handed over by {name}. "
+            f"Your {vehicle} was handed over by {name}. "
             f"The booking will close after the workshop confirms."
         )
     elif event == "trip_share":

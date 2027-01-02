@@ -82,6 +82,12 @@ const ADVANCE_STATUSES: BookingStatus[] = [
   "in_service",
 ];
 
+/** For a car the advance is the customer's own choice. */
+export function advanceLabel(booking: Pick<Booking, "vertical">): string {
+  const amount = Number(import.meta.env.VITE_CAR_ADVANCE_AMOUNT) || 1000;
+  return booking.vertical === "car" ? `advance ₹${amount.toLocaleString("en-IN")} (only if you want)` : "advance";
+}
+
 /** One advance, any time before the final bill. */
 export function canPayAdvance(booking: Booking, status: BookingStatus): boolean {
   return (

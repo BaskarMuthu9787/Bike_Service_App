@@ -9,7 +9,7 @@ import LocationMap from "./LocationMap";
 import { Button, Card, Field } from "./ui";
 import { DROP_MODE_LABELS, type Booking, type DropMode } from "../types";
 import { mechanicMapPoint, roundGpsCoord } from "../lib/maps";
-import { TRIP_PRICE_TEXT, tripFee } from "../lib/tripFee";
+import { tripPriceText, tripFee } from "../lib/tripFee";
 
 type Props = {
   booking: Booking;
@@ -131,7 +131,7 @@ export default function BookingReturnPreference({ booking, onSaved }: Props) {
           ? savedDropKm
           : null;
   const previewDropFee =
-    previewDropKm == null ? null : dropMode === "workshop_pickup" ? 0 : tripFee(previewDropKm);
+    previewDropKm == null ? null : dropMode === "workshop_pickup" ? 0 : tripFee(previewDropKm, booking.vertical);
   const dropKm =
     booking.drop_mode && booking.drop_mode === dropMode ? savedDropKm : previewDropKm ?? savedDropKm;
   const dropFee =
@@ -144,7 +144,7 @@ export default function BookingReturnPreference({ booking, onSaved }: Props) {
       <div>
         <h3 className="font-semibold">How do you want your vehicle back?</h3>
         <p className="text-xs text-muted mt-1">
-          Pickup and return delivery each cost {TRIP_PRICE_TEXT}. Choose an option before paying the final bill.
+          Pickup and return delivery each cost {tripPriceText(booking.vertical)}. Choose an option before paying the final bill.
         </p>
       </div>
 

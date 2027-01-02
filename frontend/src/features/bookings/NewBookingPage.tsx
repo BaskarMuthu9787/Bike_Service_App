@@ -25,7 +25,7 @@ import { useServiceVertical } from "../../hooks/useServiceVertical";
 import { verticalPaths } from "../../lib/verticalPaths";
 import { googleMapsDirectionsUrl, googleMapsSearchUrl } from "../../lib/maps";
 import { formatRupees, pickupFeeNote } from "../../lib/pricePreview";
-import { TRIP_PRICE_TEXT } from "../../lib/tripFee";
+import { tripPriceText } from "../../lib/tripFee";
 import LocationMap from "../../components/LocationMap";
 import NumberPlate from "../../components/brand/NumberPlate";
 import ServiceIcon from "../../components/brand/ServiceIcon";
@@ -201,6 +201,7 @@ export default function NewBookingPage() {
       lat,
       lng,
       service_mode: serviceMode,
+      vertical,
     },
     { skip: !selectedMechanicId || step < 3 },
   );
@@ -491,7 +492,7 @@ export default function NewBookingPage() {
                     <span className="font-bold">{mode === "pickup" ? "Pick it up from me" : "I'll take it there"}</span>
                     <span className="mt-0.5 text-sm leading-snug text-muted">
                       {mode === "pickup"
-                        ? `Pickup costs ${TRIP_PRICE_TEXT}, measured from the workshop. Return delivery costs the same way.`
+                        ? `Pickup costs ${tripPriceText(vertical)}, measured from the workshop. Return delivery costs the same way.`
                         : "No pickup fee. You go to the mechanic's workshop."}
                     </span>
                   </label>
@@ -817,7 +818,14 @@ export default function NewBookingPage() {
                       <p className="text-sm m-0">Pickup fee: {formatRupees(pricePreview.pickup_fee)}</p>
                     </>
                   )}
-                  <p className="text-sm m-0">Advance due after booking: {formatRupees(pricePreview.advance_amount)}</p>
+                  <p className="text-sm m-0">
+                    {isCar
+                      ? `Advance (only if you want): ${formatRupees(pricePreview.advance_amount)}. It is taken off your bill.`
+                      : `Advance due after booking: ${formatRupees(pricePreview.advance_amount)}`}
+                  </p>
+                  {isCar && Number(pricePreview.cancellation_fee) === 0 && (
+                    <p className="text-sm m-0">Cancelling is free.</p>
+                  )}
                   {Number(pricePreview.cancellation_fee) > 0 && (
                     <p className="text-sm m-0">
                       Cancelling is free until a mechanic accepts. After that it costs at least{" "}

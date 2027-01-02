@@ -71,6 +71,7 @@ import {
   canMechanicCancelBooking,
   canPayAdvance,
   owesCancellationCharge,
+  advanceLabel,
 } from "../../lib/cancelBooking";
 import CancelBookingPanel from "../../components/CancelBookingPanel";
 import BillChangeCard from "../../components/BillChangeCard";
@@ -80,6 +81,9 @@ import RefundCard from "../../components/RefundCard";
 import BookingUnavailable from "../../components/BookingUnavailable";
 import FinalBillForm from "../../components/FinalBillForm";
 import { bookingGone } from "../../lib/apiError";
+import CarPartsPanel, { CarPartsStatus } from "../../components/CarPartsPanel";
+import SettleBill from "../../components/SettleBill";
+import { advanceCoversBill } from "../../lib/finalBill";
 import { colleagueLeg } from "../../lib/colleagueLegSteps";
 import { paidLabel } from "../../lib/finalBill";
 import FinalBillBreakdown from "../../components/FinalBillBreakdown";
@@ -436,11 +440,14 @@ export default function BookingDetailPage() {
           </Card>
         )}
 
+        <CarPartsStatus booking={booking} />
+        {isBookingOwner && hasApprovedRepairs(booking) && <CarPartsPanel booking={booking} />}
+
         {isBookingOwner && mechanicNeedsRepairProposal(booking) && (
           <Card className="p-4 border-[var(--color-leaf)]/40">
             <p className="font-semibold m-0">First, send the repair list</p>
             <p className="text-sm mt-2 mb-3 opacity-80">
-              Before the final bill, send repair options (oil, brakes, chain, etc.) for customer
+              Before the final bill, send repair options {booking.vertical === "car" ? "(AC, brakes, suspension, etc.)" : "(oil, brakes, chain, etc.)"} for customer
               approval on the Repair approval page.
             </p>
             <ButtonLink to={`/bookings/${booking.id}/work-approval`} className="text-sm">
@@ -596,14 +603,17 @@ export default function BookingDetailPage() {
           <div className="actions-row flex flex-wrap gap-2">
             {user?.role === "customer" &&
               ["payment_pending", "completed", "waiting_approval"].includes(status) &&
-              !payBlocked && (
+              !payBlocked &&
+              (advanceCoversBill(booking) ? (
+                <SettleBill booking={booking} onDone={refetch} />
+              ) : (
                 <UpiPaymentPanel
                   bookingId={booking.id}
                   purpose="final"
                   amountLabel={`₹${booking.amount_due}`}
                   onPaid={refetch}
                 />
-              )}
+              ))}
             {user?.role === "customer" &&
               ["payment_pending", "completed", "waiting_approval"].includes(status) &&
               payBlocked && (
@@ -621,7 +631,7 @@ export default function BookingDetailPage() {
               <UpiPaymentPanel
                 bookingId={booking.id}
                 purpose="advance"
-                amountLabel="advance"
+                amountLabel={advanceLabel(booking)}
                 onPaid={refetch}
               />
             )}
@@ -798,17 +808,17 @@ export default function BookingDetailPage() {
                       });
                     }
                     if (serviceMode === "pickup" && nextStatus === "return_delivered") {
-                      enqueueSnackbar("Mark this only after the customer receives the bike", {
+                      enqueueSnackbar("Mark this only after the customer receives the vehicle", {
                         variant: "info",
                       });
                     }
                     if (serviceMode === "pickup" && nextStatus === "on_the_way_to_workshop") {
-                      enqueueSnackbar("Bike collected — mark this when you leave for the workshop", {
+                      enqueueSnackbar("Vehicle collected — mark this when you leave for the workshop", {
                         variant: "info",
                       });
                     }
                     if (serviceMode === "pickup" && nextStatus === "in_service") {
-                      enqueueSnackbar("Mark this only after the bike reaches the workshop", {
+                      enqueueSnackbar("Mark this only after the vehicle reaches the workshop", {
                         variant: "info",
                       });
                     }
@@ -1180,6 +1190,7 @@ export default function BookingDetailPage() {
             runner={booking.field_runner}
             bookingStatus={status}
             tripShareUrl={liveTripShareUrl || booking.trip_share_url}
+            vertical={booking.vertical}
           />
         )}
 

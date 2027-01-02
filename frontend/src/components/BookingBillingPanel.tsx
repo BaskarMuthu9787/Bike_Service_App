@@ -9,7 +9,7 @@ import {
 } from "../app/api";
 import { useAppSelector } from "../hooks/redux";
 import BookingUnavailable from "./BookingUnavailable";
-import { canPayAdvance, owesCancellationCharge } from "../lib/cancelBooking";
+import { advanceLabel, canPayAdvance, owesCancellationCharge } from "../lib/cancelBooking";
 import { bookingGone } from "../lib/apiError";
 import StatusBadge from "./StatusBadge";
 import BookingReturnPreference from "./BookingReturnPreference";
@@ -27,7 +27,8 @@ import {
   type BookingStatus,
 } from "../types";
 import { hasApprovedRepairs, mechanicNeedsRepairProposal } from "../lib/repairApproval";
-import { payBlockReason } from "../lib/finalBill";
+import SettleBill from "./SettleBill";
+import { advanceCoversBill, payBlockReason } from "../lib/finalBill";
 import BillChangeCard from "./BillChangeCard";
 import RefundCard from "./RefundCard";
 
@@ -214,18 +215,20 @@ export default function BookingBillingPanel({ bookingId, standalone }: Props) {
               <UpiPaymentPanel
                 bookingId={booking.id}
                 purpose="advance"
-                amountLabel="advance"
+                amountLabel={advanceLabel(booking)}
                 onPaid={refetch}
               />
             )}
-            {user?.role === "customer" && PRE_PAY_STATUSES.includes(status) && !payBlocked && (
+            {user?.role === "customer" && PRE_PAY_STATUSES.includes(status) && !payBlocked && (advanceCoversBill(booking) ? (
+              <SettleBill booking={booking} onDone={refetch} />
+            ) : (
               <UpiPaymentPanel
                 bookingId={booking.id}
                 purpose="final"
                 amountLabel={`₹${booking.amount_due}`}
                 onPaid={refetch}
               />
-            )}
+            ))}
             {user?.role === "customer" && PRE_PAY_STATUSES.includes(status) && payBlocked && (
               <p className="text-sm text-amber-800 dark:text-amber-200 w-full m-0">{payBlocked}</p>
             )}

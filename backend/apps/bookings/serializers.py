@@ -177,6 +177,7 @@ class RepairOptionInputSerializer(serializers.Serializer):
     description = serializers.CharField(max_length=255, required=False, allow_blank=True)
     labour_amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
     parts_amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    car_part_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
 
 
 class RepairProposalSerializer(serializers.Serializer):
@@ -233,6 +234,7 @@ class BookingSerializer(serializers.ModelSerializer):
     handovers = HandoverRecordSerializer(many=True, read_only=True)
     refund_requests = serializers.SerializerMethodField()
     inspection_fee = serializers.SerializerMethodField()
+    car_parts = serializers.SerializerMethodField()
     estimate_items = serializers.SerializerMethodField()
     repair_options = serializers.SerializerMethodField()
     status_history = StatusHistorySerializer(many=True, read_only=True)
@@ -298,6 +300,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "media",
             "estimate_items",
             "repair_options",
+            "car_parts",
             "status_history",
             "distance_km",
             "pickup_distance_km",
@@ -379,6 +382,18 @@ class BookingSerializer(serializers.ModelSerializer):
     def get_repair_options(self, obj):
         options = [o for o in obj.repair_options.all() if not o.is_deleted]
         return BookingRepairOptionSerializer(options, many=True).data
+
+    def get_car_parts(self, obj):
+        """Parts on the repair list. The other showrooms' prices stay with the garage."""
+        from .car_parts import listed_part
+
+        if obj.vertical != Booking.Vertical.CAR:
+            return []
+        return [
+            listed_part(p)
+            for p in obj.car_parts.all()
+            if not p.is_deleted and p.repair_option_id and p.listed_quote_id
+        ]
 
     def _colleague_leg_status(self, obj) -> str | None:
         """This viewer's open run on the booking, when they are a colleague and not the owner."""

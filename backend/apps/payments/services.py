@@ -22,7 +22,12 @@ from .models import Payment
 from .disputes import close_dispute, confirm_timeout
 from .earnings import update_earnings
 from .pdf_reports import build_invoice_pdf
-from .refunds import lock_open_refund, open_refund_for_dead_booking, settle_with_admin_refund
+from .refunds import (
+    lock_open_refund,
+    open_refund_for_dead_booking,
+    open_refund_for_extra_advance,
+    settle_with_admin_refund,
+)
 from .upi import build_upi_pay_uri
 
 logger = logging.getLogger(__name__)
@@ -59,7 +64,9 @@ class PaymentService:
 
     @staticmethod
     def compute_amount(booking: Booking, purpose: str) -> Decimal:
-        if purpose == Payment.Purpose.ADVANCE:
+        if purpose == Payment.Purpose.ADVANCE and booking.vertical == Booking.Vertical.CAR:
+            amount = Decimal(str(settings.CAR_ADVANCE_AMOUNT))
+        elif purpose == Payment.Purpose.ADVANCE:
             amount = Decimal(str(booking.total_amount or 200)) * Decimal("0.3")
             if amount < 50:
                 amount = Decimal("50")
@@ -68,6 +75,89 @@ class PaymentService:
             if amount <= 0 and booking.total_amount <= 0:
                 amount = Decimal("299")
         return amount.quantize(Decimal("0.01"))
+
+    @staticmethod
+    def _close_paid_bill(booking: Booking, user, received: Decimal) -> None:
+        """Nothing is left to pay: move the job on and tell the workshop."""
+        if booking.status == Booking.Status.WAITING_APPROVAL:
+            BookingService.transition(
+                booking,
+                Booking.Status.COMPLETED,
+                user,
+                "Customer paid final bill",
+            )
+            booking.refresh_from_db()
+        BookingService.transition(booking, Booking.Status.PAID, user, "Payment captured")
+        if booking.service_mode == Booking.ServiceMode.WORKSHOP_VISIT:
+            try:
+                BookingService.transition(
+                    booking, Booking.Status.CLOSED, user, "Auto-closed after payment"
+                )
+            except ValueError:
+                pass
+        from apps.notifications.services import notify_user
+
+        if booking.mechanic:
+            if booking.service_mode == Booking.ServiceMode.PICKUP:
+                if booking.drop_mode == Booking.DropMode.WORKSHOP_PICKUP:
+                    body = (
+                        f"{booking.booking_number}: payment received. "
+                        "Customer will collect from your workshop — mark closed when handed over."
+                    )
+                elif requires_doorstep_return(booking):
+                    body = (
+                        f"{booking.booking_number}: payment received. "
+                        "Start return delivery when the vehicle is ready to leave the workshop."
+                    )
+                else:
+                    body = f"{booking.booking_number}: final payment received."
+                notify_user(
+                    booking.mechanic.user,
+                    title="Final payment received",
+                    body=body,
+                    data={
+                        "booking_id": booking.id,
+                        "drop_mode": booking.drop_mode or "",
+                        "event": "final_payment_received",
+                        "screen": "booking",
+                    },
+                )
+            if booking.inspection_only:
+                next_step = (
+                    "Start the return delivery."
+                    if requires_doorstep_return(booking)
+                    else "Hand the vehicle back to the customer."
+                )
+                notify_user(
+                    booking.mechanic.user,
+                    title="Inspection bill paid",
+                    body=f"{booking.booking_number}: ₹{received} received. {next_step}",
+                    data={
+                        "booking_id": booking.id,
+                        "event": "inspection_bill_paid",
+                        "screen": "booking",
+                    },
+                )
+        if booking.mechanic:
+            booking.mechanic.jobs_completed += 1
+            booking.mechanic.save(update_fields=["jobs_completed", "updated_at"])
+
+    @staticmethod
+    @transaction.atomic
+    def settle_with_advance(booking: Booking, user) -> Booking:
+        """The advance covers the whole bill: accept it, and send back what is left over."""
+        booking = Booking.objects.select_for_update().get(pk=booking.pk)
+        if booking.customer_id != user.id:
+            raise PermissionError("Only the customer can accept this bill")
+        assert_payable(booking, Payment.Purpose.FINAL)
+        if booking.status not in (Booking.Status.WAITING_APPROVAL, Booking.Status.PAYMENT_PENDING):
+            raise ValueError("There is no bill to accept now")
+        if booking.total_amount <= 0 or booking.amount_due > 0:
+            raise ValueError("The advance does not cover this bill. Pay the rest first.")
+        PaymentService._close_paid_bill(booking, user, booking.total_amount)
+        open_refund_for_extra_advance(booking)
+        update_earnings(booking)
+        return booking
 
     @staticmethod
     def _finalize_captured(payment: Payment, user) -> Payment:
@@ -93,68 +183,7 @@ class PaymentService:
                 and not booking.cancellation_return_pending
             )
             if job_paid:
-                if booking.status == Booking.Status.WAITING_APPROVAL:
-                    BookingService.transition(
-                        booking,
-                        Booking.Status.COMPLETED,
-                        user,
-                        "Customer paid final bill",
-                    )
-                    booking.refresh_from_db()
-                BookingService.transition(booking, Booking.Status.PAID, user, "Payment captured")
-                if booking.service_mode == Booking.ServiceMode.WORKSHOP_VISIT:
-                    try:
-                        BookingService.transition(
-                            booking, Booking.Status.CLOSED, user, "Auto-closed after payment"
-                        )
-                    except ValueError:
-                        pass
-                from apps.notifications.services import notify_user
-
-                if booking.mechanic:
-                    if booking.service_mode == Booking.ServiceMode.PICKUP:
-                        if booking.drop_mode == Booking.DropMode.WORKSHOP_PICKUP:
-                            body = (
-                                f"{booking.booking_number}: payment received. "
-                                "Customer will collect from your workshop — mark closed when handed over."
-                            )
-                        elif requires_doorstep_return(booking):
-                            body = (
-                                f"{booking.booking_number}: payment received. "
-                                "Start return delivery when the vehicle is ready to leave the workshop."
-                            )
-                        else:
-                            body = f"{booking.booking_number}: final payment received."
-                        notify_user(
-                            booking.mechanic.user,
-                            title="Final payment received",
-                            body=body,
-                            data={
-                                "booking_id": booking.id,
-                                "drop_mode": booking.drop_mode or "",
-                                "event": "final_payment_received",
-                                "screen": "booking",
-                            },
-                        )
-                    if booking.inspection_only:
-                        next_step = (
-                            "Start the return delivery."
-                            if requires_doorstep_return(booking)
-                            else "Hand the vehicle back to the customer."
-                        )
-                        notify_user(
-                            booking.mechanic.user,
-                            title="Inspection bill paid",
-                            body=f"{booking.booking_number}: ₹{payment.amount} received. {next_step}",
-                            data={
-                                "booking_id": booking.id,
-                                "event": "inspection_bill_paid",
-                                "screen": "booking",
-                            },
-                        )
-            if booking.mechanic and job_paid:
-                booking.mechanic.jobs_completed += 1
-                booking.mechanic.save(update_fields=["jobs_completed", "updated_at"])
+                PaymentService._close_paid_bill(booking, user, payment.amount)
 
         if booking.status in DEAD_STATUSES:
             # Confirmed after the job was already rejected or cancelled.

@@ -18,7 +18,7 @@ export default function FinalBillForm({ booking, onSent }: Props) {
   const [part, setPart] = useState("");
 
   const approved = approvedLines(booking);
-  const approvedSum = approved.reduce((sum, l) => sum + l.unit_price, 0);
+  const approvedSum = approved.reduce((sum, l) => sum + l.unit_price * l.quantity, 0);
   const extraLabour = Math.max(Number(labour) || 0, 0);
   const extraPart = Math.max(Number(part) || 0, 0);
   const extra = extraLabour + extraPart;
@@ -64,8 +64,11 @@ export default function FinalBillForm({ booking, onSent }: Props) {
       <ul className="m-0 list-none p-0 space-y-1 text-sm">
         {approved.map((l) => (
           <li key={`${l.item_type}-${l.description}`} className="flex justify-between gap-3">
-            <span>{l.description}</span>
-            <span className="tabular-nums">{formatRupees(l.unit_price)}</span>
+            <span>
+              {l.description}
+              {l.quantity > 1 ? ` × ${l.quantity}` : ""}
+            </span>
+            <span className="tabular-nums">{formatRupees(l.unit_price * l.quantity)}</span>
           </li>
         ))}
         <li className="flex justify-between gap-3 border-t border-[var(--color-border)] pt-1 font-semibold">

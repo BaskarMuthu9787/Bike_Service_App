@@ -3,27 +3,27 @@ import type { BookingLeg, BookingLegAssignment, BookingStatus } from "../types";
 /** Colleague-facing labels only — not full booking lifecycle. */
 export const COLLEAGUE_INBOUND_STEPS = [
   "Go to customer location",
-  "Pick up bike at customer",
-  "Bring bike to workshop",
+  "Pick up vehicle at customer",
+  "Bring vehicle to workshop",
   "Hand off at workshop",
 ] as const;
 
 export const COLLEAGUE_RETURN_STEPS = [
-  "Collect bike at workshop",
+  "Collect vehicle at workshop",
   "Go to customer location",
-  "Hand bike to customer",
+  "Hand vehicle to customer",
 ] as const;
 
 export const COLLEAGUE_INBOUND_ACTIONS: Partial<Record<BookingStatus, { next: BookingStatus; label: string }>> = {
   accepted: { next: "on_the_way", label: "Start — on the way to customer" },
-  on_the_way: { next: "vehicle_picked_up", label: "Picked up bike" },
+  on_the_way: { next: "vehicle_picked_up", label: "Picked up vehicle" },
   vehicle_picked_up: { next: "on_the_way_to_workshop", label: "On the way to workshop" },
   on_the_way_to_workshop: { next: "in_service", label: "Handed off at workshop" },
 };
 
 export const COLLEAGUE_RETURN_ACTIONS: Partial<Record<BookingStatus, { next: BookingStatus; label: string }>> = {
-  return_from_workshop: { next: "return_on_the_way", label: "Leaving workshop with bike" },
-  return_on_the_way: { next: "return_delivered", label: "Handed bike to customer" },
+  return_from_workshop: { next: "return_on_the_way", label: "Leaving workshop with vehicle" },
+  return_on_the_way: { next: "return_delivered", label: "Handed vehicle to customer" },
 };
 
 /** The run to show: an open one first, so a finished pickup never hides a new return. */

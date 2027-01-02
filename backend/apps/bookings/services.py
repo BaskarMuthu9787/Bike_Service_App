@@ -253,15 +253,19 @@ def owes_cancellation_charge(booking: Booking) -> bool:
 def return_trip_charge(booking: Booking) -> tuple[Decimal, Decimal]:
     """(km, fee) to bring a vehicle back to its pickup address."""
     km = round(drop_distance_km(booking, booking.mechanic), 2)
-    return Decimal(str(km)), fee_from_km(km)
+    return Decimal(str(km)), fee_from_km(km, booking.vertical)
 
 
 def cancellation_quote(booking: Booking, user) -> dict:
     """What cancelling right now would cost the customer. Mirrors cancel_booking."""
     zero = Decimal("0.00")
     fee = total = zero
-    if user.id == booking.customer_id and booking.status != Booking.Status.REQUESTED:
-        fee = total = cancellation_fee_amount()
+    if (
+        user.id == booking.customer_id
+        and booking.status != Booking.Status.REQUESTED
+        and not cancelling_is_free(booking)
+    ):
+        fee = total = cancellation_fee_amount(booking.vertical)
         if vehicle_in_workshop_possession(booking):
             planned = copy(booking)
             if (
@@ -286,10 +290,17 @@ def cancellation_quote(booking: Booking, user) -> dict:
     }
 
 
-def cancellation_fee_amount() -> Decimal:
+def cancellation_fee_amount(vertical: str = Booking.Vertical.BIKE) -> Decimal:
+    if vertical == Booking.Vertical.CAR:
+        return Decimal(str(settings.CAR_CANCELLATION_FEE or 0)).quantize(Decimal("0.01"))
     return Decimal(str(getattr(settings, "BOOKING_CANCELLATION_FEE", 99) or 0)).quantize(
         Decimal("0.01")
     )
+
+
+def cancelling_is_free(booking: Booking) -> bool:
+    """While the car fee is 0, a customer who cancels pays nothing at all, trips included."""
+    return booking.vertical == Booking.Vertical.CAR and cancellation_fee_amount(booking.vertical) <= 0
 
 
 def inspection_fee_amount() -> Decimal:
@@ -367,8 +378,10 @@ class BookingService:
             ),
             Decimal("0"),
         )
-        if booking.cancelled_by_id and booking.cancelled_by_id != booking.customer_id:
-            # The workshop or an admin called it off: the customer owes nothing.
+        if booking.cancelled_by_id and (
+            booking.cancelled_by_id != booking.customer_id or cancelling_is_free(booking)
+        ):
+            # The workshop or an admin called it off, or cancelling is free: the customer owes nothing.
             gst = fee = total = Decimal("0")
         else:
             gst, fee, total = bill_total(booking, labour + parts + other)
@@ -540,7 +553,7 @@ class BookingService:
             return booking
         mechanic = booking.mechanic
         km = round(pickup_distance_km(booking, mechanic), 2)
-        fee = fee_from_km(km)
+        fee = fee_from_km(km, booking.vertical)
         booking.pickup_distance_km = Decimal(str(km))
         booking.pickup_fee = fee
         booking.save(update_fields=["pickup_distance_km", "pickup_fee", "updated_at"])
@@ -616,7 +629,7 @@ class BookingService:
                 ),
                 2,
             )
-            drop_fee = fee_from_km(drop_km)
+            drop_fee = fee_from_km(drop_km, booking.vertical)
         previous_total = booking.total_amount
         booking.drop_distance_km = Decimal(str(drop_km))
         booking.drop_fee = drop_fee
@@ -730,6 +743,10 @@ class BookingService:
             Booking.Status.PAID,
         ):
             raise ValueError("The customer must accept the changed bill first.")
+        if new_status == Booking.Status.REPAIR_FINISHED:
+            from .car_parts import assert_parts_arrived
+
+            assert_parts_arrived(booking)
         from .handover import assert_handover_done
 
         assert_handover_done(booking, new_status)
@@ -954,7 +971,7 @@ class BookingService:
     @staticmethod
     def _apply_cancellation_fee(booking: Booking, *, charge_customer: bool) -> Booking:
         """The fee applies only when the customer backs out of an accepted job."""
-        fee = cancellation_fee_amount()
+        fee = cancellation_fee_amount(booking.vertical)
         if fee <= 0 or not charge_customer or booking.status == Booking.Status.REQUESTED:
             booking.cancellation_fee = Decimal("0")
             booking.save(update_fields=["cancellation_fee", "updated_at"])
@@ -1099,6 +1116,9 @@ class BookingService:
         BookingService._apply_cancellation_fee(booking, charge_customer=is_customer)
         booking.refresh_from_db()
         BookingService._cancel_open_leg_assignments(booking)
+        from .car_parts import cancel_ordered_parts
+
+        cancel_ordered_parts(booking)
 
         if returning:
             booking = BookingService._prepare_cancel_return(booking, user)
@@ -1152,6 +1172,7 @@ class BookingService:
 
         BookingService.expire_stale_requests()
         radius_km = radius_km or mechanic_profile.service_radius_km
+        car_radius_km = max(radius_km, settings.CAR_SEARCH_RADIUS_KM)
         position = mechanic_profile.position
         has_base = mechanic_profile.base_latitude and mechanic_profile.base_longitude
         if not position:
@@ -1180,7 +1201,8 @@ class BookingService:
                 )
             else:
                 dist = haversine_km(*position, b.latitude, b.longitude)
-            if dist <= radius_km or preferred:
+            limit = car_radius_km if b.vertical == Booking.Vertical.CAR else radius_km
+            if dist <= limit or preferred:
                 results.append((b, dist))
         results.sort(key=lambda x: (0 if x[0].mechanic_id == mechanic_profile.id else 1, x[1]))
         return results
@@ -1246,6 +1268,11 @@ class BookingService:
                             total_price=labour,
                             created_by=user,
                         )
+                    from .car_parts import bill_lines
+
+                    for line in bill_lines(opt):
+                        EstimateLineItem.objects.create(booking=booking, created_by=user, **line)
+                        parts -= line["total_price"]
                     if parts > 0:
                         EstimateLineItem.objects.create(
                             booking=booking,

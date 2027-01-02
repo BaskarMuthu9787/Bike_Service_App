@@ -77,6 +77,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 "repair_options",
                 queryset=BookingRepairOption.objects.filter(is_deleted=False),
             ),
+            "car_parts__listed_quote",
             "status_history",
             "handovers__photos",
             "refund_requests",
@@ -131,6 +132,9 @@ class BookingViewSet(viewsets.ModelViewSet):
             )
         if service_mode not in (Booking.ServiceMode.PICKUP, Booking.ServiceMode.WORKSHOP_VISIT):
             return Response({"detail": "Invalid service_mode"}, status=status.HTTP_400_BAD_REQUEST)
+        vertical = request.query_params.get("vertical") or Booking.Vertical.BIKE
+        if vertical not in Booking.Vertical.values:
+            return Response({"detail": "Invalid vertical"}, status=status.HTTP_400_BAD_REQUEST)
         try:
             mechanic = MechanicProfile.objects.get(pk=mechanic_id)
             latitude = float(lat)
@@ -143,6 +147,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 latitude=latitude,
                 longitude=longitude,
                 service_mode=service_mode,
+                vertical=vertical,
             )
         )
 
@@ -321,6 +326,20 @@ class BookingViewSet(viewsets.ModelViewSet):
         booking = get_object_or_404(self.get_queryset(), pk=pk)
         try:
             BookingService.approve_changed_bill(booking, request.user)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return self._booking_response(pk)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsCustomer])
+    def settle(self, request, pk=None):
+        """Accept a bill that the advance already covers. Anything extra is refunded."""
+        from apps.payments.services import PaymentService
+
+        booking = self.get_object()
+        try:
+            PaymentService.settle_with_advance(booking, request.user)
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return self._booking_response(pk)

@@ -297,6 +297,12 @@ HANDOVER_MIN_PHOTOS = config("HANDOVER_MIN_PHOTOS", default=2, cast=int)
 LOGISTICS_RATE_PER_KM = config("LOGISTICS_RATE_PER_KM", default=4, cast=float)
 # Least the customer pays for one doorstep pickup or return trip.
 LOGISTICS_MIN_TRIP_FEE = config("LOGISTICS_MIN_TRIP_FEE", default=50, cast=float)
+# Car bookings have their own numbers. Bikes never use these.
+CAR_SEARCH_RADIUS_KM = config("CAR_SEARCH_RADIUS_KM", default=25, cast=float)
+CAR_LOGISTICS_RATE_PER_KM = config("CAR_LOGISTICS_RATE_PER_KM", default=10, cast=float)
+CAR_ADVANCE_AMOUNT = config("CAR_ADVANCE_AMOUNT", default=1000, cast=float)
+# 0 = a customer cancels a car booking without paying anything. Planned: 500.
+CAR_CANCELLATION_FEE = config("CAR_CANCELLATION_FEE", default=0, cast=float)
 LOGISTICS_USE_ROAD_DISTANCE = config("LOGISTICS_USE_ROAD_DISTANCE", default=True, cast=bool)
 OSRM_ROUTING_URL = config("OSRM_ROUTING_URL", default="http://localhost:5000").rstrip("/")
 OSRM_REQUEST_TIMEOUT_SECONDS = config("OSRM_REQUEST_TIMEOUT_SECONDS", default=10, cast=int)

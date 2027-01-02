@@ -1,5 +1,5 @@
 import { Card } from "./ui";
-import type { Booking } from "../types";
+import type { Booking, ServiceVertical } from "../types";
 
 type FieldRunner = NonNullable<Booking["field_runner"]>;
 
@@ -7,15 +7,16 @@ type Props = {
   runner: FieldRunner;
   bookingStatus: string;
   tripShareUrl?: string | null;
+  vertical?: ServiceVertical;
 };
 
-export default function BookingFieldRunner({ runner, bookingStatus, tripShareUrl }: Props) {
+export default function BookingFieldRunner({ runner, bookingStatus, tripShareUrl, vertical = "bike" }: Props) {
   const onTrip =
     runner.is_on_trip ||
     bookingStatus === "on_the_way" ||
     bookingStatus === "on_the_way_to_workshop" ||
     bookingStatus === "return_on_the_way";
-  const legLabel = runner.leg === "return" ? "return delivery" : "bike pickup";
+  const legLabel = runner.leg === "return" ? "return delivery" : `${vertical} pickup`;
 
   return (
     <Card className="p-4 space-y-2 border border-[var(--color-amber)]/40 bg-[var(--color-surface-muted)]/50">
@@ -46,13 +47,13 @@ export default function BookingFieldRunner({ runner, bookingStatus, tripShareUrl
         </p>
       ) : null}
       {bookingStatus === "on_the_way_to_workshop" ? (
-        <p className="text-xs text-muted m-0">Your bike is on the way to the workshop. Service starts when they check in.</p>
+        <p className="text-xs text-muted m-0">Your {vertical} is on the way to the workshop. Service starts when they check in.</p>
       ) : null}
       {bookingStatus === "return_from_workshop" ? (
-        <p className="text-xs text-muted m-0">Return runner is collecting your bike from the workshop.</p>
+        <p className="text-xs text-muted m-0">Return runner is collecting your {vertical} from the workshop.</p>
       ) : null}
       {bookingStatus === "return_delivered" ? (
-        <p className="text-xs text-[var(--color-leaf)] font-medium m-0">Bike handed over — booking will close shortly.</p>
+        <p className="text-xs text-[var(--color-leaf)] font-medium m-0">{vertical === "car" ? "Car" : "Bike"} handed over — booking will close shortly.</p>
       ) : null}
       {tripShareUrl ? (
         <p className="text-xs text-[var(--color-leaf)] font-medium m-0">

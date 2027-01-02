@@ -35,7 +35,7 @@ export default function PostPaymentReturnPlan({ booking, role }: Props) {
       : "Customer paid for doorstep return. Tap Start return delivery, assign a colleague or self-run, then complete return legs.";
     customerNext = booking.cancellation_return_pending
       ? "This job was cancelled. Your vehicle will be returned to the pickup address. Track the runner when they share the trip."
-      : "Your bike will be delivered to the address you chose before payment. Track the runner when they share the trip.";
+      : "Your vehicle will be delivered to the address you chose before payment. Track the runner when they share the trip.";
     if (mode === "return_to_custom" && booking.drop_address_line) {
       customerNext += ` Drop: ${booking.drop_address_line}.`;
     }

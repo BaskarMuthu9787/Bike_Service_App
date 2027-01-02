@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSnackbar } from "notistack";
 import {
+  useCarPartsQuery,
   useDecideRepairsMutation,
   useGetBookingQuery,
   useSubmitRepairProposalMutation,
@@ -13,14 +14,18 @@ import { bookingGone } from "../../lib/apiError";
 import StatusBadge from "../../components/StatusBadge";
 import { Button, Card, LoadingState, PageHeader } from "../../components/ui";
 import { hasApprovedRepairs } from "../../lib/repairApproval";
-import { REPAIR_WORK_TYPES, repairWorkLabel } from "../../lib/repairWorkTypes";
-import type { BookingRepairOption } from "../../types";
+import { repairWorkLabel, workTypesFor } from "../../lib/repairWorkTypes";
+import CarPartsPanel from "../../components/CarPartsPanel";
+import { chosenQuote, partsOfJob, partStatusText, showDate } from "../../lib/carParts";
+import type { Booking, BookingRepairOption } from "../../types";
 
 type DraftLine = {
   work_type: string;
   description: string;
   labour_amount: string;
   parts_amount: string;
+  /** Showroom parts in this job (car). Their price is added by the server. */
+  car_part_ids: number[];
 };
 
 const emptyLine = (): DraftLine => ({
@@ -28,6 +33,7 @@ const emptyLine = (): DraftLine => ({
   description: "",
   labour_amount: "",
   parts_amount: "",
+  car_part_ids: [],
 });
 
 export default function BookingWorkApprovalPage() {
@@ -46,6 +52,14 @@ export default function BookingWorkApprovalPage() {
   const isOwner =
     user?.role === "mechanic" && booking?.mechanic_detail?.user?.id === user.id;
   const isCustomer = user?.role === "customer" && booking?.customer === user.id;
+
+  const isCar = booking?.vertical === "car";
+  const { data: garage } = useCarPartsQuery(bookingId, { skip: !isOwner || !isCar });
+  const readyParts = (garage?.parts ?? []).filter((p) => p.status !== "cancelled" && chosenQuote(p));
+  const showroomSum = (line: DraftLine) =>
+    readyParts
+      .filter((p) => line.car_part_ids.includes(p.id))
+      .reduce((sum, p) => sum + Number(chosenQuote(p)!.price) * p.quantity, 0);
 
   const pendingOptions = useMemo(
     () => booking?.repair_options?.filter((o) => o.customer_decision === "pending") ?? [],
@@ -92,6 +106,8 @@ export default function BookingWorkApprovalPage() {
         </p>
       </Card>
 
+      {isOwner && mechanicDraft && <CarPartsPanel booking={booking} />}
+
       {isOwner && mechanicDraft && (
         <Card className="p-0 overflow-x-auto">
           <div className="px-4 pt-4 pb-2">
@@ -125,7 +141,7 @@ export default function BookingWorkApprovalPage() {
                           setLines(next);
                         }}
                       >
-                        {REPAIR_WORK_TYPES.map((w) => (
+                        {workTypesFor(booking.vertical).map((w) => (
                           <option key={w.value} value={w.value}>
                             {w.label}
                           </option>
@@ -143,6 +159,31 @@ export default function BookingWorkApprovalPage() {
                           setLines(next);
                         }}
                       />
+                      {readyParts
+                        .filter((p) => !lines.some((l, i) => i !== idx && l.car_part_ids.includes(p.id)))
+                        .map((p) => (
+                          <label key={p.id} className="mt-2 flex items-start gap-2 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={line.car_part_ids.includes(p.id)}
+                              onChange={(e) => {
+                                const next = [...lines];
+                                next[idx] = {
+                                  ...line,
+                                  car_part_ids: e.target.checked
+                                    ? [...line.car_part_ids, p.id]
+                                    : line.car_part_ids.filter((id) => id !== p.id),
+                                };
+                                setLines(next);
+                              }}
+                            />
+                            <span>
+                              Use {p.name}
+                              {p.quantity > 1 ? ` × ${p.quantity}` : ""}, ₹{chosenQuote(p)!.price} from{" "}
+                              {chosenQuote(p)!.showroom}
+                            </span>
+                          </label>
+                        ))}
                     </td>
                     <td className="px-3 py-2 w-28">
                       <input
@@ -170,7 +211,12 @@ export default function BookingWorkApprovalPage() {
                         }}
                       />
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{total.toFixed(2)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {total.toFixed(2)}
+                      {showroomSum(line) > 0 && (
+                        <span className="block text-xs text-muted">+ showroom parts ₹{showroomSum(line).toFixed(2)} with GST</span>
+                      )}
+                    </td>
                     <td className="px-3 py-2">
                       <Button
                         type="button"
@@ -200,6 +246,7 @@ export default function BookingWorkApprovalPage() {
                     (l) =>
                       Number(l.labour_amount) > 0 ||
                       Number(l.parts_amount) > 0 ||
+                      l.car_part_ids.length > 0 ||
                       l.work_type === "custom",
                   )
                   .map((l) => ({
@@ -207,9 +254,17 @@ export default function BookingWorkApprovalPage() {
                     description: l.description,
                     labour_amount: Number(l.labour_amount) || 0,
                     parts_amount: Number(l.parts_amount) || 0,
+                    ...(isCar ? { car_part_ids: l.car_part_ids } : {}),
                   }));
                 if (items.length < 1) {
                   enqueueSnackbar("Add at least one job with cost", { variant: "warning" });
+                  return;
+                }
+                const unused = readyParts.find((p) => !lines.some((l) => l.car_part_ids.includes(p.id)));
+                if (unused) {
+                  enqueueSnackbar(`Tick ${unused.name} in one of the jobs, or remove it from the parts`, {
+                    variant: "warning",
+                  });
                   return;
                 }
                 try {
@@ -230,6 +285,7 @@ export default function BookingWorkApprovalPage() {
 
       {isOwner && customerReview && pendingOptions.length > 0 && (
         <RepairOptionsTable
+          booking={booking}
           title="Waiting for customer"
           options={pendingOptions}
         />
@@ -239,6 +295,11 @@ export default function BookingWorkApprovalPage() {
         <Card className="p-0 overflow-x-auto">
           <div className="px-4 pt-4 pb-2">
             <h3 className="font-semibold m-0">Your choices</h3>
+            {(booking.car_parts?.length ?? 0) > 0 && (
+              <p className="m-0 mt-1 text-sm">
+                The Parts ₹ column is before GST. GST is added once, on the final bill.
+              </p>
+            )}
             <p className="text-xs text-muted m-0 mt-1">
               Mark each row Do now or Do later, then confirm. If you choose Do later for every job,
               you pay only the inspection fee of ₹{booking.inspection_fee} plus GST and
@@ -260,7 +321,10 @@ export default function BookingWorkApprovalPage() {
               {pendingOptions.map((opt, idx) => (
                 <tr key={opt.id} className="border-b border-[var(--color-border)]">
                   <td className="px-3 py-2">{idx + 1}</td>
-                  <td className="px-3 py-2">{opt.display_label || repairWorkLabel(opt.work_type)}</td>
+                  <td className="px-3 py-2">
+                    {opt.display_label || repairWorkLabel(opt.work_type)}
+                    <JobParts booking={booking} optionId={opt.id} />
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">{opt.labour_amount}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{opt.parts_amount}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{opt.line_total}</td>
@@ -345,7 +409,7 @@ export default function BookingWorkApprovalPage() {
       )}
 
       {decidedOptions.length > 0 && (
-        <RepairOptionsTable title="Recorded decisions" options={decidedOptions} showDecision />
+        <RepairOptionsTable booking={booking} title="Recorded decisions" options={decidedOptions} showDecision />
       )}
 
       {status === "in_service" && decidedOptions.some((o) => o.customer_decision === "approved") && (
@@ -370,11 +434,31 @@ export default function BookingWorkApprovalPage() {
   );
 }
 
+/** The showroom parts inside one job, as the customer agrees to them. */
+function JobParts({ booking, optionId }: { booking: Booking; optionId: number }) {
+  const parts = partsOfJob(booking, optionId);
+  if (parts.length === 0) return null;
+  return (
+    <ul className="m-0 mt-1 list-none space-y-0.5 p-0 text-xs text-muted">
+      {parts.map((p) => (
+        <li key={p.id}>
+          {p.name}
+          {p.quantity > 1 ? ` × ${p.quantity}` : ""}, {p.kind_label.toLowerCase()}, ₹{p.price} with GST
+          {p.quantity > 1 ? " each" : ""}.{" "}
+          {p.status === "asking" ? (p.ready_on ? `Comes ${showDate(p.ready_on)}.` : "In stock.") : `${partStatusText(p)}.`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function RepairOptionsTable({
+  booking,
   title,
   options,
   showDecision,
 }: {
+  booking: Booking;
   title: string;
   options: BookingRepairOption[];
   showDecision?: boolean;
@@ -401,7 +485,10 @@ function RepairOptionsTable({
           {options.map((opt, idx) => (
             <tr key={opt.id} className="border-b border-[var(--color-border)]">
               <td className="px-3 py-2">{idx + 1}</td>
-              <td className="px-3 py-2">{opt.display_label || repairWorkLabel(opt.work_type)}</td>
+              <td className="px-3 py-2">
+                {opt.display_label || repairWorkLabel(opt.work_type)}
+                <JobParts booking={booking} optionId={opt.id} />
+              </td>
               <td className="px-3 py-2 text-right tabular-nums">{opt.labour_amount}</td>
               <td className="px-3 py-2 text-right tabular-nums">{opt.parts_amount}</td>
               <td className="px-3 py-2 text-right tabular-nums">{opt.line_total}</td>

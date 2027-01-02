@@ -16,7 +16,9 @@ from .models import Booking
 logger = logging.getLogger(__name__)
 
 
-def rate_per_km() -> Decimal:
+def rate_per_km(vertical: str = Booking.Vertical.BIKE) -> Decimal:
+    if vertical == Booking.Vertical.CAR:
+        return Decimal(str(settings.CAR_LOGISTICS_RATE_PER_KM))
     return Decimal(str(getattr(settings, "LOGISTICS_RATE_PER_KM", 4)))
 
 
@@ -24,10 +26,10 @@ def min_trip_fee() -> Decimal:
     return Decimal(str(settings.LOGISTICS_MIN_TRIP_FEE))
 
 
-def fee_from_km(distance_km: float) -> Decimal:
+def fee_from_km(distance_km: float, vertical: str = Booking.Vertical.BIKE) -> Decimal:
     """Price of one doorstep trip. Call it only when somebody really makes the trip."""
     km = max(float(distance_km), 0)
-    return max(Decimal(str(km)) * rate_per_km(), min_trip_fee()).quantize(Decimal("0.01"))
+    return max(Decimal(str(km)) * rate_per_km(vertical), min_trip_fee()).quantize(Decimal("0.01"))
 
 
 def mechanic_workshop_coords(mechanic: MechanicProfile) -> tuple[float, float] | None:
@@ -108,6 +110,7 @@ def preview_booking_price(
     latitude,
     longitude,
     service_mode: str,
+    vertical: str = Booking.Vertical.BIKE,
 ) -> dict:
     """Estimate pickup fee and advance using the same rules as create + advance pay."""
     from apps.payments.services import PaymentService
@@ -126,7 +129,7 @@ def preview_booking_price(
             context="price-preview",
         )
         pickup_km = Decimal(str(round(km, 2)))
-        pickup_fee = fee_from_km(float(pickup_km))
+        pickup_fee = fee_from_km(float(pickup_km), vertical)
         estimated = source != "road"
 
     gst = (pickup_fee * Decimal(str(settings.GST_PERCENT)) / Decimal("100")).quantize(Decimal("0.01"))
@@ -136,12 +139,12 @@ def preview_booking_price(
     total = pickup_fee + gst + platform
 
     advance = PaymentService.compute_amount(
-        type("PreviewBooking", (), {"total_amount": total, "amount_due": total})(),
+        type("PreviewBooking", (), {"total_amount": total, "amount_due": total, "vertical": vertical})(),
         "advance",
     )
     return {
         "service_mode": service_mode,
-        "rate_per_km": str(rate_per_km()),
+        "rate_per_km": str(rate_per_km(vertical)),
         "min_trip_fee": str(min_trip_fee()),
         "pickup_distance_km": str(pickup_km),
         "pickup_fee": str(pickup_fee),
@@ -151,7 +154,7 @@ def preview_booking_price(
         "platform_fee": str(platform),
         "estimated_total": str(total),
         "advance_amount": str(advance),
-        "cancellation_fee": str(cancellation_fee_amount()),
+        "cancellation_fee": str(cancellation_fee_amount(vertical)),
         "gst_percent": str(settings.GST_PERCENT),
         "platform_fee_percent": str(settings.PLATFORM_FEE_PERCENT),
     }

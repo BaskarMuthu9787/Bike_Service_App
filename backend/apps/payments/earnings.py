@@ -24,7 +24,7 @@ def earned_on(booking: Booking) -> Decimal:
     ).aggregate(received=Sum("amount"), returned=Sum("refund_amount"))
     held = (totals["received"] or Decimal("0")) - (totals["returned"] or Decimal("0"))
     if booking.paid_at:
-        return held
+        return min(held, booking.total_amount)  # an advance above the bill goes back
     return min(held, _amount_kept(booking))
 
 

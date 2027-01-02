@@ -41,7 +41,7 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
     logistics.push({
       id: "pickup",
       label: "Pickup (workshop → your location)",
-      detail: pKm ? tripFeeDetail(pKm, n(booking.pickup_fee)) : undefined,
+      detail: pKm ? tripFeeDetail(pKm, n(booking.pickup_fee), booking.vertical) : undefined,
       amount: n(booking.pickup_fee),
     });
     const dKm = n(booking.drop_distance_km);
@@ -61,7 +61,7 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
       label: dropLabel,
       detail:
         booking.drop_mode && booking.drop_mode !== "workshop_pickup" && dKm
-          ? tripFeeDetail(dKm, dropAmount)
+          ? tripFeeDetail(dKm, dropAmount, booking.vertical)
           : booking.drop_mode === "workshop_pickup"
             ? "No delivery fee"
             : !booking.drop_mode
@@ -153,6 +153,11 @@ export function buildFinalBillSections(booking: Booking): FinalBillSections {
 export function paidLabel(booking: Booking): string {
   const paidInFull = Boolean(booking.paid_at) && n(booking.amount_due) <= 0;
   return paidInFull ? "Total paid" : "Advance paid";
+}
+
+/** The advance already pays the whole bill, so there is nothing to send by UPI. */
+export function advanceCoversBill(booking: Booking): boolean {
+  return n(booking.total_amount) > 0 && n(booking.advance_paid) > 0 && n(booking.amount_due) <= 0;
 }
 
 /** Why the final payment is locked, or null when the customer can pay. */

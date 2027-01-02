@@ -1,4 +1,5 @@
 import type { Booking, BookingStatus } from "../types";
+import { partsOnTheWay, showDate } from "./carParts";
 import {
   JOB_STEP_LABELS,
   buildJobDisplayTimeline,
@@ -112,5 +113,13 @@ export function rideSteps(booking: Booking, status: BookingStatus = booking.stat
       at: i <= current ? change?.created_at : undefined,
     };
   });
+  const waiting = partsOnTheWay({ status, car_parts: booking.car_parts });
+  if (waiting.length > 0 && steps[current]) {
+    const last = waiting.map((p) => p.expected_on ?? "").sort().at(-1);
+    steps[current].label = "Waiting for parts";
+    steps[current].text =
+      `${waiting.map((p) => p.name).join(", ")} ${waiting.length > 1 ? "are" : "is"} ordered from the showroom.` +
+      (last ? ` Expected by ${showDate(last)}.` : "");
+  }
   return { steps, current, finished };
 }

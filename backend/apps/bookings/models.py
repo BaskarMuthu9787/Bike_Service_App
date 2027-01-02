@@ -272,6 +272,16 @@ class BookingRepairOption(TimeStampedModel):
         AIR_FILTER = "air_filter", "Air filter"
         SPARK_PLUG = "spark_plug", "Spark plug"
         BATTERY = "battery", "Battery"
+        # Car only
+        AC_REPAIR = "ac_repair", "AC repair / gas filling"
+        SUSPENSION = "suspension", "Suspension / shock absorber"
+        WHEEL_ALIGNMENT = "wheel_alignment", "Wheel alignment & balancing"
+        TYRE = "tyre", "Tyre"
+        STEERING = "steering", "Steering"
+        COOLING = "cooling", "Radiator & coolant"
+        ENGINE_REPAIR = "engine_repair", "Engine repair"
+        ELECTRICAL = "electrical", "Electrical & lights"
+        DENT_PAINT = "dent_paint", "Denting & painting"
         CUSTOM = "custom", "Other"
 
     class Decision(models.TextChoices):
@@ -318,6 +328,71 @@ class BookingRepairOption(TimeStampedModel):
         if self.work_type == self.WorkType.CUSTOM and self.description:
             return self.description
         return self.get_work_type_display() + (f" — {self.description}" if self.description else "")
+
+
+class CarPart(TimeStampedModel):
+    """A part the garage buys from a showroom for one car job."""
+
+    class Status(models.TextChoices):
+        ASKING = "asking", "Asking prices"
+        ORDERED = "ordered", "Ordered"
+        ARRIVED = "arrived", "Arrived"
+        CANCELLED = "cancelled", "Cancelled"
+
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="car_parts")
+    name = models.CharField(max_length=120)
+    part_number = models.CharField(max_length=60, blank=True)
+    quantity = models.PositiveSmallIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ASKING)
+    chosen_quote = models.ForeignKey(
+        "CarPartQuote", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    repair_option = models.ForeignKey(
+        BookingRepairOption, on_delete=models.SET_NULL, null=True, blank=True, related_name="car_parts"
+    )
+    listed_quote = models.ForeignKey(
+        "CarPartQuote",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="The quote in the repair list the customer saw.",
+    )
+    expected_on = models.DateField(null=True, blank=True)
+    ordered_at = models.DateTimeField(null=True, blank=True)
+    arrived_at = models.DateTimeField(null=True, blank=True)
+    bill_number = models.CharField(max_length=60, blank=True, help_text="Number on the showroom's bill")
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return f"{self.name} x{self.quantity}"
+
+
+class CarPartQuote(TimeStampedModel):
+    """What one showroom said on the phone. Only the garage sees all of them."""
+
+    class Kind(models.TextChoices):
+        GENUINE = "genuine", "Genuine"
+        OTHER_BRAND = "other_brand", "Other brand"
+
+    part = models.ForeignKey(CarPart, on_delete=models.CASCADE, related_name="quotes")
+    showroom = models.CharField(max_length=120)
+    phone = models.CharField(max_length=20, blank=True)
+    price = models.DecimalField(max_digits=10, decimal_places=2, help_text="For one piece, GST included")
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.GENUINE)
+    ready_on = models.DateField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        ordering = ["price", "id"]
 
 
 class EstimateLineItem(TimeStampedModel):
