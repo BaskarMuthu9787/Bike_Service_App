@@ -187,7 +187,7 @@ export default function ShopOwnerPortal() {
 
   const navItems: { key: Tab; label: string; needsApproval?: boolean }[] = [
     { key: "overview", label: "Overview" },
-    { key: "stock", label: "Stock & CSV import" },
+    { key: "stock", label: "Stock upload" },
     { key: "discounts", label: "Offers", needsApproval: true },
     { key: "sales", label: "Record sale", needsApproval: true },
     { key: "history", label: "Sales history", needsApproval: true },
@@ -204,7 +204,7 @@ export default function ShopOwnerPortal() {
         <Card className="p-4 border-[var(--color-amber)]/50 bg-[var(--color-amber)]/10 text-sm space-y-2">
           <p>
             Your shop is <strong>awaiting admin approval</strong>. Open{" "}
-            <strong>Stock &amp; CSV import</strong> below to see the upload workflow (enabled after
+            <strong>Stock upload</strong> below to see the upload workflow (enabled after
             approval).
           </p>
           <p className="text-xs opacity-80">
@@ -618,10 +618,10 @@ function OverviewTab({
           {inventory.length === 0 ? (
             <EmptyState
               title="No SKU lines yet"
-              description="Upload a CSV, Excel, PDF, or image in Stock & CSV import."
+              description="Upload a CSV, Excel, PDF, or image in Stock upload."
               action={
                 <Button type="button" onClick={onOpenStock}>
-                  Go to stock import
+                  Go to Stock upload
                 </Button>
               }
             />
@@ -1039,7 +1039,7 @@ function StockTab({
     return (
       <div className="space-y-4">
         <PageSection
-          title="SKU catalog (CSV / Excel / PDF / image)"
+          title="Upload your stock"
           description="Upload → review & edit → submit. Available after your shop is approved."
         >
           <Card className="p-5 space-y-3 opacity-90">
@@ -1103,7 +1103,7 @@ function StockTab({
       <div className="flex flex-col xl:flex-row gap-4 items-start">
         <div className="flex-1 min-w-0 w-full space-y-4">
       <PageSection
-        title="SKU catalog (CSV / Excel / PDF / image)"
+        title="Upload your stock"
         description="Upload, check the rows, then save. Your own column names are fine. If we do not know one, we ask you once."
       >
         <Card className="p-4 space-y-3">

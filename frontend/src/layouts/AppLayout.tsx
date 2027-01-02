@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   DarkMode,
   Home,
@@ -49,11 +49,6 @@ const colleagueLinks = [
   { to: "/parts", label: "Parts nearby" },
 ];
 
-const shopOwnerLinks = [
-  { to: "/shop", label: "My shop" },
-  { to: "/shop?tab=stock", label: "Stock & CSV import" },
-];
-
 const adminLinks = [
   { to: "/admin", label: "Dashboard" },
   { to: "/admin/mechanics", label: "Mechanics" },
@@ -77,17 +72,13 @@ function customerBottomNavFor(vertical: ServiceVertical) {
 }
 
 /** Pages whose address is the start of another menu item's address. */
-const exactOnly = (to: string) => to.endsWith("/bookings") || ["/mechanic", "/admin", "/shop"].includes(to);
+const exactOnly = (to: string) => to.endsWith("/bookings") || ["/mechanic", "/admin"].includes(to);
 
 export default function AppLayout() {
   const user = useAppSelector((s) => s.auth.user);
   const vertical = useAppSelector((s) => s.vertical.current) ?? "bike";
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  /** The shop's two menu items share one page and differ only by tab. */
-  const isCurrent = (to: string, isActive: boolean) =>
-    pathname === "/shop" ? isActive && (to.split("?")[1] === "tab=stock") === (new URLSearchParams(search).get("tab") === "stock") : isActive;
   const { data: notifications = [] } = useGetNotificationsQuery(undefined, {
     skip: !user,
     pollingInterval: 30000,
@@ -140,12 +131,11 @@ export default function AppLayout() {
             ? colleagueLinks
             : mechanicLinks
           : user?.role === "shop_owner"
-            ? shopOwnerLinks
+            ? [] // the shop page has its own tabs
             : customerLinksFor(vertical);
 
   const unread = notifications.filter((n) => !n.is_read).length;
   const isCustomer = user?.role === "customer";
-  const isShopOwner = user?.role === "shop_owner";
 
   return (
     <div className="flex min-h-screen min-w-0 flex-col overflow-x-hidden">
@@ -192,7 +182,7 @@ export default function AppLayout() {
             </div>
           )}
           </div>
-          <nav className="hidden lg:flex items-center gap-1" aria-label="Primary">
+          {links.length > 0 && <nav className="hidden lg:flex items-center gap-1" aria-label="Primary">
             {links.map((l) => (
               <NavLink
                 key={l.to}
@@ -200,7 +190,7 @@ export default function AppLayout() {
                 end={exactOnly(l.to)}
                 className={({ isActive }) =>
                   `whitespace-nowrap px-2.5 py-2 font-semibold no-underline border-b-[3px] ${
-                    isCurrent(l.to, isActive)
+                    isActive
                       ? "border-[var(--color-forest)] text-[var(--color-ink)] dark:border-[var(--color-amber)]"
                       : "border-transparent text-muted hover:text-[var(--color-ink)]"
                   }`
@@ -209,7 +199,7 @@ export default function AppLayout() {
                 {l.label}
               </NavLink>
             ))}
-          </nav>
+          </nav>}
           <div className="flex items-center gap-1 relative text-[var(--color-ink)]" ref={panelRef}>
             <Tooltip title="Notifications">
               <IconButton
@@ -303,7 +293,7 @@ export default function AppLayout() {
             </Tooltip>
           </div>
         </div>
-        {!isShopOwner && (
+        {links.length > 0 && (
           <nav className={`${isCustomer ? "hidden md:flex" : "flex"} lg:hidden gap-1 overflow-x-auto px-3 pb-2 [scrollbar-width:none]`} aria-label="Sections">
             {links.map((l) => (
               <NavLink

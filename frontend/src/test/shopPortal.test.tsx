@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ShopOwnerPortal from "../features/shop/ShopOwnerPortal";
+import AppLayout from "../layouts/AppLayout";
 import { mobileNumber, repeatedSkus, rowProblem } from "../lib/shopImport";
 import { renderPage } from "./renderPage";
 
@@ -118,7 +119,7 @@ describe("shop portal", () => {
         preview_rows: [row({}), row({ sku: "B2", price: "abc", row_number: 3, error: "x" })],
       },
     ];
-    await open("Stock & CSV import");
+    await open("Stock upload");
     expect(await screen.findByText(/Line 3: Price must be a number/)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Save 1 row" }).length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText("Price, row 2"), { target: { value: "320" } });
@@ -137,7 +138,7 @@ describe("unknown column names", () => {
         rows_imported: 0, rows_failed: 0, error_details: [], preview_rows: [row({})], created_at: "2027-01-01T10:00:00Z",
       },
     ];
-    await open("Stock & CSV import");
+    await open("Stock upload");
     await screen.findByText("Check your file before saving");
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
     await waitFor(() => expect(screen.queryByText("Check your file before saving")).toBeNull());
@@ -152,7 +153,7 @@ describe("unknown column names", () => {
         extraction_metadata: { samples: { "Item details": "Horn", MRP: "99", "Pieces left": "4" }, guess: { price: "MRP" } },
       },
     ];
-    await open("Stock & CSV import");
+    await open("Stock upload");
     const pick = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     await screen.findByText("Which column is which?");
@@ -173,6 +174,18 @@ describe("unknown column names", () => {
       },
       unit: "pair",
     }));
+  });
+});
+
+describe("top bar", () => {
+  it("has no extra menu for a shop owner, who has tabs on the page", () => {
+    renderPage(<AppLayout />, { role: "shop_owner" });
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByRole("button", { name: "Logout" })).toBeTruthy();
+  });
+  it("still has the menu for a mechanic", () => {
+    renderPage(<AppLayout />, { role: "mechanic" });
+    expect(screen.getAllByText("Nearby jobs").length).toBeGreaterThan(0);
   });
 });
 
