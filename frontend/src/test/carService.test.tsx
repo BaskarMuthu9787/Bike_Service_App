@@ -134,7 +134,7 @@ describe("who brings the part", () => {
     server(asking);
     renderPage(<BookingWorkApprovalPage />, { role: "customer", path: "/bookings/9/work-approval", route: "/bookings/:id/work-approval" });
     fireEvent.click(await screen.findByLabelText(/I collect it myself and pay ₹4720.00/));
-    fireEvent.click(screen.getByRole("button", { name: "Do now" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Do now" })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Confirm my repairs" }));
     await waitFor(() =>
       expect(sent.find((s) => s.url.endsWith("/decide-repairs/"))?.body).toEqual({
