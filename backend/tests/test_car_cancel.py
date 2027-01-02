@@ -162,3 +162,14 @@ def test_cost_that_changed_has_to_be_confirmed_again(job, ordered, customer):  #
     job.refresh_from_db()
     assert job.status == "in_service" and not job.cancelled_by_id
     assert cancel(customer, job, agreed_total="1180.00").status_code == 200
+
+
+@pytest.mark.parametrize("path, extra", [("payments/upi/init/", {"channel": "gpay"}), ("payments/create-order/", {})])
+def test_nothing_due_means_no_new_payment(path, extra, customer, car, mechanic, mechanic_user, settings):
+    settings.ALLOW_TEST_PAYMENTS = True
+    booking = book(customer, car, mechanic)
+    post(mechanic_user, f"bookings/{booking.id}/accept/")
+    Booking.objects.filter(pk=booking.pk).update(status="closed", total_amount=0)
+    refused = post(customer, path, {"booking_id": booking.id, "purpose": "final", **extra})
+    assert refused.status_code == 400 and "nothing to pay" in str(refused.data).lower()
+    assert not booking.payments.exists()

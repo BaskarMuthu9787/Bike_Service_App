@@ -72,9 +72,14 @@ class PaymentService:
                 amount = Decimal("50")
         else:
             amount = booking.amount_due
-            if amount <= 0 and booking.total_amount <= 0:
-                amount = Decimal("299")
         return amount.quantize(Decimal("0.01"))
+
+    @staticmethod
+    def amount_to_pay(booking: Booking, purpose: str) -> Decimal:
+        amount = PaymentService.compute_amount(booking, purpose)
+        if amount <= 0:
+            raise ValueError("There is nothing to pay on this booking")
+        return amount
 
     @staticmethod
     def _close_paid_bill(booking: Booking, user, received: Decimal) -> None:
@@ -199,7 +204,7 @@ class PaymentService:
         client = get_razorpay_client()
         if not client and not settings.ALLOW_TEST_PAYMENTS:
             raise ValueError("Online payment is not available. Please pay by UPI.")
-        amount = PaymentService.compute_amount(booking, purpose)
+        amount = PaymentService.amount_to_pay(booking, purpose)
         amount_paise = int(amount * 100)
 
         payment = Payment.objects.create(
@@ -294,7 +299,7 @@ class PaymentService:
         if not vpa:
             raise ValueError("Mechanic has not set a UPI ID yet")
 
-        amount = PaymentService.compute_amount(booking, purpose)
+        amount = PaymentService.amount_to_pay(booking, purpose)
         payee = (mechanic.upi_display_name or mechanic.user.full_name or "Mechanic").strip()
         note = f"{booking.booking_number} {purpose}"
 
