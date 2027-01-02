@@ -33,6 +33,23 @@ if (-not (Test-Path $VenvPy)) {
     Pop-Location
 }
 
+# After an update the package lists change. Install them once, before anything starts.
+function Update-Packages($List, $Mark, $Name, [scriptblock]$Install) {
+    $Now = (Get-FileHash $List -Algorithm SHA256).Hash
+    if ((Test-Path $Mark) -and ((Get-Content $Mark -Raw).Trim() -eq $Now)) { return }
+    Write-Host "Updating $Name packages (only after a change)..."
+    & $Install
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Could not update the $Name packages. Close every old app window, then run this script again." -ForegroundColor Red
+        exit 1
+    }
+    Set-Content -Path $Mark -Value $Now
+}
+
+Update-Packages (Join-Path $Backend "requirements.txt") (Join-Path $Backend ".venv\installed-requirements.txt") "backend" {
+    & $VenvPy -m pip install --quiet --disable-pip-version-check -r (Join-Path $Backend "requirements.txt")
+}
+
 Write-Host "Applying database migrations..."
 Push-Location $Backend
 & $VenvPy manage.py migrate --noinput
@@ -58,10 +75,9 @@ Start-Process powershell -ArgumentList @(
     "Set-Location '$Backend'; if (Test-Path .\.venv\Scripts\Activate.ps1) { .\.venv\Scripts\Activate.ps1 }; python manage.py run_booking_timers --every 60"
 )
 
-if (-not (Test-Path (Join-Path $Frontend "node_modules"))) {
-    Write-Host "npm install (frontend)..."
+Update-Packages (Join-Path $Frontend "package-lock.json") (Join-Path $Frontend "node_modules\.installed-lock.txt") "frontend" {
     Push-Location $Frontend
-    npm install
+    npm install --no-audit --no-fund
     Pop-Location
 }
 
