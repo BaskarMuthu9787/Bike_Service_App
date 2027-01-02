@@ -1,6 +1,18 @@
+import re
+
 from rest_framework import serializers
 
 from .models import Car
+
+
+def clean_vin(value: str) -> str:
+    """17 letters and digits. I, O and Q are never used, so they are typing mistakes."""
+    vin = re.sub(r"[\s-]", "", value or "").upper()
+    if vin and not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin):
+        raise serializers.ValidationError(
+            "A chassis number has 17 letters and digits, without I, O or Q. It is printed on the RC."
+        )
+    return vin
 
 
 class CarSerializer(serializers.ModelSerializer):
@@ -11,6 +23,7 @@ class CarSerializer(serializers.ModelSerializer):
             "brand",
             "model",
             "variant",
+            "vin",
             "year",
             "registration_number",
             "color",
@@ -24,6 +37,11 @@ class CarSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+    vin = serializers.CharField(required=False, allow_blank=True, max_length=40)
+
+    def validate_vin(self, value):
+        return clean_vin(value)
 
     def create(self, validated_data):
         user = self.context["request"].user

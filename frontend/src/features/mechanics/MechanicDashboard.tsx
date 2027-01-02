@@ -9,7 +9,6 @@ import {
   useRejectBookingMutation,
   useSetAvailabilityMutation,
   useUpdateLocationMutation,
-  useRegisterMechanicMutation,
   useGetBookingsQuery,
   useGetWorkshopContextQuery,
   useGetWorkshopMyLegsQuery,
@@ -36,10 +35,19 @@ import {
   LoadingState,
   PageHeader,
 } from "../../components/ui";
-import type { BookingStatus } from "../../types";
+import type { BookingStatus, MechanicProfile } from "../../types";
 import NumberPlate from "../../components/brand/NumberPlate";
 import { ratingText } from "../../lib/numberPlate";
 import NewRequestsCard from "./NewRequestsCard";
+import RegisterWorkshop from "./RegisterWorkshop";
+import VehiclesCard from "./VehiclesCard";
+
+/** Car customers are shown garages up to 25 km away, because there are few. */
+function serviceRadiusText(p: MechanicProfile): string {
+  const bike = `${p.service_radius_km} km`;
+  if (!p.serves_car) return `Radius ${bike}`;
+  return p.serves_bike === false ? "Radius 25 km" : `Radius ${bike} for bikes, 25 km for cars`;
+}
 
 const GPS_FRESH_MS = 30 * 60_000;
 
@@ -72,7 +80,6 @@ export default function MechanicDashboard() {
   const completedLegRows = myLegs.filter((l) => l.status === "completed");
   const openLegRows = myLegs.filter((l) => l.status === "pending" || l.status === "active");
   const [dashPanel, setDashPanel] = useState<"active" | "history" | null>(null);
-  const [registerMechanic, { isLoading: registering }] = useRegisterMechanicMutation();
   const [setAvailability, { isLoading: toggling }] = useSetAvailabilityMutation();
   const [updateLocation, { isLoading: locating }] = useUpdateLocationMutation();
   const [updateMechanicMe, { isLoading: savingUpi }] = useUpdateMechanicMeMutation();
@@ -92,37 +99,7 @@ export default function MechanicDashboard() {
   }
 
   if (error && (error as { status?: number }).status === 404) {
-    return (
-      <div className="max-w-lg space-y-4">
-        <PageHeader
-          title="Complete mechanic profile"
-          subtitle="Admin approval is required before you can go online."
-        />
-        <Card className="p-5 space-y-3">
-          <p className="text-sm opacity-70">
-            We’ll create a starter Chennai profile. You can refine specialties after approval.
-          </p>
-          <Button
-            disabled={registering}
-            onClick={async () => {
-              await registerMechanic({
-                experience_years: 3,
-                bio: "Two-wheeler mechanic in Chennai",
-                specialties: ["general_service", "breakdown", "puncture"],
-                service_areas: ["Chennai"],
-                service_radius_km: 10,
-                base_latitude: 13.0827,
-                base_longitude: 80.2707,
-              });
-              enqueueSnackbar("Profile submitted for approval", { variant: "success" });
-              refetch();
-            }}
-          >
-            {registering ? "Submitting…" : "Submit profile"}
-          </Button>
-        </Card>
-      </div>
-    );
+    return <RegisterWorkshop onDone={refetch} />;
   }
 
   if (error && !profile) return <LoadError onRetry={refetch} />;
@@ -527,6 +504,8 @@ export default function MechanicDashboard() {
       </Card>
       )}
 
+      {!isWorkshopColleague && <VehiclesCard profile={profile} />}
+
       <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-semibold text-sm">Service location</p>
@@ -534,8 +513,8 @@ export default function MechanicDashboard() {
             {isWorkshopColleague
               ? "Shared with the customer only when you share a trip."
               : gpsIsFresh(profile.location_updated_at)
-                ? `Radius ${profile.service_radius_km} km · customers see your current GPS position`
-                : `Radius ${profile.service_radius_km} km · no recent GPS, so distance is measured from your workshop. Tap Update GPS.`}
+                ? `${serviceRadiusText(profile)} · customers see your current GPS position`
+                : `${serviceRadiusText(profile)} · no recent GPS, so distance is measured from your workshop. Tap Update GPS.`}
           </p>
         </div>
         <Button

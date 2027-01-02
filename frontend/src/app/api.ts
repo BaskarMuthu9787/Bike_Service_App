@@ -2,6 +2,7 @@ import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type {
   Bike,
   Car,
+  GarageParts,
   Booking,
   MechanicProfile,
   NotificationItem,
@@ -157,7 +158,7 @@ const baseQueryWithRetry: typeof rawBaseQuery = async (args, api, extra) => {
 export const api = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithRetry,
-  tagTypes: ["Bike", "Car", "Booking", "Mechanic", "MechanicTeam", "Payment", "Notification", "Me", "Shop", "ShopInventory"],
+  tagTypes: ["Bike", "Car", "CarParts", "Booking", "Mechanic", "MechanicTeam", "Payment", "Notification", "Me", "Shop", "ShopInventory"],
   endpoints: (builder) => ({
     login: builder.mutation<
       { access: string; refresh: string; user: User },
@@ -406,6 +407,7 @@ export const api = createApi({
           description?: string;
           labour_amount: number;
           parts_amount: number;
+          car_part_ids?: number[];
         }[];
       }
     >({
@@ -414,7 +416,27 @@ export const api = createApi({
         method: "POST",
         body: { items },
       }),
-      invalidatesTags: ["Booking"],
+      invalidatesTags: ["Booking", "CarParts"],
+    }),
+    carParts: builder.query<GarageParts, number>({
+      query: (id) => `/bookings/${id}/car-parts/`,
+      providesTags: (_r, _e, id) => [{ type: "CarParts", id }],
+    }),
+    /** Every change to the garage's parts: path is what comes after /car-parts/. */
+    changeCarPart: builder.mutation<
+      GarageParts,
+      { id: number; path?: string; method?: "POST" | "DELETE"; body?: Record<string, unknown> }
+    >({
+      query: ({ id, path = "", method = "POST", body }) => ({
+        url: `/bookings/${id}/car-parts/${path}`,
+        method,
+        body: method === "POST" ? (body ?? {}) : undefined,
+      }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: "CarParts", id }, "Booking"],
+    }),
+    settleBooking: builder.mutation<Booking, number>({
+      query: (id) => ({ url: `/bookings/${id}/settle/`, method: "POST" }),
+      invalidatesTags: ["Booking", "Payment"],
     }),
     decideRepairs: builder.mutation<
       Booking,
@@ -425,7 +447,7 @@ export const api = createApi({
         method: "POST",
         body: { decisions },
       }),
-      invalidatesTags: ["Booking"],
+      invalidatesTags: ["Booking", "CarParts"],
     }),
     /** Status and advance are only part of the cache key: either one changes the cost. */
     cancelQuote: builder.query<
@@ -451,11 +473,11 @@ export const api = createApi({
     }),
     bookingPricePreview: builder.query<
       BookingPricePreview,
-      { mechanic_id: number; lat: number; lng: number; service_mode: string }
+      { mechanic_id: number; lat: number; lng: number; service_mode: string; vertical?: ServiceVertical }
     >({
-      query: ({ mechanic_id, lat, lng, service_mode }) => ({
+      query: ({ mechanic_id, lat, lng, service_mode, vertical = "bike" }) => ({
         url: "/bookings/price-preview/",
-        params: { mechanic_id, lat, lng, service_mode },
+        params: { mechanic_id, lat, lng, service_mode, vertical },
       }),
     }),
     nearbyMechanics: builder.query<
@@ -468,8 +490,9 @@ export const api = createApi({
         vertical?: ServiceVertical;
       }
     >({
-      query: ({ lat, lng, radius_km = 10, service_mode = "pickup", vertical = "bike" }) =>
-        `/mechanics/nearby/?lat=${lat}&lng=${lng}&radius_km=${radius_km}&service_mode=${service_mode}&vertical=${vertical}`,
+      query: ({ lat, lng, radius_km, service_mode = "pickup", vertical = "bike" }) =>
+        // Without a radius the server uses 10 km for bikes and 25 km for cars.
+        `/mechanics/nearby/?lat=${lat}&lng=${lng}${radius_km ? `&radius_km=${radius_km}` : ""}&service_mode=${service_mode}&vertical=${vertical}`,
     }),
     nearbyRequests: builder.query<Booking[], void>({
       query: () => "/bookings/nearby-requests/",
@@ -560,6 +583,18 @@ export const api = createApi({
     }),
     updateMechanicMe: builder.mutation<MechanicProfile, Partial<MechanicProfile>>({
       query: (body) => ({ url: "/mechanics/me/", method: "PATCH", body }),
+      invalidatesTags: ["Mechanic"],
+    }),
+    setMechanicVehicles: builder.mutation<MechanicProfile, { bike: boolean; car: boolean }>({
+      query: (body) => ({ url: "/mechanics/me/vehicles/", method: "POST", body }),
+      invalidatesTags: ["Mechanic"],
+    }),
+    decideVehicleRequest: builder.mutation<MechanicProfile, { id: number; approve: boolean }>({
+      query: ({ id, approve }) => ({
+        url: `/mechanics/admin/${id}/vehicle-request/`,
+        method: "POST",
+        body: { approve },
+      }),
       invalidatesTags: ["Mechanic"],
     }),
     registerMechanic: builder.mutation({
@@ -1031,6 +1066,11 @@ export const {
   useDecideDisputeMutation,
   useSubmitRepairProposalMutation,
   useDecideRepairsMutation,
+  useCarPartsQuery,
+  useChangeCarPartMutation,
+  useSettleBookingMutation,
+  useSetMechanicVehiclesMutation,
+  useDecideVehicleRequestMutation,
   useCancelBookingMutation,
   useCompleteCancelReturnMutation,
   useNearbyMechanicsQuery,

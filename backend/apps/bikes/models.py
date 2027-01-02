@@ -59,6 +59,7 @@ class Car(TimeStampedModel):
     brand = models.CharField(max_length=100)
     model = models.CharField(max_length=100)
     variant = models.CharField(max_length=100, blank=True)
+    vin = models.CharField("chassis number (VIN)", max_length=17, blank=True)
     year = models.PositiveIntegerField()
     registration_number = models.CharField(max_length=20, db_index=True)
     color = models.CharField(max_length=50, blank=True)

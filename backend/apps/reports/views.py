@@ -2,7 +2,7 @@ import csv
 from datetime import timedelta
 from io import StringIO
 
-from django.db.models import Avg, Count, Sum
+from django.db.models import Avg, Count, Q, Sum
 from django.db.models.functions import TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
@@ -35,7 +35,7 @@ class DashboardKPIView(APIView):
                 "total_customers": bookings.values("customer").distinct().count(),
                 "total_mechanics": MechanicProfile.active.count(),
                 "pending_mechanic_approvals": MechanicProfile.active.filter(
-                    approval_status="pending"
+                    Q(approval_status="pending") | ~Q(requested_vehicle="")
                 ).count(),
                 "open_disputes": PaymentDispute.active.filter(
                     status=PaymentDispute.Status.OPEN

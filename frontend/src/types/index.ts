@@ -50,6 +50,7 @@ export interface SuperAdminOverview {
   total_customers: number;
   total_mechanics: number;
   total_bikes: number;
+  total_cars: number;
   total_shops: number;
   pending_mechanic_approvals: number;
   pending_shop_approvals: number;
@@ -116,7 +117,8 @@ export interface SuperAdminBookingRow {
   customer: string | null;
   customer_name: string;
   mechanic: string | null;
-  bike: string | null;
+  vertical: ServiceVertical;
+  vehicle: string | null;
   total_amount: string;
   city: string;
   created_at: string;
@@ -166,6 +168,8 @@ export interface Car {
   brand: string;
   model: string;
   variant?: string;
+  /** Chassis number, 17 letters and digits. */
+  vin?: string;
   year: number;
   registration_number: string;
   color?: string;
@@ -284,6 +288,56 @@ export interface WorkshopTeamMember {
   created_at: string;
 }
 
+export type CarPartStatus = "asking" | "ordered" | "arrived" | "cancelled";
+
+/** A showroom part on the repair list, as everybody on the booking sees it. */
+export interface ListedCarPart {
+  id: number;
+  repair_option: number;
+  name: string;
+  part_number: string;
+  quantity: number;
+  status: CarPartStatus;
+  showroom: string;
+  kind_label: string;
+  /** One piece, GST included. */
+  price: string;
+  /** One piece, before GST: the bill adds GST itself. */
+  bill_price: string;
+  bill_description: string;
+  ready_on: string | null;
+  expected_on: string | null;
+}
+
+export interface CarPartQuote {
+  id: number;
+  showroom: string;
+  phone: string;
+  price: string;
+  kind: "genuine" | "other_brand";
+  kind_label: string;
+  ready_on: string | null;
+  note: string;
+}
+
+/** The garage's own view, with every showroom's price. */
+export interface GaragePart {
+  id: number;
+  name: string;
+  part_number: string;
+  quantity: number;
+  status: CarPartStatus;
+  chosen_quote: number | null;
+  listed_quote: number | null;
+  repair_option: number | null;
+  decision: RepairCustomerDecision | null;
+  expected_on: string | null;
+  bill_number: string;
+  quotes: CarPartQuote[];
+}
+
+export type GarageParts = { vin: string; parts: GaragePart[] };
+
 export type RepairCustomerDecision = "pending" | "approved" | "deferred";
 
 export interface BookingRepairOption {
@@ -392,6 +446,7 @@ export interface Booking {
   media?: BookingMediaRow[];
   /** Sent only to the colleague on a run; the phone is empty until they accept. */
   customer_contact?: { name: string; phone: string } | null;
+  car_parts?: ListedCarPart[];
   repair_options?: BookingRepairOption[];
   distance_km?: number;
   pickup_distance_km?: string | number;
@@ -465,6 +520,8 @@ export interface MechanicProfile {
   total_earnings: string;
   serves_bike?: boolean;
   serves_car?: boolean;
+  /** What an approved mechanic asked to repair too. Waits for the admin. */
+  requested_vehicle?: "" | ServiceVertical;
   distance_km?: number;
 }
 

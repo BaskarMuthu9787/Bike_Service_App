@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.bikes.models import Bike
+from apps.bikes.models import Bike, Car
 from apps.bookings.models import Booking, BookingStatusHistory
 from apps.core.permissions import IsSuperAdminRole
 from apps.mechanics.models import MechanicProfile
@@ -40,9 +40,10 @@ class SuperAdminOverviewView(APIView):
                 "total_customers": users_by_role.get(User.Role.CUSTOMER, 0),
                 "total_mechanics": MechanicProfile.active.count(),
                 "total_bikes": Bike.active.count(),
+                "total_cars": Car.active.count(),
                 "total_shops": PartShop.active.count(),
                 "pending_mechanic_approvals": MechanicProfile.active.filter(
-                    approval_status=MechanicProfile.ApprovalStatus.PENDING
+                    Q(approval_status=MechanicProfile.ApprovalStatus.PENDING) | ~Q(requested_vehicle="")
                 ).count(),
                 "pending_shop_approvals": ShopOwnerProfile.active.filter(
                     approval_status=ShopOwnerProfile.ApprovalStatus.PENDING
@@ -170,7 +171,10 @@ class SuperAdminUsersView(APIView):
                         "approval_status": profile.approval_status,
                     }
             elif u.role == User.Role.CUSTOMER:
-                extra = {"bikes_count": Bike.active.filter(owner=u).count()}
+                extra = {
+                    "bikes_count": Bike.active.filter(owner=u).count(),
+                    "cars_count": Car.active.filter(owner=u).count(),
+                }
 
             rows.append(
                 {
@@ -232,7 +236,7 @@ class SuperAdminBookingsView(APIView):
         q = (request.query_params.get("q") or "").strip()
         limit = min(int(request.query_params.get("limit", 100)), 300)
 
-        qs = Booking.active.select_related("customer", "mechanic__user", "bike").order_by("-updated_at")
+        qs = Booking.active.select_related("customer", "mechanic__user", "bike", "car").order_by("-updated_at")
         if status:
             qs = qs.filter(status=status)
         if q:
@@ -267,7 +271,10 @@ class SuperAdminBookingsView(APIView):
                     "mechanic": (
                         b.mechanic.user.full_name if b.mechanic and b.mechanic.user else None
                     ),
-                    "bike": f"{b.bike.brand} {b.bike.model}" if b.bike else None,
+                    "vertical": b.vertical,
+                    "vehicle": (
+                        f"{(b.car or b.bike).brand} {(b.car or b.bike).model}" if b.car or b.bike else None
+                    ),
                     "total_amount": str(b.total_amount),
                     "city": b.city,
                     "created_at": b.created_at.isoformat(),

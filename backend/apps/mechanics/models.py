@@ -30,6 +30,12 @@ class MechanicProfile(TimeStampedModel):
     current_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     serves_bike = models.BooleanField(default=True, db_index=True)
     serves_car = models.BooleanField(default=False, db_index=True)
+    requested_vehicle = models.CharField(
+        max_length=10,
+        blank=True,
+        choices=[("bike", "Bike"), ("car", "Car")],
+        help_text="An approved mechanic asked to repair this too. An admin decides.",
+    )
     is_online = models.BooleanField(default=False, db_index=True)
     last_seen_at = models.DateTimeField(null=True, blank=True, db_index=True)
     location_updated_at = models.DateTimeField(null=True, blank=True)

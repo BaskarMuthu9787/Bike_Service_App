@@ -130,6 +130,7 @@ export default function SuperAdminDashboard() {
             <Kpi label="Mechanics" value={overview.total_mechanics} />
             <Kpi label="Shops" value={overview.total_shops} />
             <Kpi label="Bikes registered" value={overview.total_bikes} />
+            <Kpi label="Cars registered" value={overview.total_cars} />
             <Kpi label="Active bookings" value={overview.active_bookings} highlight />
             <Kpi label="Completed (7d)" value={overview.completed_week} />
             <Kpi label="Lost / cancelled (7d)" value={overview.lost_week} alert={overview.lost_week > 0} />
@@ -341,6 +342,11 @@ function BookingsTable({ rows }: { rows: SuperAdminBookingRow[] }) {
                   {b.booking_number}
                 </Link>
                 <div className="text-xs opacity-60">{b.service_type}</div>
+                {b.vehicle && (
+                  <div className="text-xs opacity-60">
+                    {b.vertical === "car" ? "Car" : "Bike"}: {b.vehicle}
+                  </div>
+                )}
               </td>
               <td>
                 <OutcomeBadge outcome={b.outcome} status={b.status} />
@@ -421,7 +427,7 @@ function UsersTable({
                   ? `${String(u.extra.shop_name)} (${String(u.extra.approval_status || "")})`
                   : null}
                 {u.role === "customer" && u.extra.bikes_count != null
-                  ? `${String(u.extra.bikes_count)} bike(s)`
+                  ? `${String(u.extra.bikes_count)} bike(s), ${String(u.extra.cars_count ?? 0)} car(s)`
                   : null}
               </td>
             </tr>

@@ -42,6 +42,7 @@ class MechanicProfileSerializer(serializers.ModelSerializer):
             "current_longitude",
             "serves_bike",
             "serves_car",
+            "requested_vehicle",
             "is_online",
             "location_updated_at",
             "approval_status",
@@ -61,6 +62,10 @@ class MechanicProfileSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
+            # Changed through me/vehicles/, where an admin has to agree.
+            "serves_bike",
+            "serves_car",
+            "requested_vehicle",
             "approval_status",
             "rejection_reason",
             "rating_avg",
@@ -132,6 +137,18 @@ class MechanicRegisterSerializer(serializers.Serializer):
     base_longitude = serializers.DecimalField(max_digits=9, decimal_places=6, required=False)
     aadhaar_number = serializers.CharField(required=False, allow_blank=True)
     license_number = serializers.CharField(required=False, allow_blank=True)
+    serves_bike = serializers.BooleanField(required=False, default=True)
+    serves_car = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs):
+        if not (attrs["serves_bike"] or attrs["serves_car"]):
+            raise serializers.ValidationError({"serves_car": "Choose bike, car or both"})
+        return attrs
+
+
+class VehiclesSerializer(serializers.Serializer):
+    bike = serializers.BooleanField()
+    car = serializers.BooleanField()
 
 
 class AvailabilitySerializer(serializers.Serializer):

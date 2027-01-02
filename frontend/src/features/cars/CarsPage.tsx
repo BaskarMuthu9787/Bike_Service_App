@@ -33,6 +33,7 @@ export default function CarsPage() {
       brand: "",
       model: "",
       variant: "",
+      vin: "",
       year: new Date().getFullYear(),
       registration_number: "",
       color: "",
@@ -52,8 +53,9 @@ export default function CarsPage() {
       }).unwrap();
       reset();
       enqueueSnackbar("Car added to garage", { variant: "success" });
-    } catch {
-      enqueueSnackbar("Could not add car", { variant: "error" });
+    } catch (e) {
+      const wrong = (e as { data?: { vin?: string[] } })?.data?.vin?.[0];
+      enqueueSnackbar(wrong || "Could not add car", { variant: "error" });
     }
   });
 
@@ -127,6 +129,11 @@ export default function CarsPage() {
             <Field label="Brand" {...register("brand", { required: true })} placeholder="Hyundai" />
             <Field label="Model" {...register("model", { required: true })} placeholder="i20" />
             <Field label="Variant" {...register("variant")} placeholder="Sportz 1.2" />
+            <Field
+              label="Chassis number (optional)"
+              {...register("vin")}
+              hint="17 letters and digits on your RC. It helps the garage buy the right part."
+            />
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Year" type="number" {...register("year", { required: true })} />
               <Field label="Registration" {...register("registration_number", { required: true })} />

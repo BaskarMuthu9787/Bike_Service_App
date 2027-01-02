@@ -8,6 +8,7 @@ from .views import (
     MechanicLocationView,
     MechanicMeView,
     MechanicRegisterView,
+    MechanicVehiclesView,
     NearbyMechanicsView,
     ServiceCategoryViewSet,
 )
@@ -26,6 +27,7 @@ router.register("admin", MechanicAdminViewSet, basename="mechanic-admin")
 urlpatterns = [
     path("register/", MechanicRegisterView.as_view(), name="mechanic-register"),
     path("me/", MechanicMeView.as_view(), name="mechanic-me"),
+    path("me/vehicles/", MechanicVehiclesView.as_view(), name="mechanic-vehicles"),
     path("availability/", MechanicAvailabilityView.as_view(), name="mechanic-availability"),
     path("heartbeat/", MechanicHeartbeatView.as_view(), name="mechanic-heartbeat"),
     path("location/", MechanicLocationView.as_view(), name="mechanic-location"),

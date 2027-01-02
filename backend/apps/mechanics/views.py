@@ -14,6 +14,7 @@ from .serializers import (
     MechanicPublicSerializer,
     MechanicRegisterSerializer,
     ServiceCategorySerializer,
+    VehiclesSerializer,
 )
 from .services import MechanicService
 
@@ -49,6 +50,26 @@ class MechanicMeView(generics.RetrieveUpdateAPIView):
             return self.request.user.mechanic_profile
         except MechanicProfile.DoesNotExist as exc:
             raise NotFound("Mechanic profile not found") from exc
+
+
+class MechanicVehiclesView(APIView):
+    """What this mechanic repairs: bikes, cars or both."""
+
+    permission_classes = [IsMechanic]
+
+    def post(self, request):
+        from .workshop_team import is_workshop_colleague
+
+        serializer = VehiclesSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        profile = MechanicProfile.active.filter(user=request.user).first()
+        if not profile or is_workshop_colleague(request.user):
+            return Response({"detail": "Only a workshop owner can change this"}, status=status.HTTP_403_FORBIDDEN)
+        try:
+            MechanicService.set_vehicles(profile, **serializer.validated_data)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(MechanicProfileSerializer(profile).data)
 
 
 class MechanicAvailabilityView(APIView):
@@ -100,7 +121,10 @@ class NearbyMechanicsView(APIView):
             lng = float(request.query_params["lng"])
         except (KeyError, ValueError, TypeError):
             return Response({"detail": "lat and lng required"}, status=status.HTTP_400_BAD_REQUEST)
-        radius = float(request.query_params.get("radius_km", 10))
+        try:
+            radius = float(request.query_params["radius_km"])
+        except (KeyError, ValueError):
+            radius = None
         service_mode = request.query_params.get("service_mode", "pickup").strip()
         if service_mode not in ("pickup", "workshop_visit"):
             service_mode = "pickup"
@@ -135,4 +159,16 @@ class MechanicAdminViewSet(viewsets.ReadOnlyModelViewSet):
             approve=serializer.validated_data["approve"],
             reason=serializer.validated_data.get("reason", ""),
         )
+        return Response(MechanicProfileSerializer(profile).data)
+
+    @action(detail=True, methods=["post"], url_path="vehicle-request")
+    def vehicle_request(self, request, pk=None):
+        serializer = ApprovalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            profile = MechanicService.decide_vehicle(
+                self.get_object(), request.user, serializer.validated_data["approve"]
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(MechanicProfileSerializer(profile).data)

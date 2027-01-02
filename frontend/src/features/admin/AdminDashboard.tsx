@@ -4,6 +4,7 @@ import {
   useAdminKpisQuery,
   useAdminMechanicsQuery,
   useApproveMechanicMutation,
+  useDecideVehicleRequestMutation,
   useGetBookingsQuery,
   usePlatformShopInventoryQuery,
 } from "../../app/api";
@@ -260,6 +261,7 @@ function AdminBookingsPreview() {
 export function AdminMechanicsPage() {
   const { data: mechanics = [], isLoading, refetch, isError } = useAdminMechanicsQuery();
   const [approve, { isLoading: mutating }] = useApproveMechanicMutation();
+  const [decideVehicle, { isLoading: decidingVehicle }] = useDecideVehicleRequestMutation();
   const { enqueueSnackbar } = useSnackbar();
   const exportCsv = useExportBookingsCsv();
   const [exporting, setExporting] = useState(false);
@@ -272,7 +274,7 @@ export function AdminMechanicsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return mechanics.filter((m) => {
-      if (filter !== "all" && m.approval_status !== filter) return false;
+      if (filter !== "all" && m.approval_status !== filter && !(filter === "pending" && m.requested_vehicle)) return false;
       if (!q) return true;
       const hay = `${m.user.full_name} ${m.user.email} ${m.bio}`.toLowerCase();
       return hay.includes(q);
@@ -360,6 +362,34 @@ export function AdminMechanicsPage() {
                     <p className="text-xs mt-1 opacity-55">
                       Specialties: {m.specialties.join(", ")}
                     </p>
+                  )}
+                  <p className="m-0 mt-1 text-sm">
+                    Repairs: {[m.serves_bike !== false && "bikes", m.serves_car && "cars"].filter(Boolean).join(" and ")}
+                  </p>
+                  {m.requested_vehicle && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-[var(--color-amber)]/15 p-2 text-sm">
+                      <span className="font-semibold">Wants to repair {m.requested_vehicle}s too</span>
+                      {[true, false].map((yes) => (
+                        <Button
+                          key={String(yes)}
+                          type="button"
+                          variant={yes ? "primary" : "secondary"}
+                          className="text-xs"
+                          disabled={decidingVehicle}
+                          onClick={async () => {
+                            try {
+                              await decideVehicle({ id: m.id, approve: yes }).unwrap();
+                              enqueueSnackbar(yes ? "Approved" : "Not approved", { variant: "success" });
+                              refetch();
+                            } catch {
+                              enqueueSnackbar("Could not save", { variant: "error" });
+                            }
+                          }}
+                        >
+                          {yes ? "Allow" : "Do not allow"}
+                        </Button>
+                      ))}
+                    </div>
                   )}
                   <p className="text-xs mt-2 capitalize font-semibold">
                     Status: {m.approval_status}

@@ -23,9 +23,64 @@ class MechanicService:
     def register_mechanic(user: User, **profile_data) -> MechanicProfile:
         user.role = User.Role.MECHANIC
         user.save(update_fields=["role"])
+        if MechanicProfile.objects.filter(
+            user=user, approval_status=MechanicProfile.ApprovalStatus.APPROVED
+        ).exists():
+            # Registering again must not skip the admin's check. See set_vehicles.
+            profile_data.pop("serves_bike", None)
+            profile_data.pop("serves_car", None)
         profile, _ = MechanicProfile.objects.update_or_create(
             user=user,
             defaults={**profile_data, "created_by": user},
+        )
+        return profile
+
+    @staticmethod
+    def set_vehicles(profile: MechanicProfile, *, bike: bool, car: bool) -> MechanicProfile:
+        """Stopping one kind is at once. Once approved, starting a new kind waits for an admin."""
+        if not (bike or car):
+            raise ValueError("Choose bike, car or both")
+        approved = profile.approval_status == MechanicProfile.ApprovalStatus.APPROVED
+        profile.requested_vehicle = ""
+        if approved and ((bike and not profile.serves_bike) or (car and not profile.serves_car)):
+            wanted = "car" if car and not profile.serves_car else "bike"
+            if (wanted == "car" and not bike) or (wanted == "bike" and not car):
+                raise ValueError("Keep your present work until the admin approves the new one")
+            profile.requested_vehicle = wanted
+        else:
+            profile.serves_bike, profile.serves_car = bike, car
+        profile.save(update_fields=["serves_bike", "serves_car", "requested_vehicle", "updated_at"])
+        if profile.requested_vehicle:
+            from apps.notifications.services import notify_admins
+
+            notify_admins(
+                title=f"Mechanic wants to repair {profile.requested_vehicle}s",
+                body=f"{profile.user.full_name or profile.user.email} asked to start {profile.requested_vehicle} service.",
+                data={"event": "vehicle_requested", "screen": "mechanics"},
+            )
+        return profile
+
+    @staticmethod
+    def decide_vehicle(profile: MechanicProfile, admin_user, approve: bool) -> MechanicProfile:
+        wanted = profile.requested_vehicle
+        if not wanted:
+            raise ValueError("This mechanic has no open request")
+        if approve:
+            setattr(profile, f"serves_{wanted}", True)
+        profile.requested_vehicle = ""
+        profile.updated_by = admin_user
+        profile.save()
+        from apps.notifications.services import notify_user
+
+        notify_user(
+            profile.user,
+            title=f"{wanted.capitalize()} service {'approved' if approve else 'not approved'}",
+            body=(
+                f"You will now get {wanted} requests."
+                if approve
+                else f"The admin did not approve {wanted} service. Your present work continues."
+            ),
+            data={"event": "vehicle_decided"},
         )
         return profile
 
@@ -61,7 +116,10 @@ class MechanicService:
 
     @staticmethod
     def nearby_mechanics(lat, lng, radius_km=None, service_mode="pickup", vertical="bike"):
-        radius_km = radius_km or settings.DEFAULT_SEARCH_RADIUS_KM
+        is_car = vertical == "car"
+        radius_km = radius_km or (
+            settings.CAR_SEARCH_RADIUS_KM if is_car else settings.DEFAULT_SEARCH_RADIUS_KM
+        )
         qs = MechanicProfile.active.filter(
             is_online=True,
             last_seen_at__gte=MechanicProfile.presence_cutoff(),
@@ -70,7 +128,7 @@ class MechanicService:
             # Colleagues only do runs for their workshop; customers book the workshop.
             user__in=MechanicWorkshopMember.active.filter(is_active=True).values("member_user")
         ).select_related("user")
-        if vertical == "car":
+        if is_car:
             qs = qs.filter(serves_car=True)
         else:
             qs = qs.filter(serves_bike=True)
@@ -86,7 +144,8 @@ class MechanicService:
                 if not position:
                     continue
                 dist = haversine_km(lat, lng, *position)
-            if dist <= min(radius_km, m.service_radius_km):
+            # Garages are few, so a garage's own (bike) radius does not hide it from car customers.
+            if dist <= (radius_km if is_car else min(radius_km, m.service_radius_km)):
                 results.append((m, dist))
         results.sort(key=lambda x: (x[1], -float(x[0].rating_avg)))
         return results
