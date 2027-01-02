@@ -136,7 +136,7 @@ export default function BookingWorkApprovalPage() {
           <div className="px-4 pt-4 pb-2">
             <h3 className="font-semibold m-0">Mechanic — inspection list</h3>
           </div>
-          <table className="ui-table w-full text-sm">
+          <table className="ui-table phone-cards w-full text-sm">
             <thead className="border-b border-[var(--color-border)] opacity-70">
               <tr>
                 <th scope="col" className="px-3 py-2 text-left">#</th>
@@ -153,10 +153,11 @@ export default function BookingWorkApprovalPage() {
                 const total = (Number(line.labour_amount) || 0) + (Number(line.parts_amount) || 0);
                 return (
                   <tr key={idx} className="border-b border-[var(--color-border)] align-top">
-                    <td className="px-3 py-2">{idx + 1}</td>
-                    <td className="px-3 py-2 min-w-[180px]">
+                    <td className="px-3 py-2 font-semibold"><span className="md:hidden">Job </span>{idx + 1}</td>
+                    <td className="is-wide px-3 py-2 md:min-w-[180px]">
                       <select
                         className="ui-field"
+                        aria-label={`Job ${idx + 1}`}
                         value={line.work_type}
                         onChange={(e) => {
                           const next = [...lines];
@@ -171,9 +172,11 @@ export default function BookingWorkApprovalPage() {
                         ))}
                       </select>
                     </td>
-                    <td className="px-3 py-2 min-w-[140px]">
+                    <td className="is-wide px-3 py-2 md:min-w-[140px]">
+                      <span className="mb-1 block text-xs font-semibold md:hidden">Note</span>
                       <input
                         className="ui-field"
+                        aria-label={`Note for job ${idx + 1}`}
                         placeholder={line.work_type === "custom" ? "Required for other" : "Optional"}
                         value={line.description}
                         onChange={(e) => {
@@ -208,8 +211,10 @@ export default function BookingWorkApprovalPage() {
                           </label>
                         ))}
                     </td>
-                    <td className="px-3 py-2 w-28">
+                    <td className="px-3 py-2 md:w-28">
+                      <span className="mb-1 block text-xs font-semibold md:hidden">Labour ₹</span>
                       <input
+                        aria-label={`Labour for job ${idx + 1}, in rupees`}
                         className="ui-field text-right"
                         type="number"
                         min={0}
@@ -221,8 +226,10 @@ export default function BookingWorkApprovalPage() {
                         }}
                       />
                     </td>
-                    <td className="px-3 py-2 w-28">
+                    <td className="px-3 py-2 md:w-28">
+                      <span className="mb-1 block text-xs font-semibold md:hidden">Parts ₹</span>
                       <input
+                        aria-label={`Parts for job ${idx + 1}, in rupees`}
                         className="ui-field text-right"
                         type="number"
                         min={0}
@@ -234,13 +241,14 @@ export default function BookingWorkApprovalPage() {
                         }}
                       />
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
+                    <td className="px-3 py-2 tabular-nums max-md:font-semibold md:text-right">
+                      <span className="md:hidden">Total ₹</span>
                       {total.toFixed(2)}
                       {showroomSum(line) > 0 && (
                         <span className="block text-xs text-muted">+ showroom parts ₹{showroomSum(line).toFixed(2)} with GST</span>
                       )}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-2 max-md:text-right">
                       <Button
                         type="button"
                         variant="ghost"
