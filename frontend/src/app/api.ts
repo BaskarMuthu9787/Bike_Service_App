@@ -4,6 +4,10 @@ import type {
   Car,
   GarageParts,
   NearbyShowrooms,
+  MyShowroom,
+  ShowroomOrder,
+  ShowroomRequest,
+  ShowroomStaffRow,
   Booking,
   MechanicProfile,
   NotificationItem,
@@ -159,7 +163,7 @@ const baseQueryWithRetry: typeof rawBaseQuery = async (args, api, extra) => {
 export const api = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithRetry,
-  tagTypes: ["Bike", "Car", "CarParts", "Booking", "Mechanic", "MechanicTeam", "Payment", "Notification", "Me", "Shop", "ShopInventory"],
+  tagTypes: ["Bike", "Car", "CarParts", "Showroom", "Booking", "Mechanic", "MechanicTeam", "Payment", "Notification", "Me", "Shop", "ShopInventory"],
   endpoints: (builder) => ({
     login: builder.mutation<
       { access: string; refresh: string; user: User },
@@ -453,6 +457,60 @@ export const api = createApi({
     >({
       query: ({ id, ...body }) => ({ url: `/bookings/${id}/showrooms/`, method: "POST", body }),
       invalidatesTags: (_r, _e, { id }) => [{ type: "CarParts", id: `places-${id}` }],
+    }),
+    addCarPartPhoto: builder.mutation<GarageParts, { id: number; partId: number; kind: "photo" | "bill-photo"; photo: File }>({
+      query: ({ id, partId, kind, photo }) => {
+        const body = new FormData();
+        body.append("photo", photo);
+        return { url: `/bookings/${id}/car-parts/${partId}/${kind}/`, method: "POST", body };
+      },
+      invalidatesTags: (_r, _e, { id }) => [{ type: "CarParts", id }, "Booking"],
+    }),
+    myShowroom: builder.query<MyShowroom, void>({
+      query: () => "/car-showroom/me/",
+      providesTags: ["Showroom"],
+    }),
+    joinShowroom: builder.mutation<MyShowroom, Record<string, unknown>>({
+      query: (body) => ({ url: "/car-showroom/me/", method: "POST", body }),
+      invalidatesTags: ["Showroom"],
+    }),
+    updateShowroom: builder.mutation<MyShowroom, FormData>({
+      query: (body) => ({ url: "/car-showroom/me/", method: "PATCH", body }),
+      invalidatesTags: ["Showroom"],
+    }),
+    showroomChoices: builder.query<{ id: number; name: string; address: string }[], string>({
+      query: (brand) => `/car-showroom/choices/?brand=${encodeURIComponent(brand)}`,
+    }),
+    showroomRequests: builder.query<ShowroomRequest[], void>({
+      query: () => "/car-showroom/requests/",
+      providesTags: ["Showroom"],
+    }),
+    answerRequest: builder.mutation<ShowroomRequest, { id: number } & Record<string, unknown>>({
+      query: ({ id, ...body }) => ({ url: `/car-showroom/requests/${id}/answer/`, method: "POST", body }),
+      invalidatesTags: ["Showroom"],
+    }),
+    showroomOrders: builder.query<ShowroomOrder[], void>({
+      query: () => "/car-showroom/orders/",
+      providesTags: ["Showroom"],
+    }),
+    changeOrder: builder.mutation<
+      ShowroomOrder,
+      { part: number; action: "ready" | "date" | "bill"; body?: Record<string, unknown> | FormData }
+    >({
+      query: ({ part, action, body }) => ({
+        url: `/car-showroom/orders/${part}/${action}/`,
+        method: "POST",
+        body: body ?? {},
+      }),
+      invalidatesTags: ["Showroom"],
+    }),
+    adminShowrooms: builder.query<ShowroomStaffRow[], void>({
+      query: () => "/car-showroom/admin/",
+      providesTags: ["Showroom"],
+    }),
+    decideShowroom: builder.mutation<MyShowroom, { id: number; approve: boolean; reason?: string }>({
+      query: ({ id, ...body }) => ({ url: `/car-showroom/admin/${id}/decide/`, method: "POST", body }),
+      invalidatesTags: ["Showroom"],
     }),
     settleBooking: builder.mutation<Booking, number>({
       query: (id) => ({ url: `/bookings/${id}/settle/`, method: "POST" }),
@@ -1091,6 +1149,17 @@ export const {
   useMoveCarPartMutation,
   useShowroomsQuery,
   useAddShowroomMutation,
+  useAddCarPartPhotoMutation,
+  useMyShowroomQuery,
+  useJoinShowroomMutation,
+  useUpdateShowroomMutation,
+  useShowroomChoicesQuery,
+  useShowroomRequestsQuery,
+  useAnswerRequestMutation,
+  useShowroomOrdersQuery,
+  useChangeOrderMutation,
+  useAdminShowroomsQuery,
+  useDecideShowroomMutation,
   useSettleBookingMutation,
   useSetMechanicVehiclesMutation,
   useDecideVehicleRequestMutation,

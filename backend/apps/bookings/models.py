@@ -342,6 +342,9 @@ class CarShowroom(TimeStampedModel):
     latitude = models.DecimalField(max_digits=9, decimal_places=6)
     longitude = models.DecimalField(max_digits=9, decimal_places=6)
     approximate = models.BooleanField(default=False, help_text="The pin is on the street or area, not the building")
+    hours = models.CharField(max_length=80, blank=True, help_text="Opening hours, e.g. Mon-Sat 9 to 6")
+    photo = models.ImageField(upload_to="car_showrooms/", null=True, blank=True)
+    published = models.BooleanField(default=True, help_text="Off until an admin approves a new showroom")
     added_by = models.ForeignKey(
         "mechanics.MechanicProfile",
         on_delete=models.CASCADE,
@@ -365,6 +368,30 @@ class CarShowroom(TimeStampedModel):
 
     def __str__(self):
         return f"{self.brand}: {self.name}"
+
+
+class CarShowroomStaff(TimeStampedModel):
+    """A showroom's login. It works only after an admin checked that the person belongs there."""
+
+    class ApprovalStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="car_showroom_staff"
+    )
+    showroom = models.ForeignKey(CarShowroom, on_delete=models.CASCADE, related_name="staff")
+    approval_status = models.CharField(
+        max_length=20, choices=ApprovalStatus.choices, default=ApprovalStatus.PENDING, db_index=True
+    )
+    rejection_reason = models.CharField(max_length=200, blank=True)
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    def __str__(self):
+        return f"{self.user} at {self.showroom}"
 
 
 class CarPart(TimeStampedModel):
@@ -415,6 +442,9 @@ class CarPart(TimeStampedModel):
     ordered_at = models.DateTimeField(null=True, blank=True)
     arrived_at = models.DateTimeField(null=True, blank=True)
     bill_number = models.CharField(max_length=60, blank=True, help_text="Number on the showroom's bill")
+    ready_at = models.DateTimeField(null=True, blank=True, help_text="The showroom says it can be collected")
+    photo = models.ImageField(upload_to="car_parts/", null=True, blank=True)
+    bill_photo = models.ImageField(upload_to="car_parts/", null=True, blank=True)
 
     objects = models.Manager()
     active = ActiveManager()
@@ -449,6 +479,31 @@ class CarPartQuote(TimeStampedModel):
 
     class Meta:
         ordering = ["price", "id"]
+
+
+class CarPartAsk(TimeStampedModel):
+    """The garage asked one showroom, in the app, for the price of one part."""
+
+    class Status(models.TextChoices):
+        WAITING = "waiting", "Waiting for the showroom"
+        ANSWERED = "answered", "Answered"
+        NO_STOCK = "no_stock", "Showroom does not have it"
+        CLOSED = "closed", "No longer needed"
+
+    part = models.ForeignKey(CarPart, on_delete=models.CASCADE, related_name="asks")
+    showroom = models.ForeignKey(CarShowroom, on_delete=models.CASCADE, related_name="asks")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.WAITING, db_index=True)
+    quote = models.OneToOneField(
+        CarPartQuote, on_delete=models.SET_NULL, null=True, blank=True, related_name="ask"
+    )
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    objects = models.Manager()
+    active = ActiveManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = [("part", "showroom")]
 
 
 class EstimateLineItem(TimeStampedModel):

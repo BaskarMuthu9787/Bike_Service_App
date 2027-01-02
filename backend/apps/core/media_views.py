@@ -7,7 +7,7 @@ from django.http import Http404
 from django.views.static import serve
 
 # These have signed-in download endpoints (or are for admins only).
-PRIVATE_FOLDERS = ("booking_media", "chat", "mechanic_docs", "invoices", "shop_inventory_imports")
+PRIVATE_FOLDERS = ("booking_media", "chat", "mechanic_docs", "invoices", "shop_inventory_imports", "car_parts")
 
 
 def public_media(request, path):

@@ -1,4 +1,4 @@
-export type Role = "customer" | "mechanic" | "shop_owner" | "admin" | "super_admin";
+export type Role = "customer" | "mechanic" | "shop_owner" | "car_showroom" | "admin" | "super_admin";
 
 export type ServiceVertical = "bike" | "car";
 
@@ -306,7 +306,73 @@ export interface NearbyShowrooms {
     approximate: boolean;
     km: number;
     collect_fee: string;
+    hours: string;
+    photo: string | null;
+    /** Its staff answer in the app. */
+    has_login: boolean;
   }[];
+}
+
+export interface ShowroomDetails {
+  id: number;
+  name: string;
+  brand: string;
+  phone: string;
+  address: string;
+  hours: string;
+  latitude: string;
+  longitude: string;
+  photo: string | null;
+  approximate: boolean;
+}
+
+export interface MyShowroom {
+  approval_status: "pending" | "approved" | "rejected" | null;
+  rejection_reason?: string;
+  showroom: ShowroomDetails | null;
+}
+
+export interface ShowroomStaffRow extends MyShowroom {
+  id: number;
+  person: string;
+  email: string | null;
+  phone: string | null;
+  on_our_map: boolean;
+}
+
+interface ShowroomPart {
+  part: number;
+  name: string;
+  part_number: string;
+  quantity: number;
+  has_photo: boolean;
+  reference: string;
+  car: string;
+  year: number;
+  fuel: string;
+  vin: string;
+  garage: { name: string; phone: string; lat: number | null; lng: number | null };
+}
+
+export interface ShowroomRequest extends ShowroomPart {
+  id: number;
+  status: "waiting" | "answered" | "no_stock" | "closed";
+  asked_at: string;
+  can_change: boolean;
+  answer: { price: string; kind: "genuine" | "other_brand"; ready_on: string | null; note: string } | null;
+}
+
+export interface ShowroomOrder extends ShowroomPart {
+  status: CarPartStatus;
+  ready: boolean;
+  price: string;
+  total: string;
+  collect_by: CollectBy;
+  collector: string;
+  ordered_at: string;
+  expected_on: string | null;
+  bill_number: string;
+  has_bill_photo: boolean;
 }
 
 /** A showroom part on the repair list, as everybody on the booking sees it. */
@@ -335,6 +401,9 @@ export interface ListedCarPart {
   place: { address: string; lat: number; lng: number } | null;
   /** The colleague's run that brings it. */
   run: number | null;
+  ready: boolean;
+  has_photo: boolean;
+  has_bill_photo: boolean;
 }
 
 export interface CarPartQuote {
@@ -367,6 +436,10 @@ export interface GaragePart {
   collect_fee: string;
   run_status: LegAssignmentStatus | null;
   run_name: string;
+  ready: boolean;
+  has_photo: boolean;
+  has_bill_photo: boolean;
+  asks: { showroom: number; name: string; status: ShowroomRequest["status"]; status_label: string }[];
   quotes: CarPartQuote[];
 }
 

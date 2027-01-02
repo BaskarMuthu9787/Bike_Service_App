@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSnackbar } from "notistack";
 import {
+  useAddCarPartPhotoMutation,
   useCarPartsQuery,
   useChangeCarPartMutation,
   useConfirmLegPayoutMutation,
@@ -12,6 +13,7 @@ import { googleMapsSearchUrl } from "../lib/maps";
 import { COLLECT_TEXT, chosenQuote, partApproved, partStatusText, showDate, today } from "../lib/carParts";
 import { formatRupees } from "../lib/pricePreview";
 import type { Booking, CollectBy, GaragePart } from "../types";
+import { AddPhoto, PrivatePhoto, carPartPhotoPath } from "./Photos";
 import { Button, Card, Field, SelectField } from "./ui";
 
 type Change = (args: { path?: string; method?: "POST" | "DELETE"; body?: Record<string, unknown> }, done?: string) => Promise<boolean>;
@@ -186,6 +188,10 @@ function PartRow({
         )}
       </div>
 
+      <PartPhotos booking={booking} part={part} open={open} />
+
+      {open && asking && <AskShowrooms booking={booking} part={part} saving={saving} change={change} />}
+
       {part.quotes.length > 0 && (
         <ul className="m-0 list-none flex flex-col gap-1.5 p-0" aria-label={`Showroom prices for ${part.name}`}>
           {part.quotes.map((q) => (
@@ -343,6 +349,61 @@ function QuoteForm({ bookingId, part, saving, change, onSaved }: { bookingId: nu
   );
 }
 
+/** The old part, so the showroom knows what is needed, and later the showroom's bill. */
+function PartPhotos({ booking, part, open }: { booking: Booking; part: GaragePart; open: boolean }) {
+  const [add, { isLoading }] = useAddCarPartPhotoMutation();
+  const bill = part.status !== "asking" && part.status !== "cancelled";
+  const send = (kind: "photo" | "bill-photo") => (photo: File) => add({ id: booking.id, partId: part.id, kind, photo }).unwrap();
+  if (!open && !part.has_photo && !part.has_bill_photo) return null;
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      {part.has_photo && <PrivatePhoto path={carPartPhotoPath(booking.id, part.id, "photo")} alt={`Photo of ${part.name}`} />}
+      {part.has_bill_photo && (
+        <PrivatePhoto path={carPartPhotoPath(booking.id, part.id, "bill-photo")} alt={`Showroom bill for ${part.name}`} />
+      )}
+      {open && (
+        <div className="flex flex-wrap gap-2">
+          {part.status === "asking" && (
+            <AddPhoto label={part.has_photo ? "Change photo" : "Add photo of the old part"} busy={isLoading} onPick={send("photo")} />
+          )}
+          {bill && (
+            <AddPhoto label={part.has_bill_photo ? "Change bill photo" : "Add photo of the showroom bill"} busy={isLoading} onPick={send("bill-photo")} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Showrooms with a login get the request in the app. The others are still phoned. */
+function AskShowrooms({ booking, part, saving, change }: { booking: Booking; part: GaragePart; saving: boolean; change: Change }) {
+  const { data: near } = useShowroomsQuery(booking.id);
+  const asked = new Set(part.asks.map((a) => a.showroom));
+  const free = (near?.showrooms ?? []).filter((s) => s.has_login && !asked.has(s.id));
+  if (free.length === 0 && part.asks.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      {part.asks.map((a) => (
+        <span key={a.showroom}>
+          {a.name}: <strong className="font-medium">{a.status_label}</strong>
+        </span>
+      ))}
+      {free.length > 0 && (
+        <Button
+          type="button"
+          className="self-start text-sm"
+          disabled={saving}
+          onClick={() =>
+            change({ path: `${part.id}/ask/`, body: { showrooms: free.map((s) => s.id) } }, "Request sent. You get an alert when they reply.")
+          }
+        >
+          {free.length === 1 ? `Ask ${free[0].name} in the app` : `Ask ${free.length} showrooms in the app`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** An ordered part that the garage fetches: the owner goes, or sends a colleague. */
 function WhoGoes({ booking, part, saving, change }: { booking: Booking; part: GaragePart; saving: boolean; change: Change }) {
   const { data: team = [] } = useGetWorkshopTeamQuery();
@@ -460,6 +521,14 @@ export function CarPartsStatus({ booking, isCustomer = false }: { booking: Booki
               {p.quantity > 1 ? ` × ${p.quantity}` : ""} <span className="text-muted">({p.kind_label})</span>
             </span>
             <span className="font-medium">{partStatusText(p)}</span>
+            {(p.has_photo || p.has_bill_photo) && (
+              <div className="mt-1 flex w-full flex-wrap gap-3">
+                {p.has_photo && <PrivatePhoto path={carPartPhotoPath(booking.id, p.id, "photo")} alt={`Photo of ${p.name}`} />}
+                {p.has_bill_photo && (
+                  <PrivatePhoto path={carPartPhotoPath(booking.id, p.id, "bill-photo")} alt={`Showroom bill for ${p.name}`} />
+                )}
+              </div>
+            )}
             {isCustomer && p.collect_by === "customer" && p.status === "ordered" && (
               <div className="mt-1 flex w-full flex-col gap-2 rounded-lg bg-[var(--color-surface-muted)] p-3">
                 <span>

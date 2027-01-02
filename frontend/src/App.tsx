@@ -35,6 +35,8 @@ const AdminDisputesPage = lazy(() => import("./features/admin/AdminDisputesPage"
 const PaymentsPage = lazy(() => import("./features/payments/PaymentsPage"));
 const PartsSearchPage = lazy(() => import("./features/parts/PartsSearchPage"));
 const ShopOwnerPortal = lazy(() => import("./features/shop/ShopOwnerPortal"));
+const ShowroomPortal = lazy(() => import("./features/showroom/ShowroomPortal"));
+const AdminShowroomsPage = lazy(() => import("./features/admin/AdminShowroomsPage"));
 const SuperAdminDashboard = lazy(() => import("./features/superadmin/SuperAdminDashboard"));
 
 const theme = createTheme({
@@ -111,9 +113,14 @@ export default function App() {
                       <Route path="/shop" element={<ShopOwnerPortal />} />
                     </Route>
 
+                    <Route element={<ProtectedRoute roles={["car_showroom"]} />}>
+                      <Route path="/showroom" element={<ShowroomPortal />} />
+                    </Route>
+
                     <Route element={<ProtectedRoute roles={["admin"]} />}>
                       <Route path="/admin" element={<AdminDashboard />} />
                       <Route path="/admin/mechanics" element={<AdminMechanicsPage />} />
+                      <Route path="/admin/showrooms" element={<AdminShowroomsPage />} />
                       <Route path="/admin/disputes" element={<AdminDisputesPage />} />
                     </Route>
 

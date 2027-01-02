@@ -13,7 +13,7 @@ import { Button, Field, SelectField } from "../../components/ui";
 
 type Mode = "login" | "register" | "otp";
 
-const SIGNUP_ROLES = ["customer", "mechanic", "shop_owner"];
+const SIGNUP_ROLES = ["customer", "mechanic", "shop_owner", "car_showroom"];
 
 export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
   const [mode, setMode] = useState<Mode>(initial);
@@ -52,6 +52,7 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
     else if (role === "admin") navigate("/admin");
     else if (role === "mechanic") navigate("/mechanic");
     else if (role === "shop_owner") navigate("/shop");
+    else if (role === "car_showroom") navigate("/showroom");
     else if (role === "customer") {
       const pv = user?.preferred_vertical;
       if (pv === "bike" || pv === "car") {
@@ -113,8 +114,9 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
       dispatch(setCredentials(res));
       enqueueSnackbar("Account created", { variant: "success" });
       goHome(res.user.role, res.user);
-    } catch {
-      enqueueSnackbar("Registration failed", { variant: "error" });
+    } catch (err) {
+      const wrong = Object.values((err as { data?: Record<string, string[]> })?.data ?? {}).flat()[0];
+      enqueueSnackbar(typeof wrong === "string" ? wrong : "Registration failed", { variant: "error" });
     }
   });
 
@@ -250,6 +252,7 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
                 <option value="customer">Customer</option>
                 <option value="mechanic">Mechanic</option>
                 <option value="shop_owner">Parts shop owner</option>
+                <option value="car_showroom">Car showroom</option>
               </SelectField>
               <Button type="submit" className="w-full !min-h-[50px] text-lg" disabled={registering}>
                 {registering ? "Creating…" : "Create account"}
@@ -318,6 +321,7 @@ export default function AuthPage({ initial = "login" }: { initial?: Mode }) {
                 <li>customer@demo.com / Customer@123</li>
                 <li>mechanic@demo.com / Mechanic@123</li>
                 <li>shop@demo.com / Shop@123</li>
+                <li>showroom@demo.com / Showroom@123</li>
                 <li>admin@bikeservice.chennai / Admin@12345</li>
               </ul>
             </details>

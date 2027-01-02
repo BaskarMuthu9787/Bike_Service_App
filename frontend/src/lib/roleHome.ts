@@ -10,6 +10,8 @@ export function homePathForRole(role: Role | string): string {
       return "/mechanic";
     case "shop_owner":
       return "/shop";
+    case "car_showroom":
+      return "/showroom";
     default:
       return "/dashboard";
   }

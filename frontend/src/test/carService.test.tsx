@@ -46,7 +46,7 @@ afterEach(() => {
 const part = (extra: Partial<GaragePart>): GaragePart => ({
   id: 5, name: "Front strut", part_number: "", quantity: 1, status: "asking", chosen_quote: 1, listed_quote: null,
   repair_option: null, decision: null, expected_on: null, bill_number: "",
-  collect_by: "garage", listed_collect_by: "garage", collect_fee: "50.00", run_status: null, run_name: "",
+  collect_by: "garage", listed_collect_by: "garage", collect_fee: "50.00", run_status: null, run_name: "", ready: false, has_photo: false, has_bill_photo: false, asks: [],
   quotes: [{ id: 1, place: null, showroom: "ABC Hyundai", phone: "", price: "2360.00", kind: "genuine", kind_label: "Genuine", ready_on: null, note: "" }],
   ...extra,
 });

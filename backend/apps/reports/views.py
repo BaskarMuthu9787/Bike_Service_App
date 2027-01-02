@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.bookings.models import Booking
+from apps.bookings.models import Booking, CarShowroomStaff
 from apps.core.permissions import IsAdminRole
 from apps.mechanics.models import MechanicProfile
 from apps.payments.models import Payment
@@ -37,6 +37,7 @@ class DashboardKPIView(APIView):
                 "pending_mechanic_approvals": MechanicProfile.active.filter(
                     Q(approval_status="pending") | ~Q(requested_vehicle="")
                 ).count(),
+                "pending_showroom_approvals": CarShowroomStaff.active.filter(approval_status="pending").count(),
                 "open_disputes": PaymentDispute.active.filter(
                     status=PaymentDispute.Status.OPEN
                 ).count(),

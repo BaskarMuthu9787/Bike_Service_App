@@ -27,6 +27,7 @@ const USER_ROLE_CHIPS = [
   { key: "customer", label: "Customers" },
   { key: "mechanic", label: "Mechanics" },
   { key: "shop_owner", label: "Shop owners" },
+  { key: "car_showroom", label: "Car showrooms" },
   { key: "admin", label: "Admins" },
 ] as const;
 

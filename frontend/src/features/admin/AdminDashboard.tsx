@@ -47,6 +47,7 @@ export default function AdminDashboard() {
     active_bookings: number;
     revenue_total: number;
     pending_mechanic_approvals: number;
+    pending_showroom_approvals?: number;
     total_customers: number;
     total_mechanics: number;
     revenue_week: number;
@@ -115,6 +116,12 @@ export default function AdminDashboard() {
           value={k.pending_mechanic_approvals}
           to="/admin/mechanics"
           alert={k.pending_mechanic_approvals > 0}
+        />
+        <Kpi
+          label="Showrooms to approve"
+          value={k.pending_showroom_approvals ?? 0}
+          to="/admin/showrooms"
+          alert={(k.pending_showroom_approvals ?? 0) > 0}
         />
         <Kpi
           label="Payment disputes"

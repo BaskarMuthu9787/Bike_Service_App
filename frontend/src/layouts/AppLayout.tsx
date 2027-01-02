@@ -52,6 +52,7 @@ const colleagueLinks = [
 const adminLinks = [
   { to: "/admin", label: "Dashboard" },
   { to: "/admin/mechanics", label: "Mechanics" },
+  { to: "/admin/showrooms", label: "Showrooms" },
   { to: "/admin/disputes", label: "Disputes" },
   { to: "/bookings", label: "Bookings" },
 ];
@@ -117,6 +118,8 @@ export default function AppLayout() {
           ? "/mechanic"
           : user?.role === "shop_owner"
             ? "/shop"
+            : user?.role === "car_showroom"
+            ? "/showroom"
             : user?.role === "customer"
               ? customerHome(vertical)
               : "/dashboard";
@@ -130,8 +133,8 @@ export default function AppLayout() {
           ? workshopCtx?.workshop_role === "colleague"
             ? colleagueLinks
             : mechanicLinks
-          : user?.role === "shop_owner"
-            ? [] // the shop page has its own tabs
+          : user?.role === "shop_owner" || user?.role === "car_showroom"
+            ? [] // these pages have their own tabs
             : customerLinksFor(vertical);
 
   const unread = notifications.filter((n) => !n.is_read).length;
@@ -150,7 +153,7 @@ export default function AppLayout() {
           <div className="flex items-center gap-2 min-w-0">
           <Link to={home} className="flex items-center gap-2 no-underline text-[var(--color-ink)] shrink-0">
             <span className="brand-plate max-[400px]:!text-base">
-              {isCustomer && vertical === "car" ? "Chennai CarCare" : "Chennai BikeCare"}
+              {(isCustomer && vertical === "car") || user?.role === "car_showroom" ? "Chennai CarCare" : "Chennai BikeCare"}
             </span>
           </Link>
           {isCustomer && (

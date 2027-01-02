@@ -83,6 +83,7 @@ def remove_part(booking: Booking, user, part_id: int) -> None:
     if part.repair_option_id and part.repair_option.customer_decision != BookingRepairOption.Decision.DEFERRED:
         raise ValueError("This part is on the repair list. Send a new list without it first.")
     part.soft_delete(user)
+    part.asks.filter(status="waiting").update(status="closed")
 
 
 @transaction.atomic
@@ -159,6 +160,9 @@ def order_part(booking: Booking, user, part_id: int, expected_on: date | None = 
     part.status = CarPart.Status.ORDERED
     part.ordered_at = timezone.now()
     part.save(update_fields=["status", "expected_on", "ordered_at", "updated_at"])
+    from .car_showroom_portal import tell_showroom_ordered
+
+    tell_showroom_ordered(part)
     when = f" It should come by {_show_date(part.expected_on)}." if part.expected_on else ""
     if part.collect_by == CarPart.Collect.CUSTOMER:
         quote = part.listed_quote
@@ -181,14 +185,19 @@ def change_date(booking: Booking, user, part_id: int, expected_on: date) -> CarP
         raise ValueError("This part is not on the way")
     if expected_on < timezone.localdate():
         raise ValueError("Choose today or a later date")
-    if expected_on != part.expected_on:
-        part.expected_on = expected_on
-        part.save(update_fields=["expected_on", "updated_at"])
-        _tell_customer(
-            booking, "part_date_changed", "New date for your part",
-            f"{part.name} is now expected on {_show_date(expected_on)}.",
-        )
+    save_date(part, expected_on)
     return part
+
+
+def save_date(part: CarPart, expected_on: date) -> None:
+    if expected_on == part.expected_on:
+        return
+    part.expected_on = expected_on
+    part.save(update_fields=["expected_on", "updated_at"])
+    _tell_customer(
+        part.booking, "part_date_changed", "New date for your part",
+        f"{part.name} is now expected on {_show_date(expected_on)}.",
+    )
 
 
 @transaction.atomic
@@ -202,7 +211,7 @@ def part_arrived(booking: Booking, user, part_id: int, bill_number: str = "") ->
     _check_agreed(part)
     part.status = CarPart.Status.ARRIVED
     part.arrived_at = timezone.now()
-    part.bill_number = bill_number
+    part.bill_number = bill_number or part.bill_number  # the showroom may have entered it
     part.save(update_fields=["status", "arrived_at", "bill_number", "updated_at"])
     if part.run_id:
         _finish_run(part.run)
@@ -449,6 +458,10 @@ def cancel_ordered_parts(booking: Booking) -> None:
     """The booking is off: the garage has to tell the showroom."""
     if booking.vertical != Booking.Vertical.CAR:
         return
+    from .car_showroom_portal import tell_showroom_cancelled
+
+    for part in booking.car_parts.filter(is_deleted=False).select_related("listed_quote__place"):
+        tell_showroom_cancelled(part)
     names = list(
         booking.car_parts.filter(is_deleted=False, status__in=ON_THE_WAY).values_list("name", flat=True)
     )
@@ -535,6 +548,9 @@ def listed_part(part: CarPart) -> dict:
             else None
         ),
         "run": part.run_id,
+        "ready": part.ready_at is not None,
+        "has_photo": bool(part.photo),
+        "has_bill_photo": bool(part.bill_photo),
         "expected_on": part.expected_on,
         "arrived_at": part.arrived_at,
     }

@@ -55,7 +55,12 @@ export default function ShowroomMap({ booking, canAdd = false }: { booking: Book
                   <span className="flex justify-between gap-2 font-semibold">
                     {s.name} <span className="whitespace-nowrap">{s.km} km</span>
                   </span>
+                  {s.has_login && <span className="block font-medium text-[var(--color-leaf)]">Replies in the app</span>}
                   {s.address && <span className="block text-muted">{s.address}</span>}
+                  {s.hours && <span className="block text-muted">Open {s.hours}</span>}
+                  {s.id === chosenId && s.photo && (
+                    <img src={s.photo} alt={`${s.name} from outside`} className="mt-2 h-32 w-full rounded-md object-cover" />
+                  )}
                   <span className="block text-muted">
                     Collecting a part: about ₹{s.collect_fee}
                     {s.approximate ? ". Pin is near the street, not exact" : ""}

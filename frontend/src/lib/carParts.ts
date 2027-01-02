@@ -41,7 +41,12 @@ const PART_STATUS: Record<ListedCarPart["status"], string> = {
   arrived: "At the garage",
   cancelled: "Cancelled",
 };
-export function partStatusText(part: Pick<ListedCarPart, "status" | "expected_on">): string {
+export function partStatusText(
+  part: Pick<ListedCarPart, "status" | "expected_on"> & { ready?: boolean; collect_by?: CollectBy },
+): string {
+  if (part.status === "ordered" && part.ready) {
+    return part.collect_by === "delivery" ? "Sent by the showroom" : "Ready at the showroom";
+  }
   return part.status === "ordered" && part.expected_on
     ? `Ordered, expected ${showDate(part.expected_on)}`
     : PART_STATUS[part.status];
